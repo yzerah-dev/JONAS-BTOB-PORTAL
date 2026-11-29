@@ -14,6 +14,16 @@ python3 -m http.server 8000
 
 N'importe quel hébergement de fichiers statiques convient (Netlify, OVH, serveur interne…).
 
+## Connexion à l'ERP
+
+Le site lit le catalogue de l'ERP (articles, familles → rayons, stock, prix de vente, PVC, photos) via `CONFIG.sourceCatalogue` dans `js/app.js` :
+
+- **En production** : l'URL de la Web App Google Apps Script (`tools/apps-script/`, voir son LISEZMOI), régénérée chaque nuit depuis les exports `ERP_MOBILE` du Drive ;
+- **Aujourd'hui** : `data/catalogue-erp.json`, un exemple au même format construit depuis l'export du connecteur Stock du 27/10/2026 (vraies références, désignations, familles, colisage, stock, liens photos ; **sans prix**) ;
+- **Vide** : catalogue de démonstration `produits.json`.
+
+`produits.json` reste utilisé pour le client, les sélections de l'accueil, l'offre FOB et les compléments du kit (photos locales, PVC, documents).
+
 ## Structure
 
 | Fichier | Rôle |

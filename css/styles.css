@@ -746,6 +746,9 @@ body.has-cart-bar .floating { bottom: calc(86px + env(safe-area-inset-bottom)); 
 .pdp__buy { container-type: inline-size; margin-top: 4px; }
 .pdp__buy .empty { margin-top: 0; }
 .pdp__h2 { font-size: 20px; margin-top: 14px; }
+.more { display: flex; justify-content: center; margin-top: 20px; }
+.pdp__desc { color: var(--gris-texte); max-width: 65ch; white-space: pre-line; }
+.fob-todo { font-size: 13.5px; color: rgba(255,255,255,.8); }
 .specs { margin: 0; border-top: 1px solid var(--bordure); }
 .spec { display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--bordure); font-size: 14px; }
 .spec dt { color: var(--gris-texte); font-weight: 600; }

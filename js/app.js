@@ -26,6 +26,13 @@
     tva: 0.20,
     // Durée d'affichage de chaque visuel du carrousel (ms).
     dureeCarrousel: 5000,
+    // Catalogue de l'ERP : URL de la Web App Apps Script (…/exec?cle=…&categorie=…)
+    // ou fichier JSON au même format. Vide = catalogue de démonstration (produits.json).
+    // data/catalogue-erp.json = exemple construit depuis l'export Stock du 27/10 (sans prix).
+    sourceCatalogue: 'data/catalogue-erp.json',
+    // Produit hors stock affiché « Rupture » (permanent) ou masqué hors FOB (non permanent),
+    // tant que l'ERP ne fournit pas l'information.
+    permanentParDefaut: false,
     // Panier de départ (démo) : 2 colis de vinaigre = 16,80 € HT, comme sur la maquette.
     panierInitial: [{ ref: 'MG076', type: 'colis', qte: 2 }],
     // Historique client utilisé par « Réassort Express » (démo, à brancher sur l'ERP).
@@ -171,6 +178,115 @@
     return `${qte} palette${qte > 1 ? 's' : ''}`;
   }
 
+  /* =========================================================
+     Connexion au catalogue de l'ERP
+     Le connecteur Apps Script (tools/apps-script) publie chaque nuit
+     articles, familles, stock, prix de vente et photos. On le convertit
+     ici au format du site ; les données du kit (photos locales, PVC,
+     documents, FOB d'exemple…) complètent ce que l'ERP ne fournit pas.
+     ========================================================= */
+
+  /** Rayons du site = super-familles de l'ERP (préfixe du code famille). */
+  const RAYONS_ERP = [
+    { id: 'menage', nom: 'Ménage', prefixe: '2502' },
+    { id: 'maison', nom: 'Maison', prefixe: '2501' },
+    { id: 'cuisine', nom: 'Cuisine', prefixe: '2503' },
+    { id: 'beaute', nom: 'Beauté', prefixe: '2504' },
+    { id: 'textile', nom: 'Textile', prefixe: '2505', motsCles: /FEMME|HOMME|ENFANT|TEXTILE/ },
+    { id: 'epicerie', nom: 'Épicerie', prefixe: '2506' },
+    { id: 'bagagerie', nom: 'Bagagerie', prefixe: '2507' },
+    { id: 'bazar', nom: 'Bazar', prefixe: '2508' },
+    { id: 'loisirs', nom: 'Loisirs', prefixe: '2509' },
+    { id: 'divers', nom: 'Divers', prefixe: null }
+  ];
+
+  const PETITS_MOTS = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'et', 'à', 'au', 'aux', 'en', 'pour', 'sur', 'd', 'l']);
+  /** « ART DE LA TABLE » → « Art de la table » ; « jardin d'orient » → « Jardin d'Orient » (marques). */
+  const casse = (s, marque = false) => s.toLowerCase().split(' ').map((w, i) =>
+    i > 0 && (PETITS_MOTS.has(w) || !marque) ? w : w.replace(/(^|['-])([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase())
+  ).join(' ');
+
+  function rayonDeFamille(f) {
+    const r = RAYONS_ERP.find(x => x.prefixe && f.code.startsWith(x.prefixe))
+      || RAYONS_ERP.find(x => x.motsCles && x.motsCles.test(f.nom));
+    return r ? r.id : 'divers';
+  }
+
+  /** « Tampons a récurer x 4 - ultranet - couleurs ass » → désignation + marque. */
+  function decouperDesignation(d) {
+    const parts = String(d || '').split(' - ').map(x => x.trim()).filter(Boolean);
+    if (parts.length < 2) return { designation: d || '', marque: '' };
+    // La marque est le 2e segment, s'il ressemble à un nom (pas de chiffres, court)
+    const i = parts.findIndex((x, k) => k > 0 && !/\d/.test(x) && x.length <= 30 && !/^couleurs? ass/i.test(x));
+    if (i < 0) { const t = parts.join(' - '); return { designation: t.charAt(0).toUpperCase() + t.slice(1), marque: '' }; }
+    const marque = parts[i];
+    const txt = parts.filter((x, k) => k !== i).join(' - ');
+    return { designation: txt.charAt(0).toUpperCase() + txt.slice(1), marque: casse(marque, true) };
+  }
+
+  function convertirCatalogueErp(cat, kit) {
+    const familles = new Map(cat.familles.map(f => [f.id, f]));
+    const kitParRef = new Map(kit.produits.filter(p => !p.exemple).map(p => [p.ref, p]));
+    const produits = cat.articles
+      // Article sans désignation (fiche incomplète dans l'ERP) : non affiché
+      .filter(a => (a.designation && a.designation.trim()) || kitParRef.has(a.ref))
+      .map(a => {
+      const f = familles.get(a.famille) || { code: '', nom: 'Autres' };
+      const { designation, marque } = decouperDesignation(a.designation);
+      const k = kitParRef.get(a.ref) || {};
+      const fobSeul = /^FOB_/i.test(a.ref);
+      const p = {
+        ref: a.ref,
+        designation: k.designation || designation || `Article ${a.ref}`,
+        marque: k.marque || marque,
+        rayon: rayonDeFamille(f),
+        sousCategorie: casse(f.nom),
+        familleErp: f.nom,
+        ean: a.ean || k.ean || null,
+        piecesColis: a.piecesColis ?? k.piecesColis ?? null,
+        piecesPalette: a.piecesPalette ?? k.piecesPalette ?? null,
+        cartonsParCouche: a.cartonsParCouche ?? k.cartonsParCouche,
+        couches: a.couches ?? k.couches,
+        prixUnitaire: a.prixVente ?? k.prixUnitaire ?? null,
+        pvc: a.pvcTTC ?? k.pvc ?? null,
+        stockDispo: a.stockDispo,
+        enStock: a.stockDispo > 0,
+        permanent: k.permanent ?? CONFIG.permanentParDefaut,
+        fobSeulement: fobSeul,
+        paletteDisponible: (a.piecesPalette ?? k.piecesPalette) != null && k.paletteDisponible !== false,
+        eligibleCamion: !!k.eligibleCamion,
+        prixCamion: k.prixCamion ?? null,
+        badge: k.badge || (a.flags?.top ? 'TOP' : a.flags?.bestSeller ? 'BEST' : a.flags?.nouveaute ? 'NEW' : null),
+        description: a.description || null,
+        dimensionsArticle: a.dimensions && (a.dimensions.l || a.dimensions.h || a.dimensions.p) ? a.dimensions : null,
+        qteAttendue: a.qteAttendue, dateArrivee: a.dateArrivee
+      };
+      // Photos : celles du kit d'abord (déjà sur le site), puis celles du Drive
+      const locales = k.photos || (k.ref ? [`images/produits/${encodeURIComponent(k.ref)}.jpg`] : []);
+      p.photos = [...locales, ...(a.photos || [])];
+      if (k.documents) p.documents = k.documents;
+      if (k.videos) p.videos = k.videos;
+      if (k.fob) p.fob = k.fob;
+      else if (fobSeul) p.fob = { port: null, prixFob: null, volumeCarton: null };
+      return p;
+    });
+
+    const utilises = new Set(produits.map(p => p.rayon));
+    const rayons = RAYONS_ERP.filter(r => utilises.has(r.id)).map(r => ({
+      id: r.id, nom: r.nom,
+      sousCategories: [...new Set(produits.filter(p => p.rayon === r.id).map(p => p.sousCategorie))].sort((a, b) => a.localeCompare(b, 'fr'))
+    }));
+    return { produits, rayons, stockArreteAu: cat.stockArreteAu || cat.genereLe, source: cat.source };
+  }
+
+  /** Photo principale d'un produit (la 1re de la liste, sinon la photo du kit). */
+  function photoPrincipale(p) {
+    if (p.photos && p.photos.length) return p.photos[0];
+    return p.photo === false ? IMAGE_VIDE : `images/produits/${encodeURIComponent(p.ref)}.jpg`;
+  }
+  /** Image de remplacement (photo manquante ou bloquée). */
+  const IMAGE_VIDE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="#fff"/><g fill="none" stroke="#5B6B7B" stroke-width="6" stroke-linejoin="round"><path d="M100 120l50-25 50 25v60l-50 25-50-25z"/><path d="M100 120l50 25 50-25M150 145v60"/></g><text x="150" y="250" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="20" fill="#5B6B7B">Photo à venir</text></svg>');
+
   /** Normalise un texte pour la recherche (minuscules, sans accents). */
   function normaliser(s) {
     return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -226,7 +342,7 @@
           ${enRupture(p) ? '<span class="badge badge--RUPTURE">RUPTURE</span>'
             : p.badge ? `<span class="badge badge--${esc(p.badge)}">${esc(p.badge)}</span>` : ''}
           <a href="#/produit/${encodeURIComponent(p.ref)}" class="card__link" aria-label="Voir la fiche — ${esc(p.designation)}">
-            <img src="images/produits/${encodeURIComponent(p.ref)}.jpg" alt="${esc(p.designation)}" loading="lazy" width="700" height="700">
+            <img src="${esc(photoPrincipale(p))}" alt="${esc(p.designation)}" loading="lazy" width="700" height="700">
           </a>
         </div>
         <div class="card__body">
@@ -358,7 +474,7 @@
       : `${libelleQuantite(qte, type)} × ${pieces(nbPieces)} pces × ${prix(pu)}`;
     return `
       <div class="line">
-        <img src="images/produits/${encodeURIComponent(ref)}.jpg" alt="">
+        <img src="${esc(photoPrincipale(p))}" alt="">
         <div>
           <p class="line__name"><a href="#/produit/${encodeURIComponent(ref)}">${esc(p.designation)}</a></p>
           <p class="line__detail">${detail}</p>
@@ -452,17 +568,17 @@
   };
 
   const OFFRES = [
-    { marque: 'Ultranet', titre: 'Ménage malin', fond: '#1F4D3A', texte: '#FFFFFF', image: 'images/hero/hero-tampons.jpg', lien: '#/rayon/menage?sc=' + encodeURIComponent('Tampons & éponges') },
-    { marque: 'Ultranet', titre: 'Sols nickel', fond: '#7A1630', texte: '#FFFFFF', image: 'images/hero/hero-housse-sol.jpg', lien: '#/rayon/menage?sc=Microfibre' },
-    { marque: 'Mamie Georgette', titre: 'Recettes de grand-mère', fond: '#2A2A2A', texte: '#FFFFFF', image: 'images/produits/MG076.jpg', contain: true, lien: '#/marque/' + encodeURIComponent('Les Secrets de Mamie Georgette') },
-    { marque: 'Jardin d\'Orient', titre: 'Brosserie', fond: '#2B2118', texte: '#E9D7B5', image: 'images/hero/hero-brosserie.jpg', lien: '#/rayon/menage?sc=Brosserie' },
-    { marque: 'Jardin d\'Orient', titre: 'Dubai style, parfums de linge', fond: '#5A3A1E', texte: '#FFFFFF', image: 'images/produits/JO013.jpg', contain: true, lien: '#/rayon/maison?sc=' + encodeURIComponent('Parfums de linge') },
+    { marque: 'Ultranet', titre: 'Ménage malin', fond: '#1F4D3A', texte: '#FFFFFF', image: 'images/hero/hero-tampons.jpg', lien: '#/recherche?q=' + encodeURIComponent('tampon') },
+    { marque: 'Ultranet', titre: 'Sols nickel', fond: '#7A1630', texte: '#FFFFFF', image: 'images/hero/hero-housse-sol.jpg', lien: '#/recherche?q=microfibre' },
+    { marque: 'Mamie Georgette', titre: 'Recettes de grand-mère', fond: '#2A2A2A', texte: '#FFFFFF', image: 'images/produits/MG076.jpg', contain: true, lien: '#/marque/' + encodeURIComponent('Mamie Georgette') },
+    { marque: 'Jardin d\'Orient', titre: 'Brosserie', fond: '#2B2118', texte: '#E9D7B5', image: 'images/hero/hero-brosserie.jpg', lien: '#/recherche?q=brosse' },
+    { marque: 'Jardin d\'Orient', titre: 'Dubai style, parfums de linge', fond: '#5A3A1E', texte: '#FFFFFF', image: 'images/produits/JO013.jpg', contain: true, lien: '#/recherche?q=' + encodeURIComponent('parfum de linge') },
     { marque: 'Biguine Paris', titre: 'Beauté cheveux', fond: '#111111', texte: '#E8C77A', image: 'images/produits/JCB015.jpg', contain: true, lien: '#/rayon/beaute' }
   ];
 
   const MARQUES = [
     { nom: 'Jardin d\'Orient', sous: 'Entretien', cls: 'jo', filtre: 'Jardin d\'Orient' },
-    { nom: 'Mamie Georgette', sous: 'Naturel', cls: 'mg', filtre: 'Les Secrets de Mamie Georgette' },
+    { nom: 'Mamie Georgette', sous: 'Naturel', cls: 'mg', filtre: 'Mamie Georgette' },
     { nom: 'ULTRAnet', sous: 'Ménage', cls: 'ul', filtre: 'Ultranet' },
     { nom: 'BIGUINE', sous: 'Paris', cls: 'bg', filtre: 'Biguine Paris' },
     { nom: 'Lilas', sous: 'Hygiène', cls: 'li', filtre: 'Lilas' },
@@ -688,6 +804,8 @@
   function pageListe(o) {
     let sc = o.sc && o.sousCategories.includes(o.sc) ? o.sc : 'Tout';
     let tri = 'pertinence';
+    const PAR_PAGE = 48;
+    let limite = PAR_PAGE; // nombre de produits affichés (« Afficher plus »)
 
     app.innerHTML = `
       <div class="container">
@@ -734,7 +852,8 @@
       if (TRIS[tri].fn) liste = [...liste].sort(TRIS[tri].fn);
       $('#count').textContent = `${liste.length} produit${liste.length > 1 ? 's' : ''}`;
       $('#grid').innerHTML = liste.length
-        ? `<div class="grid">${liste.map(carteProduit).join('')}</div>`
+        ? `<div class="grid">${liste.slice(0, limite).map(carteProduit).join('')}</div>
+           ${liste.length > limite ? `<div class="more"><button type="button" class="btn btn--outline" id="plus">Afficher plus · ${liste.length - limite} produit${liste.length - limite > 1 ? 's' : ''} restant${liste.length - limite > 1 ? 's' : ''}</button></div>` : ''}`
         : `<div class="empty"><strong>${
             enFob ? 'Aucun produit FOB ici' + (fob.portFiltre !== 'tous' ? ' pour ce port' : '')
             : modeAchat === 'camion' && o.produits.length ? 'Aucun produit éligible au camion complet ici'
@@ -746,9 +865,15 @@
       const b = e.target.closest('[data-sc]');
       if (!b) return;
       sc = b.dataset.sc;
+      limite = PAR_PAGE;
       rendre();
     });
-    $('#sort').addEventListener('change', e => { tri = e.target.value; rendre(); });
+    $('#sort').addEventListener('change', e => { tri = e.target.value; limite = PAR_PAGE; rendre(); });
+    $('#grid').addEventListener('click', e => {
+      if (e.target.id !== 'plus') return;
+      limite += PAR_PAGE;
+      rendre();
+    });
     rendre();
   }
 
@@ -822,7 +947,7 @@
   function pageMarque(nom) {
     pageListe({
       bandeau: bandeauSimple('Marque', nom),
-      produits: data.produits.filter(p => normaliser(p.marque) === normaliser(nom)),
+      produits: data.produits.filter(p => normaliser(p.marque).includes(normaliser(nom))),
       sousCategories: [],
       vide: 'Les produits de cette marque arrivent bientôt'
     });
@@ -846,7 +971,9 @@
   const fob = { portFiltre: 'tous', dernierPort: null, conteneurs: new Map() };
 
   const typeConteneur = id => data.fob.conteneurs.find(c => c.id === id);
-  const nomPort = id => (data.fob.ports.find(x => x.id === id) || { nom: id }).nom;
+  const nomPort = id => id ? (data.fob.ports.find(x => x.id === id) || { nom: id }).nom : 'port à confirmer';
+  /** Un produit FOB est commandable s'il a un port et un volume carton. */
+  const fobCommandable = p => !!(p.fob && p.fob.port && p.fob.volumeCarton);
 
   function conteneurDuPort(port) {
     if (!fob.conteneurs.has(port)) fob.conteneurs.set(port, { type: data.fob.conteneurs[data.fob.conteneurs.length - 1].id, lignes: new Map() });
@@ -858,6 +985,7 @@
 
   /** Cartons d'un produit pour remplir un conteneur 20' complet (au seuil de remplissage). */
   function cartons20(p) {
+    if (!p.fob.volumeCarton) return null;
     const vol20 = (typeConteneur('20') || data.fob.conteneurs[0]).volumeUtile;
     return Math.floor((vol20 * data.fob.remplissageMin) / p.fob.volumeCarton);
   }
@@ -892,6 +1020,7 @@
   /** Ajoute ou retire des cartons dans le conteneur du port du produit, sans dépasser son volume. */
   function changerCartons(ref, delta) {
     const p = produitsParRef.get(ref);
+    if (!fobCommandable(p)) return;
     const port = p.fob.port;
     const { c, volume, capacite } = bilanConteneur(port);
     const actuel = c.lignes.get(ref) || 0;
@@ -921,7 +1050,7 @@
           <span class="port-tag">${ICONES.ancre}${esc(nomPort(p.fob.port))}</span>
           ${p.photo === false
             ? `<div class="fob-nophoto">${ICONES.carton}<span>Photo à venir</span></div>`
-            : `<a href="#/produit/${encodeURIComponent(p.ref)}" class="card__link" aria-label="Voir la fiche — ${esc(p.designation)}"><img src="images/produits/${encodeURIComponent(p.ref)}.jpg" alt="${esc(p.designation)}" loading="lazy" width="700" height="700"></a>`}
+            : `<a href="#/produit/${encodeURIComponent(p.ref)}" class="card__link" aria-label="Voir la fiche — ${esc(p.designation)}"><img src="${esc(photoPrincipale(p))}" alt="${esc(p.designation)}" loading="lazy" width="700" height="700"></a>`}
         </div>
         <div class="card__body">
           <p class="card__brand">${esc(p.marque)}</p>
@@ -937,6 +1066,15 @@
   function blocAchatFob(p) {
     const n = fob.conteneurs.get(p.fob.port)?.lignes.get(p.ref) || 0;
     const pas = data.fob.pasCartons;
+    if (!fobCommandable(p)) {
+      return `
+          <div class="buy buy--single">
+            <div class="buy__block buy__block--fob">
+              <p class="fob-carton">${ICONES.carton}<span>Carton de <strong>${pieces(p.piecesColis)} pces</strong></span></p>
+              <p class="fob-todo">Port de départ, prix FOB et volume carton à compléter. Votre commercial vous fait une offre.</p>
+            </div>
+          </div>`;
+    }
     return `
           <div class="buy buy--single">
             <div class="buy__block buy__block--fob">
@@ -947,7 +1085,7 @@
                   <span class="buy__price">${prixUsd(p.fob.prixFob)}<small>/pce</small></span>
                 </div>
                 <div class="tier tier--camion">
-                  <span class="tier__label"><span>Conteneur 20' complet<small>${cartons20(p).toLocaleString('fr-FR')} ctn · ${pieces(p.piecesColis == null ? null : cartons20(p) * p.piecesColis)} pces</small></span></span>
+                  <span class="tier__label"><span>Conteneur 20' complet<small>${fmtNb(cartons20(p))} ctn · ${pieces(p.piecesColis == null ? null : cartons20(p) * p.piecesColis)} pces</small></span></span>
                   <span class="buy__price">${prixUsd(p.fob.prixConteneur20)}<small>/pce</small></span>
                 </div>
               </div>
@@ -1187,6 +1325,8 @@
                   : `<div class="empty">Ce produit se commande en FOB.<br><button type="button" class="btn btn--black" data-mode="fob" style="margin-top:12px">Passer en mode FOB</button></div>`}
               </div>
 
+              ${p.description ? `<h2 class="pdp__h2">Description</h2><p class="pdp__desc">${esc(p.description)}</p>` : ''}
+
               <h2 class="pdp__h2">Caractéristiques</h2>
               <dl class="specs">
                 ${ligneInfo('Référence', esc(p.ref))}
@@ -1199,6 +1339,8 @@
                 ${ligneInfo('CBM colis', fmtCbm(cbmColis(p)))}
                 ${ligneInfo('CBM palette', cbmColis(p) != null && p.piecesPalette && p.piecesColis ? `${fmtCbm(cbmColis(p) * Math.round(p.piecesPalette / p.piecesColis))}<small>Volume des colis, hors support palette</small>` : null)}
                 ${ligneInfo('Dimensions colis', p.dimensionsColis ? `${p.dimensionsColis.l} × ${p.dimensionsColis.w} × ${p.dimensionsColis.h} cm` : null)}
+                ${ligneInfo('Dimensions article', p.dimensionsArticle ? [p.dimensionsArticle.l, p.dimensionsArticle.h, p.dimensionsArticle.p].map(fmtNb).join(' × ') : null)}
+                ${ligneInfo('Arrivage attendu', p.qteAttendue ? `${fmtNb(p.qteAttendue)} pces${p.dateArrivee ? ' · ' + esc(p.dateArrivee) : ''}` : null)}
                 ${!p.fobSeulement ? ligneInfo('Prix unitaire HT (colis)', `${prix(p.prixUnitaire)} / pce`) : ''}
                 ${!p.fobSeulement ? ligneInfo('Prix palette HT', p.paletteDisponible ? `${prix(prixPalette(p))} / pce` : 'Palette indisponible') : ''}
                 ${!p.fobSeulement ? ligneInfo(`Prix camion HT (${CONFIG.palettesParCamion} pal.)`, `${prix(p.prixCamion)} / pce`) : ''}
@@ -1414,7 +1556,7 @@
               const jours = Number.isFinite(c.couverture) ? Math.round(c.couverture) : null;
               return `
               <article class="advice__row">
-                <a href="#/produit/${encodeURIComponent(c.p.ref)}" class="advice__img"><img src="images/produits/${encodeURIComponent(c.p.ref)}.jpg" alt=""></a>
+                <a href="#/produit/${encodeURIComponent(c.p.ref)}" class="advice__img"><img src="${esc(photoPrincipale(c.p))}" alt=""></a>
                 <div class="advice__body">
                   <p class="advice__name"><a href="#/produit/${encodeURIComponent(c.p.ref)}">${esc(c.p.designation)}</a></p>
                   <p class="advice__meta">Rotation ≈ ${fmtNb(Math.round(c.rythme * 30))} pces/mois · dernière commande le ${fmtDate(c.derniere)}</p>
@@ -1811,6 +1953,12 @@
       else if (!$('#chat').hidden) $('#chat-close').click();
     });
 
+    // Photo introuvable ou bloquée : image « Photo à venir »
+    document.addEventListener('error', e => {
+      const img = e.target;
+      if (img.tagName === 'IMG' && img.src !== IMAGE_VIDE) img.src = IMAGE_VIDE;
+    }, true);
+
     // Boutons flottants réduits à l'icône quand on défile (téléphone)
     window.addEventListener('scroll', () => document.body.classList.toggle('is-scrolled', window.scrollY > 300), { passive: true });
 
@@ -1842,6 +1990,20 @@
       app.innerHTML = `<div class="container"><div class="empty"><strong>Catalogue indisponible</strong>
         Le fichier produits.json n'a pas pu être chargé. Ouvrez le site via un serveur web (voir README).</div></div>`;
       return;
+    }
+    // Catalogue de l'ERP (si configuré) : remplace les produits et les rayons de démonstration
+    if (CONFIG.sourceCatalogue) {
+      try {
+        const r = await fetch(CONFIG.sourceCatalogue, { cache: 'no-cache' });
+        if (!r.ok) throw new Error(r.status);
+        const erp = convertirCatalogueErp(await r.json(), data);
+        data.produits = erp.produits;
+        data.rayons = erp.rayons;
+        data.stockArreteAu = erp.stockArreteAu;
+        data.sourceCatalogue = erp.source;
+      } catch (err) {
+        console.warn('Catalogue ERP indisponible, catalogue de démonstration utilisé.', err);
+      }
     }
     produitsParRef = new Map(data.produits.map(p => [p.ref, p]));
     // Historique de commandes du client (facultatif : la page statistiques s'en sert)
