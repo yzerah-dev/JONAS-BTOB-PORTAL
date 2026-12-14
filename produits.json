@@ -3,6 +3,9 @@
   "client": {
     "civilite": "Monsieur",
     "nom": "Zouar",
+    "numClient": "C-DEMO",
+    "categorie": "MAA26",
+    "admin": true,
     "autorisationFob": true
   },
   "rayons": [

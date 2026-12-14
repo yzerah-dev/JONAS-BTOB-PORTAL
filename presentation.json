@@ -1,0 +1,8 @@
+{
+  "_info": "Réglages de présentation du site, gérés depuis le back-office (#/admin). onglets : onglets de navigation (rayons de l'ERP + onglets créés à la main) ; ordre : ordre des produits par onglet ; produits : par référence, masque / forcer (afficher même en rupture) / visibilite ; groupes : groupes de produits (références et/ou familles) avec leur visibilité. visibilite = { categories: [...], clients: [...] } ; listes vides = visible par tous.",
+  "categoriesClients": ["1MGSA", "2CGSA", "3BAZR", "4BOOM", "5MDST", "6CDST", "8DILY", "9RAVF", "AUCHA", "AUCHR", "BOM25", "FORAI", "MAA26", "MAXIB", "SPRIV"],
+  "onglets": [],
+  "ordre": {},
+  "produits": {},
+  "groupes": []
+}

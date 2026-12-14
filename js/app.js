@@ -626,13 +626,13 @@
    * - en stock : oui ;
    * - hors stock : oui s'il est permanent (affiché « Rupture »), sinon non (il ne reste visible qu'en FOB).
    */
-  const visibleHorsFob = p => !p.fobSeulement && (p.enStock !== false || !!p.permanent);
+  const visibleHorsFob = p => visiblePourClient(p) && !p.fobSeulement && (p.enStock !== false || !!p.permanent || forceEnRupture(p));
   const enRupture = p => p.enStock === false;
 
   /** Produits visibles selon le mode d'achat. */
   function filtrerParMode(liste) {
     // FOB (clients autorisés) : produits ayant une offre FOB, filtrés par port
-    if (modeAchat === 'fob') return fobAutorise() ? liste.filter(p => p.fob && (fob.portFiltre === 'tous' || p.fob.port === fob.portFiltre)) : [];
+    if (modeAchat === 'fob') return fobAutorise() ? liste.filter(p => p.fob && visiblePourClient(p) && (fob.portFiltre === 'tous' || p.fob.port === fob.portFiltre)) : [];
     liste = liste.filter(visibleHorsFob);
     if (modeAchat === 'tradepal') return liste.filter(p => p.paletteDisponible || enRupture(p));
     if (modeAchat === 'camion') return liste.filter(p => p.eligibleCamion);
@@ -884,10 +884,14 @@
   }
 
   function pageRayon(id, params) {
-    const r = data.rayons.find(x => x.id === id);
-    if (!r) return pageIntrouvable();
+    // Onglet du back-office : rayon de l'ERP ou onglet créé à la main
+    const o = pres.onglets.find(x => x.id === id && !x.masque);
+    if (!o) return pageIntrouvable();
+    const produitsDeLOnglet = produitsOnglet(o);
+    const rayonErp = data.rayons.find(x => x.id === o.rayon);
+    const r = { nom: o.nom, sousCategories: rayonErp ? rayonErp.sousCategories : [...new Set(produitsDeLOnglet.map(p => p.sousCategorie).filter(Boolean))] };
     // Bandeau photo : image dédiée si elle existe (images/rayons/<id>-ordinateur.jpg / -telephone.jpg)
-    const avecPhoto = id === 'menage';
+    const avecPhoto = o.rayon === 'menage';
     const bandeau = avecPhoto
       ? `<div class="rayon-banner">
           <picture>
@@ -899,7 +903,7 @@
       : bandeauSimple('Rayon', r.nom);
     pageListe({
       bandeau,
-      produits: data.produits.filter(p => p.rayon === id),
+      produits: produitsDeLOnglet,
       sousCategories: r.sousCategories,
       sc: params.get('sc'),
       vide: 'Ce rayon arrive bientôt'
@@ -1257,7 +1261,7 @@
   function pageProduit(ref) {
     const p = produitsParRef.get(ref);
     // Produit inconnu, ou masqué pour ce client (hors stock non permanent, FOB seulement sans autorisation)
-    if (!p || !(visibleHorsFob(p) || (p.fob && fobAutorise()))) {
+    if (!p || !visiblePourClient(p) || !(visibleHorsFob(p) || (p.fob && fobAutorise()))) {
       app.innerHTML = `<div class="container"><div class="empty"><strong>Produit indisponible</strong>Cette référence n'est pas proposée actuellement. Votre commercial peut vous renseigner.<br><a href="#/" class="btn btn--black" style="margin-top:14px">Retour à l'accueil</a></div></div>`;
       return;
     }
@@ -1627,9 +1631,390 @@
     }));
   }
 
+  /* =========================================================
+     Présentation des produits (réglages du back-office)
+     - onglets : rayons de l'ERP + onglets créés à la main ; un produit peut être dans plusieurs onglets ;
+     - ordre des produits dans chaque onglet ;
+     - par produit : ne pas présenter / présenter même en rupture / réserver à des clients ;
+     - groupes de produits (références, familles) réservés à des clients ou catégories de clients.
+     Enregistrement : presentation.json (publié) + navigateur de l'administrateur (démo).
+     À brancher : tables Supabase (voir supabase/presentation.sql).
+     ========================================================= */
+  const CLE_PRESENTATION = 'jonas-presentation';
+  let pres = { categoriesClients: [], onglets: [], ordre: {}, produits: {}, groupes: [] };
+  let clientApercu = null; // aperçu du site « comme » une catégorie ou un client
+
+  const clientCourant = () => clientApercu || data.client;
+
+  function chargerPresentation(base) {
+    pres = { categoriesClients: [], onglets: [], ordre: {}, produits: {}, groupes: [], ...base };
+    try {
+      const local = localStorage.getItem(CLE_PRESENTATION);
+      if (local) pres = { ...pres, ...JSON.parse(local), categoriesClients: base.categoriesClients || pres.categoriesClients };
+    } catch { /* stockage indisponible : réglages publiés seulement */ }
+    // Un onglet par rayon de l'ERP (ajouté s'il manque)
+    data.rayons.forEach(r => {
+      if (!pres.onglets.some(o => o.rayon === r.id)) pres.onglets.push({ id: r.id, nom: r.nom, rayon: r.id, refs: [] });
+    });
+  }
+  function sauverPresentation() {
+    try { localStorage.setItem(CLE_PRESENTATION, JSON.stringify(pres)); } catch { /* ignoré */ }
+  }
+
+  const reglage = ref => pres.produits[ref] || {};
+  const reglageModifiable = ref => (pres.produits[ref] = pres.produits[ref] || {});
+
+  /** Visibilité : { restreint, categories, clients } ; non restreint = visible par tous. */
+  function autorise(v) {
+    if (!v || !v.restreint) return true;
+    const c = clientCourant();
+    return (v.categories || []).includes(c.categorie) || (v.clients || []).includes(c.numClient);
+  }
+  const groupesDe = p => pres.groupes.filter(g => (g.refs || []).includes(p.ref) || (g.familles || []).includes(p.sousCategorie));
+
+  /** Le client courant peut-il voir ce produit ? (masquage, réservation du produit et de ses groupes) */
+  function visiblePourClient(p) {
+    const r = reglage(p.ref);
+    if (r.masque || !autorise(r.visibilite)) return false;
+    return groupesDe(p).every(g => !g.masque && autorise(g.visibilite));
+  }
+  const forceEnRupture = p => !!reglage(p.ref).forcer;
+
+  /** Produits d'un onglet (rayon ERP + produits ajoutés), dans l'ordre choisi. */
+  function produitsOnglet(o) {
+    const auto = o.rayon ? data.produits.filter(p => p.rayon === o.rayon) : [];
+    const ajoutes = (o.refs || []).map(r => produitsParRef.get(r)).filter(Boolean);
+    const liste = [...new Map([...auto, ...ajoutes].map(p => [p.ref, p])).values()];
+    const rang = new Map((pres.ordre[o.id] || []).map((r, i) => [r, i]));
+    return liste.map((p, i) => ({ p, i }))
+      .sort((a, b) => (rang.has(a.p.ref) ? rang.get(a.p.ref) : 1e6 + a.i) - (rang.has(b.p.ref) ? rang.get(b.p.ref) : 1e6 + b.i))
+      .map(x => x.p);
+  }
+
+  function construireNavigation() {
+    $('#rayons-nav').innerHTML = pres.onglets.filter(o => !o.masque)
+      .map(o => `<li><a href="#/rayon/${encodeURIComponent(o.id)}" data-rayon="${esc(o.id)}">${esc(o.nom)}</a></li>`).join('');
+  }
+
+  /** Bandeau « Aperçu comme… » en haut de page. */
+  function majApercu() {
+    let b = $('#apercu');
+    if (!clientApercu) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.id = 'apercu'; b.className = 'apercu'; document.body.prepend(b); }
+    b.innerHTML = `Aperçu du site comme : <strong>${esc(clientApercu.libelle)}</strong> <button type="button" id="apercu-stop">Quitter l'aperçu</button>`;
+  }
+
+  /* ---------- Back-office (#/admin) ---------- */
+  const bo = { vue: 'onglets', onglet: null, ref: null, groupe: null, q: '', ouverts: new Set() }; // ouverts : blocs dépliés à garder ouverts
+
+  function pageAdmin() {
+    if (!data.client.admin) return pageIntrouvable();
+    if (!bo.onglet || !pres.onglets.some(o => o.id === bo.onglet)) bo.onglet = pres.onglets[0]?.id;
+    rendreAdmin();
+  }
+
+  const etatProduit = p => [
+    reglage(p.ref).masque ? '<span class="tag tag--off">Non présenté</span>' : '',
+    enRupture(p) ? `<span class="tag ${forceEnRupture(p) || p.permanent ? 'tag--warn' : 'tag--off'}">${forceEnRupture(p) || p.permanent ? 'Rupture · présenté' : 'Rupture · masqué'}</span>` : '',
+    reglage(p.ref).visibilite?.restreint ? '<span class="tag tag--lock">Réservé</span>' : '',
+    groupesDe(p).some(g => g.visibilite?.restreint || g.masque) ? '<span class="tag tag--lock">Groupe réservé</span>' : ''
+  ].join('');
+
+  function ligneProduitAdmin(p, extra = '') {
+    return `<div class="bo-row">
+      <img src="${esc(photoPrincipale(p))}" alt="">
+      <div class="bo-row__txt"><strong>${esc(p.designation)}</strong><small>${esc(p.ref)} · ${esc(p.sousCategorie || '')}</small><span>${etatProduit(p)}</span></div>
+      <div class="bo-row__act">${extra}</div>
+    </div>`;
+  }
+
+  /** Widget « Présenter à : tous / seulement ces catégories ou ces clients ». */
+  function widgetVisibilite(v, cible) {
+    v = v || {};
+    const cats = pres.categoriesClients.length ? pres.categoriesClients : [];
+    return `
+      <fieldset class="bo-vis">
+        <legend>Présenter à</legend>
+        <label class="bo-radio"><input type="radio" name="vis-${cible}" data-boc="vis-mode" data-arg="${cible}" value="tous" ${v.restreint ? '' : 'checked'}> Tous les clients</label>
+        <label class="bo-radio"><input type="radio" name="vis-${cible}" data-boc="vis-mode" data-arg="${cible}" value="restreint" ${v.restreint ? 'checked' : ''}> Seulement ces catégories de clients ou ces clients</label>
+        ${v.restreint ? `
+        <div class="bo-cats">${cats.map(c => `<label class="bo-check"><input type="checkbox" data-boc="vis-cat" data-arg="${cible}" value="${esc(c)}" ${(v.categories || []).includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
+        <label class="bo-field">N° de clients (séparés par des virgules)
+          <input type="text" data-boc="vis-clients" data-arg="${cible}" value="${esc((v.clients || []).join(', '))}" placeholder="ex. 410023, 410187">
+        </label>
+        ${!(v.categories || []).length && !(v.clients || []).length ? '<p class="bo-warn">Aucune catégorie ni aucun client : personne ne voit ce produit.</p>' : ''}` : ''}
+      </fieldset>`;
+  }
+
+  function resultatsRecherche(q, action, libelle) {
+    const n = normaliser(q);
+    if (n.length < 2) return '<p class="bo-hint">Tapez au moins 2 caractères (désignation, référence ou EAN).</p>';
+    const res = data.produits.filter(p => normaliser([p.designation, p.ref, p.ean, p.marque].join(' ')).includes(n)).slice(0, 12);
+    return res.length ? res.map(p => ligneProduitAdmin(p, `<button type="button" class="btn btn--sm btn--black" data-bo="${action}" data-arg="${esc(p.ref)}">${libelle}</button>`)).join('')
+      : '<p class="bo-hint">Aucun produit trouvé.</p>';
+  }
+
+  function rendreAdmin() {
+    const vues = { onglets: 'Onglets & ordre', produits: 'Produits', groupes: 'Groupes de produits', apercu: 'Aperçu client' };
+    let contenu = '';
+
+    if (bo.vue === 'onglets') {
+      const o = pres.onglets.find(x => x.id === bo.onglet);
+      const liste = o ? produitsOnglet(o) : [];
+      contenu = `
+        <div class="bo-cols">
+          <div class="bo-side">
+            <h2 class="bo-h2">Onglets du site</h2>
+            ${pres.onglets.map((x, i) => `
+              <div class="bo-tab ${x.id === bo.onglet ? 'is-on' : ''}">
+                <button type="button" class="bo-tab__name" data-bo="onglet-sel" data-arg="${esc(x.id)}">${esc(x.nom)}${x.masque ? ' <small>(masqué)</small>' : ''}<small>${produitsOnglet(x).length} produits</small></button>
+                <button type="button" class="bo-mini" data-bo="onglet-up" data-arg="${esc(x.id)}" aria-label="Monter l'onglet ${esc(x.nom)}" ${i === 0 ? 'disabled' : ''}>↑</button>
+                <button type="button" class="bo-mini" data-bo="onglet-down" data-arg="${esc(x.id)}" aria-label="Descendre l'onglet ${esc(x.nom)}" ${i === pres.onglets.length - 1 ? 'disabled' : ''}>↓</button>
+              </div>`).join('')}
+            <div class="bo-new">
+              <input type="text" id="bo-new-onglet" placeholder="Nom du nouvel onglet (ex. Spécial Noël)">
+              <button type="button" class="btn btn--sm btn--red" data-bo="onglet-new">Créer</button>
+            </div>
+          </div>
+          ${o ? `
+          <div class="bo-main">
+            <div class="bo-head">
+              <label class="bo-field">Nom de l'onglet <input type="text" data-boc="onglet-nom" value="${esc(o.nom)}"></label>
+              <label class="bo-check"><input type="checkbox" data-boc="onglet-masque" ${o.masque ? 'checked' : ''}> Masquer cet onglet</label>
+              ${o.rayon ? `<p class="bo-hint">Rayon de l'ERP : les produits de ces familles y sont automatiquement.</p>` : `<button type="button" class="btn btn--sm btn--outline" data-bo="onglet-del" data-arg="${esc(o.id)}">Supprimer l'onglet</button>`}
+            </div>
+            <details class="bo-add" id="bo-ajout" ${!o.rayon || bo.ouverts.has('bo-ajout') ? 'open' : ''}>
+              <summary>Ajouter un produit à cet onglet</summary>
+              <input type="search" data-boq="ajout" value="${esc(bo.q)}" placeholder="Désignation, référence ou EAN">
+              <div id="bo-res">${resultatsRecherche(bo.q, 'prod-ajouter', 'Ajouter')}</div>
+            </details>
+            <h2 class="bo-h2">Ordre de présentation · ${liste.length} produits</h2>
+            <div class="bo-list">
+              ${liste.map((p, i) => ligneProduitAdmin(p, `
+                <span class="bo-rank">${i + 1}</span>
+                <button type="button" class="bo-mini" data-bo="prod-top" data-arg="${esc(p.ref)}" aria-label="Mettre en premier" ${i === 0 ? 'disabled' : ''}>⤒</button>
+                <button type="button" class="bo-mini" data-bo="prod-up" data-arg="${esc(p.ref)}" aria-label="Monter" ${i === 0 ? 'disabled' : ''}>↑</button>
+                <button type="button" class="bo-mini" data-bo="prod-down" data-arg="${esc(p.ref)}" aria-label="Descendre" ${i === liste.length - 1 ? 'disabled' : ''}>↓</button>
+                <button type="button" class="bo-mini bo-mini--txt" data-bo="prod-edit" data-arg="${esc(p.ref)}">Réglages</button>
+                ${(o.refs || []).includes(p.ref) ? `<button type="button" class="bo-mini bo-mini--txt" data-bo="prod-retirer" data-arg="${esc(p.ref)}">Retirer</button>` : ''}`)).join('')}
+            </div>
+          </div>` : ''}
+        </div>`;
+    }
+
+    if (bo.vue === 'produits') {
+      const p = bo.ref && produitsParRef.get(bo.ref);
+      const r = p ? reglage(p.ref) : {};
+      contenu = `
+        <div class="bo-cols">
+          <div class="bo-side">
+            <h2 class="bo-h2">Chercher un produit</h2>
+            <input type="search" data-boq="produit" value="${esc(bo.q)}" placeholder="Désignation, référence ou EAN">
+            <div id="bo-res">${resultatsRecherche(bo.q, 'prod-edit', 'Régler')}</div>
+          </div>
+          <div class="bo-main">
+            ${p ? `
+            ${ligneProduitAdmin(p, `<a class="btn btn--sm btn--outline" href="#/produit/${encodeURIComponent(p.ref)}">Voir la fiche</a>`)}
+            <h2 class="bo-h2">Présentation</h2>
+            <label class="bo-switch"><input type="checkbox" data-boc="p-masque" ${r.masque ? 'checked' : ''}> <span><strong>Ne pas présenter ce produit</strong><small>Masqué partout : onglets, recherche, sélections, FOB.</small></span></label>
+            <label class="bo-switch"><input type="checkbox" data-boc="p-forcer" ${r.forcer ? 'checked' : ''}> <span><strong>Présenter même en rupture</strong><small>Le produit reste affiché avec le badge « Rupture » quand il n'y a plus de stock.${enRupture(p) ? ' Actuellement en rupture.' : ''}</small></span></label>
+            <h2 class="bo-h2">Onglets où il apparaît</h2>
+            <div class="bo-cats">
+              ${pres.onglets.map(o => {
+                const auto = o.rayon && o.rayon === p.rayon;
+                return `<label class="bo-check"><input type="checkbox" data-boc="p-onglet" data-arg="${esc(o.id)}" ${auto || (o.refs || []).includes(p.ref) ? 'checked' : ''} ${auto ? 'disabled' : ''}> ${esc(o.nom)}${auto ? ' <small>(rayon ERP)</small>' : ''}</label>`;
+              }).join('')}
+            </div>
+            ${widgetVisibilite(r.visibilite, 'p')}
+            ${groupesDe(p).length ? `<p class="bo-hint">Fait aussi partie de : ${groupesDe(p).map(g => `<button type="button" class="bo-link" data-bo="grp-sel" data-arg="${esc(g.id)}">${esc(g.nom)}</button>`).join(', ')}.</p>` : ''}`
+            : '<div class="empty"><strong>Choisissez un produit</strong>Cherchez-le à gauche, ou ouvrez « Réglages » depuis un onglet.</div>'}
+          </div>
+        </div>`;
+    }
+
+    if (bo.vue === 'groupes') {
+      const g = pres.groupes.find(x => x.id === bo.groupe);
+      const familles = [...new Set(data.produits.map(p => p.sousCategorie).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+      const membres = g ? data.produits.filter(p => (g.refs || []).includes(p.ref) || (g.familles || []).includes(p.sousCategorie)) : [];
+      contenu = `
+        <div class="bo-cols">
+          <div class="bo-side">
+            <h2 class="bo-h2">Groupes de produits</h2>
+            ${pres.groupes.map(x => `<div class="bo-tab ${x.id === bo.groupe ? 'is-on' : ''}"><button type="button" class="bo-tab__name" data-bo="grp-sel" data-arg="${esc(x.id)}">${esc(x.nom)}<small>${x.visibilite?.restreint ? 'réservé' : 'tous les clients'}${x.masque ? ' · masqué' : ''}</small></button></div>`).join('') || '<p class="bo-hint">Aucun groupe pour le moment.</p>'}
+            <div class="bo-new">
+              <input type="text" id="bo-new-groupe" placeholder="Nom du groupe (ex. Gamme Auchan)">
+              <button type="button" class="btn btn--sm btn--red" data-bo="grp-new">Créer</button>
+            </div>
+          </div>
+          <div class="bo-main">
+            ${g ? `
+            <div class="bo-head">
+              <label class="bo-field">Nom du groupe <input type="text" data-boc="g-nom" value="${esc(g.nom)}"></label>
+              <label class="bo-check"><input type="checkbox" data-boc="g-masque" ${g.masque ? 'checked' : ''}> Ne pas présenter ce groupe</label>
+              <button type="button" class="btn btn--sm btn--outline" data-bo="grp-del" data-arg="${esc(g.id)}">Supprimer le groupe</button>
+            </div>
+            <label class="bo-field">Références (une par ligne ou séparées par des virgules)
+              <textarea data-boc="g-refs" rows="4">${esc((g.refs || []).join('\n'))}</textarea>
+            </label>
+            <details class="bo-add" id="bo-fam" ${bo.ouverts.has('bo-fam') ? 'open' : ''}><summary>Familles entières (${(g.familles || []).length} cochée${(g.familles || []).length > 1 ? 's' : ''})</summary>
+              <div class="bo-cats">${familles.map(f => `<label class="bo-check"><input type="checkbox" data-boc="g-fam" value="${esc(f)}" ${(g.familles || []).includes(f) ? 'checked' : ''}> ${esc(f)}</label>`).join('')}</div>
+            </details>
+            ${widgetVisibilite(g.visibilite, 'g')}
+            <h2 class="bo-h2">${membres.length} produit${membres.length > 1 ? 's' : ''} dans ce groupe</h2>
+            <div class="bo-list">${membres.slice(0, 30).map(p => ligneProduitAdmin(p)).join('')}${membres.length > 30 ? `<p class="bo-hint">… et ${membres.length - 30} autres.</p>` : ''}</div>`
+            : '<div class="empty"><strong>Choisissez ou créez un groupe</strong>Un groupe réunit des références et/ou des familles entières, pour les réserver à certains clients.</div>'}
+          </div>
+        </div>`;
+    }
+
+    if (bo.vue === 'apercu') {
+      const c = data.client;
+      contenu = `
+        <div class="panel">
+          <h2 class="bo-h2">Voir le site comme un client</h2>
+          <p class="bo-hint">Pour vérifier les réservations : le site s'affiche avec les produits visibles par cette catégorie ou ce client.</p>
+          <div class="bo-cats">
+            <button type="button" class="btn btn--sm btn--outline" data-bo="apercu" data-arg="cat:${esc(c.categorie || '')}">Client connecté (${esc(c.categorie || 'sans catégorie')})</button>
+            ${pres.categoriesClients.map(k => `<button type="button" class="btn btn--sm btn--outline" data-bo="apercu" data-arg="cat:${esc(k)}">Catégorie ${esc(k)}</button>`).join('')}
+          </div>
+          <div class="bo-new">
+            <input type="text" id="bo-apercu-client" placeholder="N° de client">
+            <button type="button" class="btn btn--sm btn--black" data-bo="apercu" data-arg="client">Voir comme ce client</button>
+          </div>
+        </div>`;
+    }
+
+    app.innerHTML = `
+      <div class="container">
+        <div class="page-head bo-top">
+          <div><h1>Back-office</h1><p>Présentation des produits sur le site.</p></div>
+          <div class="bo-top__act">
+            <button type="button" class="btn btn--sm btn--outline" data-bo="copier">Copier les réglages (JSON)</button>
+            <button type="button" class="btn btn--sm btn--outline" data-bo="reset">Réinitialiser</button>
+          </div>
+        </div>
+        <p class="demo-note">Démo : les réglages sont enregistrés dans ce navigateur. En production, ils seront enregistrés dans Supabase et appliqués à tous les clients.</p>
+        <div class="chips bo-vues" role="tablist">${Object.entries(vues).map(([k, l]) => `<button type="button" class="chip" role="tab" data-bo="vue" data-arg="${k}" aria-pressed="${k === bo.vue}">${l}</button>`).join('')}</div>
+        ${contenu}
+      </div>`;
+  }
+
+  /** Recherche dans le back-office : seuls les résultats sont redessinés (le champ garde le focus). */
+  function rechercheAdmin(champ) {
+    bo.q = champ.value;
+    const cible = $('#bo-res');
+    if (cible) cible.innerHTML = champ.dataset.boq === 'ajout' ? resultatsRecherche(bo.q, 'prod-ajouter', 'Ajouter') : resultatsRecherche(bo.q, 'prod-edit', 'Régler');
+  }
+
+  function deplacer(tableau, i, j) { const [x] = tableau.splice(i, 1); tableau.splice(j, 0, x); }
+
+  function actionAdmin(action, arg, el) {
+    const o = pres.onglets.find(x => x.id === bo.onglet);
+    const ordreCourant = () => produitsOnglet(o).map(p => p.ref);
+    switch (action) {
+      case 'vue': bo.vue = arg; bo.q = ''; break;
+      case 'onglet-sel': bo.onglet = arg; bo.q = ''; break;
+      case 'onglet-up': case 'onglet-down': {
+        const i = pres.onglets.findIndex(x => x.id === arg);
+        deplacer(pres.onglets, i, i + (action === 'onglet-up' ? -1 : 1)); break;
+      }
+      case 'onglet-new': {
+        const nom = $('#bo-new-onglet').value.trim();
+        if (!nom) return toast('Donnez un nom à l\'onglet');
+        const id = 'o-' + normaliser(nom).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36).slice(-4);
+        pres.onglets.push({ id, nom, refs: [] });
+        bo.onglet = id; toast(`Onglet « ${nom} » créé`); break;
+      }
+      case 'onglet-del':
+        pres.onglets = pres.onglets.filter(x => x.id !== arg); delete pres.ordre[arg];
+        bo.onglet = pres.onglets[0]?.id; toast('Onglet supprimé'); break;
+      case 'prod-up': case 'prod-down': case 'prod-top': {
+        const liste = ordreCourant(), i = liste.indexOf(arg);
+        deplacer(liste, i, action === 'prod-top' ? 0 : i + (action === 'prod-up' ? -1 : 1));
+        pres.ordre[o.id] = liste; break;
+      }
+      case 'prod-ajouter':
+        if (!(o.refs || []).includes(arg) && !(o.rayon && produitsParRef.get(arg)?.rayon === o.rayon)) {
+          o.refs = [...(o.refs || []), arg];
+          pres.ordre[o.id] = [arg, ...ordreCourant().filter(r => r !== arg)]; // ajouté en tête
+          toast('Produit ajouté en tête de l\'onglet');
+        } else toast('Ce produit est déjà dans l\'onglet');
+        break;
+      case 'prod-retirer':
+        o.refs = (o.refs || []).filter(r => r !== arg); toast('Produit retiré de l\'onglet'); break;
+      case 'prod-edit': bo.vue = 'produits'; bo.ref = arg; break;
+      case 'grp-new': {
+        const nom = $('#bo-new-groupe').value.trim();
+        if (!nom) return toast('Donnez un nom au groupe');
+        const id = 'g-' + Date.now().toString(36);
+        pres.groupes.push({ id, nom, refs: [], familles: [], visibilite: { restreint: true, categories: [], clients: [] } });
+        bo.vue = 'groupes'; bo.groupe = id; break;
+      }
+      case 'grp-sel': bo.vue = 'groupes'; bo.groupe = arg; break;
+      case 'grp-del': pres.groupes = pres.groupes.filter(g => g.id !== arg); bo.groupe = null; toast('Groupe supprimé'); break;
+      case 'apercu': {
+        if (arg === 'client') {
+          const n = $('#bo-apercu-client').value.trim();
+          if (!n) return toast('Indiquez un n° de client');
+          clientApercu = { ...data.client, numClient: n, categorie: null, libelle: 'client n° ' + n };
+        } else {
+          const cat = arg.slice(4);
+          clientApercu = { ...data.client, categorie: cat, numClient: null, libelle: 'catégorie ' + cat };
+        }
+        majApercu(); location.hash = '#/'; return;
+      }
+      case 'copier': {
+        const texte = JSON.stringify(pres, null, 2);
+        navigator.clipboard?.writeText(texte).then(() => toast('Réglages copiés'), () => toast('Copie impossible dans ce navigateur'));
+        return;
+      }
+      case 'reset':
+        try { localStorage.removeItem(CLE_PRESENTATION); } catch { /* ignoré */ }
+        fetch('presentation.json', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({})).then(base => {
+          chargerPresentation(base); construireNavigation(); rendreAdmin(); toast('Réglages réinitialisés');
+        });
+        return;
+      default: return;
+    }
+    sauverPresentation(); construireNavigation(); rendreAdmin();
+  }
+
+  function changeAdmin(champ, arg, el) {
+    const o = pres.onglets.find(x => x.id === bo.onglet);
+    const groupe = () => pres.groupes.find(x => x.id === bo.groupe);
+    const cible = () => (arg === 'g' || champ.startsWith('g-')) ? groupe() : reglageModifiable(bo.ref);
+    const vis = () => { const c = cible(); return (c.visibilite = c.visibilite || { restreint: false, categories: [], clients: [] }); };
+    switch (champ) {
+      case 'onglet-nom': o.nom = el.value.trim() || o.nom; break;
+      case 'onglet-masque': o.masque = el.checked; break;
+      case 'p-masque': reglageModifiable(bo.ref).masque = el.checked; break;
+      case 'p-forcer': reglageModifiable(bo.ref).forcer = el.checked; break;
+      case 'p-onglet': {
+        const t = pres.onglets.find(x => x.id === arg);
+        t.refs = el.checked ? [...new Set([...(t.refs || []), bo.ref])] : (t.refs || []).filter(r => r !== bo.ref); break;
+      }
+      case 'vis-mode': vis().restreint = el.value === 'restreint'; break;
+      case 'vis-cat': {
+        const v = vis();
+        v.categories = el.checked ? [...new Set([...(v.categories || []), el.value])] : (v.categories || []).filter(c => c !== el.value); break;
+      }
+      case 'vis-clients': vis().clients = el.value.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean); break;
+      case 'g-nom': cible().nom = el.value.trim() || cible().nom; break;
+      case 'g-masque': cible().masque = el.checked; break;
+      case 'g-refs': cible().refs = el.value.split(/[\n,;]+/).map(s => s.trim().toUpperCase()).filter(Boolean)
+        .map(r => produitsParRef.has(r) ? r : (data.produits.find(p => p.ref.toUpperCase() === r)?.ref || r)); break;
+      case 'g-fam': {
+        const g = cible();
+        g.familles = el.checked ? [...new Set([...(g.familles || []), el.value])] : (g.familles || []).filter(f => f !== el.value); break;
+      }
+      default: return;
+    }
+    sauverPresentation(); construireNavigation(); rendreAdmin();
+  }
+
   /* ---------- Réassort Express ---------- */
   function pageReassort() {
-    const lignes = CONFIG.historique.filter(h => produitsParRef.has(h.ref));
+    const lignes = CONFIG.historique.filter(h => produitsParRef.has(h.ref) && visiblePourClient(produitsParRef.get(h.ref)));
     app.innerHTML = `
       <div class="container">
         <div class="page-head">
@@ -1767,6 +2152,7 @@
           </div>
           <div class="panel__row">
             <a href="#/stats" class="btn btn--black">Mes statistiques</a>
+            ${c.admin ? '<a href="#/admin" class="btn btn--outline">Back-office</a>' : ''}
             <a href="#/reassort" class="btn btn--red">Réassort Express</a>
           </div>
         </div>
@@ -1808,6 +2194,7 @@
       case 'reliquats': pageReliquats(); break;
       case 'import': pageImport(); break;
       case 'compte': pageCompte(); break;
+      case 'admin': pageAdmin(); break;
       case 'stats': pageStats(); pageProduits = true; break;
       case 'mentions': pageTexte('Mentions légales'); break;
       case 'cgv': pageTexte('Conditions générales de vente'); break;
@@ -1920,6 +2307,16 @@
       if (m) changerMode(m.dataset.mode);
     });
 
+    // Back-office (délégation : la page est redessinée à chaque modification)
+    app.addEventListener('click', e => { const t = e.target.closest('[data-bo]'); if (t) actionAdmin(t.dataset.bo, t.dataset.arg, t); });
+    app.addEventListener('change', e => { const t = e.target.closest('[data-boc]'); if (t) changeAdmin(t.dataset.boc, t.dataset.arg, t); });
+    app.addEventListener('input', e => { if (e.target.dataset.boq != null) rechercheAdmin(e.target); });
+    app.addEventListener('toggle', e => {
+      if (!e.target.id || !e.target.id.startsWith('bo-')) return;
+      if (e.target.open) bo.ouverts.add(e.target.id); else bo.ouverts.delete(e.target.id);
+    }, true);
+    document.addEventListener('click', e => { if (e.target.closest('#apercu-stop')) { clientApercu = null; majApercu(); router(); } });
+
     // Recherche
     $('#search-form').addEventListener('submit', e => {
       e.preventDefault();
@@ -2017,8 +2414,11 @@
     document.body.dataset.mode = modeAchat;
 
     // Menu des rayons
-    $('#rayons-nav').innerHTML = data.rayons
-      .map(r => `<li><a href="#/rayon/${r.id}" data-rayon="${r.id}">${esc(r.nom)}</a></li>`).join('');
+    // Présentation (back-office) : réglages publiés + réglages locaux, puis menu des onglets
+    let basePresentation = {};
+    try { const r = await fetch('presentation.json', { cache: 'no-cache' }); if (r.ok) basePresentation = await r.json(); } catch { /* facultatif */ }
+    chargerPresentation(basePresentation);
+    construireNavigation();
 
     CONFIG.panierInitial.forEach(l => { if (produitsParRef.has(l.ref)) panier.set(`${l.ref}|${l.type}`, l.qte); });
 

@@ -14,6 +14,17 @@ python3 -m http.server 8000
 
 N'importe quel hébergement de fichiers statiques convient (Netlify, OVH, serveur interne…).
 
+## Back-office : présentation des produits
+
+`#/admin` (lien « Back-office » dans l'Espace client, pour un client `admin`). Quatre écrans :
+
+- **Onglets & ordre** : onglets du menu (un par rayon de l'ERP + onglets créés à la main, ex. « Spécial Noël »), ordre des onglets, renommer, masquer, supprimer ; ordre des produits dans chaque onglet (⤒ en premier, ↑, ↓), ajout d'un produit à un onglet (un produit peut être dans plusieurs onglets).
+- **Produits** : par produit, « Ne pas présenter ce produit », « Présenter même en rupture », onglets où il apparaît, et « Présenter à » : tous les clients, ou seulement certaines catégories tarifaires et/ou certains n° de clients.
+- **Groupes de produits** : un groupe réunit des références et/ou des familles entières, réservé à des catégories ou des clients (ou masqué).
+- **Aperçu client** : voir le site comme une catégorie ou un n° de client, pour vérifier.
+
+Réglages : `presentation.json` (publié) + navigateur de l'administrateur (démo). En production : tables Supabase proposées dans `supabase/presentation.sql` (non appliqué), écriture réservée à `lea_admins`.
+
 ## Connexion à l'ERP
 
 Le site lit le catalogue de l'ERP (articles, familles → rayons, stock, prix de vente, PVC, photos) via `CONFIG.sourceCatalogue` dans `js/app.js` :
