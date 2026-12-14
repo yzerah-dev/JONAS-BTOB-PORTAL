@@ -19,6 +19,7 @@ N'importe quel hébergement de fichiers statiques convient (Netlify, OVH, serveu
 `#/admin` (lien « Back-office » dans l'Espace client, pour un client `admin`). Quatre écrans :
 
 - **Onglets & ordre** : onglets du menu (un par rayon de l'ERP + onglets créés à la main, ex. « Spécial Noël »), ordre des onglets, renommer, masquer, supprimer ; ordre des produits dans chaque onglet (⤒ en premier, ↑, ↓), ajout d'un produit à un onglet (un produit peut être dans plusieurs onglets).
+- **Glisser-déposer** (souris et doigt) : poignée ⠿ pour changer l'ordre des produits dans un onglet ou l'ordre des onglets ; lâcher un produit sur un onglet de la colonne de gauche l'y ajoute (en tête). Les flèches restent pour le clavier.
 - **Produits** : par produit, « Ne pas présenter ce produit », « Présenter même en rupture », onglets où il apparaît, et « Présenter à » : tous les clients, ou seulement certaines catégories tarifaires et/ou certains n° de clients.
 - **Groupes de produits** : un groupe réunit des références et/ou des familles entières, réservé à des catégories ou des clients (ou masqué).
 - **Aperçu client** : voir le site comme une catégorie ou un n° de client, pour vérifier.

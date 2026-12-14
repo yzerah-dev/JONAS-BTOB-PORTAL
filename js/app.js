@@ -270,6 +270,7 @@
       // Photos : celles du kit d'abord (déjà sur le site), puis celles du Drive
       const locales = k.photos || (k.ref ? [`images/produits/${encodeURIComponent(k.ref)}.jpg`] : []);
       p.photos = [...locales, ...(a.photos || [])];
+      if (!p.photos.length) p.photo = false; // pas de photo : image « Photo à venir », sans requête inutile
       if (k.documents) p.documents = k.documents;
       if (k.videos) p.videos = k.videos;
       if (k.fob) p.fob = k.fob;
@@ -1726,8 +1727,11 @@
     groupesDe(p).some(g => g.visibilite?.restreint || g.masque) ? '<span class="tag tag--lock">Groupe réservé</span>' : ''
   ].join('');
 
-  function ligneProduitAdmin(p, extra = '') {
-    return `<div class="bo-row">
+  const POIGNEE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.4" fill="currentColor"/><circle cx="15" cy="6" r="1.4" fill="currentColor"/><circle cx="9" cy="12" r="1.4" fill="currentColor"/><circle cx="15" cy="12" r="1.4" fill="currentColor"/><circle cx="9" cy="18" r="1.4" fill="currentColor"/><circle cx="15" cy="18" r="1.4" fill="currentColor"/></svg>';
+
+  function ligneProduitAdmin(p, extra = '', glissable = false) {
+    return `<div class="bo-row ${glissable ? 'bo-row--drag' : ''}" ${glissable ? `data-drag="produit" data-id="${esc(p.ref)}"` : ''}>
+      ${glissable ? `<button type="button" class="bo-grip" aria-label="Faire glisser ${esc(p.designation)}" title="Faire glisser pour déplacer">${POIGNEE}</button>` : ''}
       <img src="${esc(photoPrincipale(p))}" alt="">
       <div class="bo-row__txt"><strong>${esc(p.designation)}</strong><small>${esc(p.ref)} · ${esc(p.sousCategorie || '')}</small><span>${etatProduit(p)}</span></div>
       <div class="bo-row__act">${extra}</div>
@@ -1771,12 +1775,16 @@
         <div class="bo-cols">
           <div class="bo-side">
             <h2 class="bo-h2">Onglets du site</h2>
+            <p class="bo-hint">Faites glisser ⠿ pour changer l'ordre. Lâchez un produit sur un onglet pour l'y ajouter.</p>
+            <div class="bo-tabs" id="bo-tabs">
             ${pres.onglets.map((x, i) => `
-              <div class="bo-tab ${x.id === bo.onglet ? 'is-on' : ''}">
+              <div class="bo-tab ${x.id === bo.onglet ? 'is-on' : ''}" data-drag="onglet" data-id="${esc(x.id)}" data-drop-onglet="${esc(x.id)}">
+                <button type="button" class="bo-grip" aria-label="Faire glisser l'onglet ${esc(x.nom)}" title="Faire glisser pour déplacer">${POIGNEE}</button>
                 <button type="button" class="bo-tab__name" data-bo="onglet-sel" data-arg="${esc(x.id)}">${esc(x.nom)}${x.masque ? ' <small>(masqué)</small>' : ''}<small>${produitsOnglet(x).length} produits</small></button>
                 <button type="button" class="bo-mini" data-bo="onglet-up" data-arg="${esc(x.id)}" aria-label="Monter l'onglet ${esc(x.nom)}" ${i === 0 ? 'disabled' : ''}>↑</button>
                 <button type="button" class="bo-mini" data-bo="onglet-down" data-arg="${esc(x.id)}" aria-label="Descendre l'onglet ${esc(x.nom)}" ${i === pres.onglets.length - 1 ? 'disabled' : ''}>↓</button>
               </div>`).join('')}
+            </div>
             <div class="bo-new">
               <input type="text" id="bo-new-onglet" placeholder="Nom du nouvel onglet (ex. Spécial Noël)">
               <button type="button" class="btn btn--sm btn--red" data-bo="onglet-new">Créer</button>
@@ -1802,7 +1810,7 @@
                 <button type="button" class="bo-mini" data-bo="prod-up" data-arg="${esc(p.ref)}" aria-label="Monter" ${i === 0 ? 'disabled' : ''}>↑</button>
                 <button type="button" class="bo-mini" data-bo="prod-down" data-arg="${esc(p.ref)}" aria-label="Descendre" ${i === liste.length - 1 ? 'disabled' : ''}>↓</button>
                 <button type="button" class="bo-mini bo-mini--txt" data-bo="prod-edit" data-arg="${esc(p.ref)}">Réglages</button>
-                ${(o.refs || []).includes(p.ref) ? `<button type="button" class="bo-mini bo-mini--txt" data-bo="prod-retirer" data-arg="${esc(p.ref)}">Retirer</button>` : ''}`)).join('')}
+                ${(o.refs || []).includes(p.ref) ? `<button type="button" class="bo-mini bo-mini--txt" data-bo="prod-retirer" data-arg="${esc(p.ref)}">Retirer</button>` : ''}`, true)).join('')}
             </div>
           </div>` : ''}
         </div>`;
@@ -1903,6 +1911,94 @@
         <div class="chips bo-vues" role="tablist">${Object.entries(vues).map(([k, l]) => `<button type="button" class="chip" role="tab" data-bo="vue" data-arg="${k}" aria-pressed="${k === bo.vue}">${l}</button>`).join('')}</div>
         ${contenu}
       </div>`;
+  }
+
+  /* ---------- Glisser-déposer (souris et doigt, pointer events) ----------
+     - produit : changer l'ordre dans l'onglet, ou le lâcher sur un onglet de gauche pour l'y ajouter ;
+     - onglet : changer l'ordre du menu.
+     Les flèches restent disponibles (clavier, lecteurs d'écran). */
+  let glisse = null;
+
+  function debutGlisser(e) {
+    const poignee = e.target.closest('.bo-grip');
+    if (!poignee || (e.button !== undefined && e.button !== 0)) return;
+    const item = poignee.closest('[data-drag]');
+    if (!item) return;
+    e.preventDefault();
+    const r = item.getBoundingClientRect();
+    const fantome = item.cloneNode(true);
+    fantome.classList.add('bo-ghost');
+    Object.assign(fantome.style, { width: r.width + 'px', left: r.left + 'px', top: r.top + 'px' });
+    document.body.appendChild(fantome);
+    item.classList.add('is-dragging');
+    document.body.classList.add('is-glisse');
+    glisse = { item, liste: item.parentElement, fantome, dy: e.clientY - r.top, type: item.dataset.drag, cible: null, y: e.clientY, x: e.clientX };
+    glisse.boucle = requestAnimationFrame(defilerAuto);
+  }
+
+  /** Défilement automatique près des bords de l'écran. */
+  function defilerAuto() {
+    if (!glisse) return;
+    const marge = 90, h = window.innerHeight;
+    if (glisse.y < marge) window.scrollBy(0, -Math.ceil((marge - glisse.y) / 6));
+    else if (glisse.y > h - marge) window.scrollBy(0, Math.ceil((glisse.y - (h - marge)) / 6));
+    placerGlisse();
+    glisse.boucle = requestAnimationFrame(defilerAuto);
+  }
+
+  function placerGlisse() {
+    const { item, liste, x, y } = glisse;
+    // Produit lâché au-dessus d'un onglet de la colonne de gauche ?
+    if (glisse.type === 'produit') {
+      const sous = document.elementFromPoint(x, y)?.closest('[data-drop-onglet]');
+      const cible = sous && sous.dataset.dropOnglet !== bo.onglet ? sous : null;
+      if (cible !== glisse.cible) {
+        glisse.cible?.classList.remove('is-drop');
+        cible?.classList.add('is-drop');
+        glisse.cible = cible;
+      }
+      if (cible) return;
+    }
+    // Sinon : nouvelle place dans la liste (avant le premier élément dont le milieu est sous le doigt)
+    const freres = [...liste.querySelectorAll(':scope > [data-drag]')].filter(el => el !== item);
+    const apres = freres.find(el => { const b = el.getBoundingClientRect(); return y < b.top + b.height / 2; });
+    if (apres) { if (item.nextElementSibling !== apres) liste.insertBefore(item, apres); }
+    else if (freres.length && freres[freres.length - 1].nextElementSibling !== item) freres[freres.length - 1].after(item);
+  }
+
+  function bougerGlisser(e) {
+    if (!glisse) return;
+    e.preventDefault();
+    glisse.x = e.clientX; glisse.y = e.clientY;
+    glisse.fantome.style.top = (e.clientY - glisse.dy) + 'px';
+    placerGlisse();
+  }
+
+  function finGlisser() {
+    if (!glisse) return;
+    const { item, liste, fantome, type, cible } = glisse;
+    cancelAnimationFrame(glisse.boucle);
+    fantome.remove();
+    item.classList.remove('is-dragging');
+    document.body.classList.remove('is-glisse');
+    cible?.classList.remove('is-drop');
+    glisse = null;
+    const ids = [...liste.querySelectorAll(':scope > [data-drag]')].map(el => el.dataset.id);
+    if (type === 'produit' && cible) {
+      const t = pres.onglets.find(x => x.id === cible.dataset.dropOnglet);
+      const ref = item.dataset.id, p = produitsParRef.get(ref);
+      if (t.rayon && p?.rayon === t.rayon || (t.refs || []).includes(ref)) toast(`Déjà dans « ${t.nom} »`);
+      else {
+        t.refs = [...(t.refs || []), ref];
+        pres.ordre[t.id] = [ref, ...produitsOnglet(t).map(x => x.ref).filter(r => r !== ref)];
+        toast(`Ajouté en tête de « ${t.nom} »`);
+      }
+    } else if (type === 'produit') {
+      pres.ordre[bo.onglet] = ids;
+    } else if (type === 'onglet') {
+      pres.onglets = ids.map(id => pres.onglets.find(o => o.id === id)).filter(Boolean);
+    }
+    sauverPresentation(); construireNavigation(); rendreAdmin();
   }
 
   /** Recherche dans le back-office : seuls les résultats sont redessinés (le champ garde le focus). */
@@ -2327,6 +2423,10 @@
 
     // Back-office (délégation : la page est redessinée à chaque modification)
     app.addEventListener('click', e => { const t = e.target.closest('[data-bo]'); if (t) actionAdmin(t.dataset.bo, t.dataset.arg, t); });
+    app.addEventListener('pointerdown', debutGlisser);
+    document.addEventListener('pointermove', bougerGlisser, { passive: false });
+    document.addEventListener('pointerup', finGlisser);
+    document.addEventListener('pointercancel', finGlisser);
     app.addEventListener('change', e => { const t = e.target.closest('[data-boc]'); if (t) changeAdmin(t.dataset.boc, t.dataset.arg, t); });
     app.addEventListener('input', e => { if (e.target.dataset.boq != null) rechercheAdmin(e.target); });
     app.addEventListener('toggle', e => {
