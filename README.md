@@ -27,13 +27,23 @@ Réglages : `presentation.json` (publié) + navigateur de l'administrateur (dém
 
 ## Connexion à l'ERP
 
-Le site lit le catalogue de l'ERP (articles, familles → rayons, stock, prix de vente, PVC, photos) via `CONFIG.sourceCatalogue` dans `js/app.js` :
+Le site lit le catalogue (articles, familles → rayons, stock, prix de la catégorie du client, PVC, CBM et dimensions carton, photos) via `CONFIG.sourceCatalogue` dans `js/app.js`.
 
-- **En production** : l'URL de la Web App Google Apps Script (`tools/apps-script/`, voir son LISEZMOI), régénérée chaque nuit depuis les exports `ERP_MOBILE` du Drive ;
-- **Aujourd'hui** : `data/catalogue-erp.json`, un exemple au même format construit depuis l'export du connecteur Stock du 27/10/2026 (vraies références, désignations, familles, colisage, stock, liens photos ; **sans prix**) ;
-- **Vide** : catalogue de démonstration `produits.json`.
+**Connecteur : `tools/sync_erp.py`** — lit les exports **XML** de l'ERP (`ERP_MOBILE` : `<Table>_NNN.zip`, XML ISO-8859-1) en flux ; ≈ 10 s pour les 30 000 articles. Liste blanche de colonnes : jamais de prix d'achat, PRMP ni marges.
 
-`produits.json` reste utilisé pour le client, les sélections de l'accueil, l'offre FOB et les compléments du kit (photos locales, PVC, documents).
+```bash
+python3 tools/sync_erp.py --erp "/chemin/vers/ERP_MOBILE" --sortie data/catalogue-erp.json --categorie MAA26 --photos photos.csv
+```
+
+À lancer chaque soir après l'export de 20 h (Planificateur de tâches Windows ou cron, sur un poste où le Drive partagé est synchronisé), puis copier `data/catalogue-erp.json` sur l'hébergement du site.
+
+- `VolumeArticle` = CBM du carton (m³) ; `Largeur` / `Hauteur` / `Profondeur` = dimensions du carton (m).
+- Références `FOB_` : le prix ERP (888) est ignoré.
+- `photos.csv` (facultatif) : `reference;rang;url` (ex. export de la table Supabase `lea_photos`).
+
+**Dépôt public : `data/` n'est pas versionné** (prix et stock réels). Sans ce fichier, le site affiche le catalogue de démonstration `produits.json`.
+
+`tools/apps-script/` (ancienne version, lecture des TSV) : Apps Script ne peut pas lire les XML (plus de 200 Mo décompressés pour les articles).
 
 ## Structure
 

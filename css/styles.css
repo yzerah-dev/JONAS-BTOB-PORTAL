@@ -236,7 +236,7 @@ main { display: block; padding-bottom: 48px; outline: none; }
   position: absolute; right: 16px; bottom: 32px; z-index: 3; display: flex; gap: 4px;
 }
 .hero__dots button {
-  width: 28px; height: 24px; border: 0; padding: 0; background: transparent; display: grid; place-items: center;
+  width: 34px; height: 34px; border: 0; padding: 0; background: transparent; display: grid; place-items: center;
 }
 .hero__dots button::before {
   content: ""; width: 20px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.55);
@@ -298,7 +298,7 @@ main { display: block; padding-bottom: 48px; outline: none; }
 .tiles { display: grid; gap: 14px; }
 .tile {
   position: relative; display: block; overflow: hidden; border-radius: 24px;
-  min-height: 210px; aspect-ratio: 358 / 210;
+  min-height: 210px; aspect-ratio: 358 / 210; max-width: 100%;
   background-repeat: no-repeat; background-position: right -10px bottom -24px; background-size: 58% auto;
   transition: transform .2s;
 }
@@ -747,6 +747,7 @@ body.has-cart-bar .floating { bottom: calc(86px + env(safe-area-inset-bottom)); 
 .pdp__buy .empty { margin-top: 0; }
 .pdp__h2 { font-size: 20px; margin-top: 14px; }
 .more { display: flex; justify-content: center; margin-top: 20px; }
+.more .btn { white-space: normal; text-align: center; max-width: 100%; }
 .pdp__desc { color: var(--gris-texte); max-width: 65ch; white-space: pre-line; }
 .fob-todo { font-size: 13.5px; color: rgba(255,255,255,.8); }
 .specs { margin: 0; border-top: 1px solid var(--bordure); }
@@ -900,6 +901,67 @@ body.has-cart-bar .floating { bottom: calc(86px + env(safe-area-inset-bottom)); 
 .tag--lock { border: 1.5px solid var(--rouge); color: var(--rouge); }
 .apercu { position: sticky; top: 0; z-index: 60; background: var(--jaune); color: var(--noir); text-align: center; padding: 8px 16px; font-size: 14px; }
 .apercu button { margin-left: 10px; min-height: 32px; border: 1.5px solid var(--noir); background: var(--blanc); border-radius: 999px; padding: 0 12px; font-weight: 800; }
+
+/* =========================================================
+   Téléphone : finitions (≤ 719 px)
+   ========================================================= */
+/* Pas de zoom au double appui (ajout rapide au panier) ni de flash gris au toucher */
+a, button, input, select, textarea, label, summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.fab--aide { display: none; }
+
+@media (max-width: 719px) {
+  /* iOS zoome sur les champs de moins de 16 px : tous à 16 px */
+  input, select, textarea, .sort select, .panel textarea { font-size: 16px !important; }
+
+  /* En-tête compact : le contenu commence plus haut */
+  .topbar { font-size: 10px; padding: 6px var(--gutter); letter-spacing: .12em; }
+  .header__inner { gap: 10px; padding-top: 10px; padding-bottom: 10px; }
+  .header__logo img { width: 120px; }
+  .header__actions { display: none; }          /* Réassort Express : sur l'accueil et l'Espace client */
+  .icon-btn, .cart-btn { height: 44px; }
+  .header__modes .modes { gap: 6px; }
+  .mode { min-height: 40px; padding: 0 6px; align-items: center; justify-content: center; text-align: center; border-radius: 12px; }
+  .mode small { display: none; }
+  .mode strong { font-size: 14px; }
+  .search input { height: 46px; }
+  .search__btn { width: 36px; height: 36px; }
+  .rayons-nav a { padding: 13px 12px; font-size: 14px; }
+
+  /* Boutons flottants : un seul bouton rond « Aide » */
+  .floating { right: 12px; gap: 8px; }
+  .floating .fab--ia, .floating .fab--wa { display: none; }
+  .floating.is-open .fab--ia, .floating.is-open .fab--wa { display: inline-flex; }
+  .fab--aide {
+    display: grid; place-items: center; width: 52px; height: 52px; padding: 0; border-radius: 50%;
+    background: var(--noir); color: var(--blanc); font-size: 24px; box-shadow: var(--shadow);
+  }
+  .floating.is-open .fab--aide { background: var(--rouge); }
+  .floating { flex-direction: column-reverse; }
+  body.is-scrolled .fab__label { display: inline; }   /* labels toujours lisibles quand on déplie */
+  body.is-scrolled .fab { padding-right: 18px; }
+  body.is-scrolled .fab--aide { padding: 0; }
+
+  /* Cartes : photo moins haute (on voit plus de produits) */
+  .card__photo { aspect-ratio: 4 / 3; }
+  .card__photo img { padding: 6px; }
+  .card__photo--fob { aspect-ratio: 16 / 9; }
+
+  /* Titres et sections un peu plus serrés */
+  .section { margin-top: 32px; }
+  .section__title { font-size: 26px; }
+  .welcome { font-size: 22px; padding-top: 16px; }
+  .page-head { padding-top: 18px; }
+  .page-head h1 { font-size: 28px; }
+  .rayon-banner { min-height: 120px; margin-top: 14px; }
+  .rayon-banner h1 { font-size: 30px; }
+
+  /* La barre panier fixe ne doit jamais cacher la fin de la page */
+  body.has-cart-bar main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+
+  /* Panier : lignes lisibles, boutons « Retirer » faciles à toucher */
+  .line__remove { min-height: 40px; }
+  .drawer__head h2 { font-size: 22px; }
+}
 
 /* ---------- Pages simples (réassort, reliquats, import, compte) ---------- */
 .page-head { padding-top: 24px; }

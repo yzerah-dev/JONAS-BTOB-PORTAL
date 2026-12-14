@@ -28,7 +28,8 @@
     dureeCarrousel: 5000,
     // Catalogue de l'ERP : URL de la Web App Apps Script (…/exec?cle=…&categorie=…)
     // ou fichier JSON au même format. Vide = catalogue de démonstration (produits.json).
-    // data/catalogue-erp.json = exemple construit depuis l'export Stock du 27/10 (sans prix).
+    // data/catalogue-erp.json = catalogue généré par tools/sync_erp.py (exports XML de l'ERP).
+    // Ce fichier contient vos prix et votre stock : il n'est PAS versionné (dépôt public).
     sourceCatalogue: 'data/catalogue-erp.json',
     // Produit hors stock affiché « Rupture » (permanent) ou masqué hors FOB (non permanent),
     // tant que l'ERP ne fournit pas l'information.
@@ -248,7 +249,7 @@
         cartonsParCouche: a.cartonsParCouche ?? k.cartonsParCouche,
         couches: a.couches ?? k.couches,
         prixUnitaire: a.prixVente ?? k.prixUnitaire ?? null,
-        pvc: a.pvcTTC ?? k.pvc ?? null,
+        pvc: a.pvcTTC || k.pvc || null,
         stockDispo: a.stockDispo,
         enStock: a.stockDispo > 0,
         permanent: k.permanent ?? CONFIG.permanentParDefaut,
@@ -258,16 +259,21 @@
         prixCamion: k.prixCamion ?? null,
         badge: k.badge || (a.flags?.top ? 'TOP' : a.flags?.bestSeller ? 'BEST' : a.flags?.nouveaute ? 'NEW' : null),
         description: a.description || null,
-        dimensionsArticle: a.dimensions && (a.dimensions.l || a.dimensions.h || a.dimensions.p) ? a.dimensions : null,
+        // VolumeArticle de l'ERP = CBM du carton (m³) ; dimensions du carton en mètres → cm
+        cbmColis: a.volume || k.cbmColis || null,
+        dimensionsColis: a.dimensions && a.dimensions.l && a.dimensions.h && a.dimensions.p
+          ? { l: Math.round(a.dimensions.l * 1000) / 10, w: Math.round(a.dimensions.p * 1000) / 10, h: Math.round(a.dimensions.h * 1000) / 10 } : null,
         qteAttendue: a.qteAttendue, dateArrivee: a.dateArrivee
       };
+      // Produit FOB : son volume carton vient de l'ERP
+      if (fobSeul && a.volume) p.cbmColis = a.volume;
       // Photos : celles du kit d'abord (déjà sur le site), puis celles du Drive
       const locales = k.photos || (k.ref ? [`images/produits/${encodeURIComponent(k.ref)}.jpg`] : []);
       p.photos = [...locales, ...(a.photos || [])];
       if (k.documents) p.documents = k.documents;
       if (k.videos) p.videos = k.videos;
       if (k.fob) p.fob = k.fob;
-      else if (fobSeul) p.fob = { port: null, prixFob: null, volumeCarton: null };
+      else if (fobSeul) p.fob = { port: null, prixFob: null, volumeCarton: a.volume || null };
       return p;
     });
 
@@ -2278,7 +2284,19 @@
       poser(champ.value);
       champ.value = '';
     });
+    // Téléphone : bouton « Aide » qui déplie les deux boutons
+    const flottants = $('#floating'), aide = $('#aide-btn');
+    const plier = () => { flottants.classList.remove('is-open'); aide.setAttribute('aria-expanded', 'false'); };
+    aide.addEventListener('click', e => {
+      e.stopPropagation();
+      const ouvert = flottants.classList.toggle('is-open');
+      aide.setAttribute('aria-expanded', String(ouvert));
+    });
+    document.addEventListener('click', e => { if (!flottants.contains(e.target)) plier(); });
+    window.addEventListener('hashchange', plier);
+
     $('#ia-open').addEventListener('click', () => {
+      plier();
       $('#chat').hidden = false;
       $('#floating').hidden = true;
       $('#chat-input').focus();

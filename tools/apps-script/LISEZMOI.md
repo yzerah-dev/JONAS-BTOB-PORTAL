@@ -1,3 +1,5 @@
+> **Remplacé par `tools/sync_erp.py`** : l'ERP exporte désormais en XML (archives `<Table>_NNN.zip`). Ces XML dépassent les limites d'Apps Script (plus de 200 Mo décompressés pour les articles). Ce script ne lit que les TSV, tant qu'ils sont encore produits.
+
 # Connecteur ERP → site (Google Apps Script)
 
 Ce script lit chaque nuit les exports de l'ERP déposés dans le Drive (`ERP_MOBILE`) et les photos (`Photos`, `Photos FOB_`), puis publie le catalogue du site : articles, familles, stock, prix de vente HT, PVC conseillé, photos.
