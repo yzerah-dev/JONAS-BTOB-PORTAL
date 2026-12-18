@@ -3148,15 +3148,14 @@
       <div class="container">
         <div class="page-head">
           <h1>Import / export Excel</h1>
-          <p>Téléchargez le catalogue avec vos prix, remplissez les quantités, puis réimportez le fichier : tout part dans le panier.</p>
+          <p>Téléchargez un rayon avec vos prix, remplissez les quantités, puis réimportez le fichier : tout part dans le panier.</p>
         </div>
         <div class="xl-cartes">
           <div class="xl-carte xl-carte--noir">
             <span class="xl-carte__ico" aria-hidden="true">⬇️</span>
-            <strong>Exporter le catalogue</strong>
-            <small>Vos prix colis et palette, PVC, marge, stock et arrivages.</small>
+            <strong>Exporter un rayon</strong>
+            <small>Un rayon à la fois : vos prix colis et palette, PVC, marge, stock et arrivages.</small>
             <select id="xl-quoi" aria-label="Quels produits exporter">
-              <option value="tout">Tout le catalogue</option>
               ${pres.onglets.filter(o => !o.masque).map(o => `<option value="${esc(o.id)}">Rayon ${esc(o.nom)}</option>`).join('')}
               <option value="arrivages">Les arrivages</option>
             </select>
@@ -3268,10 +3267,11 @@
   }
 
   /** Export client : catalogue visible (tout, un rayon, ou les arrivages), avec ses prix. */
-  function exporterCatalogue(quoi = 'tout') {
-    let liste = data.produits.filter(p => visibleHorsFob(p));
+  // Le client exporte un rayon (ou les arrivages), jamais le catalogue entier en une fois.
+  function exporterCatalogue(quoi) {
+    let liste = [];
     if (quoi === 'arrivages') liste = data.produits.filter(p => p.arrivage && !p.fobSeulement && visiblePourClient(p));
-    else if (quoi !== 'tout') { const o = pres.onglets.find(x => x.id === quoi); liste = o ? produitsOnglet(o).filter(p => visibleHorsFob(p)) : []; }
+    else { const o = pres.onglets.find(x => x.id === quoi && !x.masque); liste = o ? produitsOnglet(o).filter(p => visibleHorsFob(p)) : []; }
     const lignes = [['Référence', 'EAN', 'Désignation', 'Marque', 'Rayon', 'Famille', 'Pièces / colis', 'Pièces / palette', 'Prix colis HT / pce (€)', 'Prix palette HT / pce (€)', 'PVC conseillé TTC (€)', 'Marge colis (%)', 'Stock dispo (pces)', 'Arrivage prévu', 'Qté attendue', 'Pastille', 'Quantité à commander', 'Unité (colis / palette)']];
     liste.forEach(p => {
       const m = marge(p);
