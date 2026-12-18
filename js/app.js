@@ -2046,6 +2046,9 @@
       : '<p class="bo-hint">Aucun produit trouvé.</p>';
   }
 
+  /** Références du panier (colis, palettes, camions, conteneurs FOB). */
+  const refsPanier = () => [...new Set([...[...panier.keys()].map(k => k.split('|')[0]), ...[...fob.conteneurs.values()].flatMap(c => [...c.lignes.keys()])])];
+
   /** Listes du tableau de bord. */
   const LISTES_ADMIN = {
     enligne: { titre: 'Produits en ligne', aide: 'Visibles par le client connecté (hors FOB).', filtre: p => visibleHorsFob(p) },
@@ -2258,6 +2261,7 @@
               <input type="text" id="bo-new-groupe" placeholder="Nom du groupe (ex. Gamme Auchan)">
               <button type="button" class="btn btn--sm btn--red" data-bo="grp-new">Créer</button>
             </div>
+            ${refsPanier().length ? `<button type="button" class="btn btn--sm btn--black" data-bo="grp-new-panier">🛒 Créer un groupe avec le panier (${refsPanier().length})</button>` : ''}
           </div>
           <div class="bo-main">
             ${g ? `
@@ -2265,6 +2269,12 @@
               <label class="bo-field">Nom du groupe <input type="text" data-boc="g-nom" value="${esc(g.nom)}"></label>
               <label class="bo-check"><input type="checkbox" data-boc="g-masque" ${g.masque ? 'checked' : ''}> Ne pas présenter ce groupe</label>
               <button type="button" class="btn btn--sm btn--outline" data-bo="grp-del" data-arg="${esc(g.id)}">Supprimer le groupe</button>
+            </div>
+            <div class="bo-panier">
+              <span class="bo-panier__ico" aria-hidden="true">🛒</span>
+              <div><strong>Remplir le groupe avec un panier</strong><small>Parcourez le site, ajoutez les produits au panier, puis revenez ici. ${refsPanier().length ? `Le panier contient ${refsPanier().length} référence${refsPanier().length > 1 ? 's' : ''}.` : 'Le panier est vide.'}</small></div>
+              <button type="button" class="btn btn--sm btn--red" data-bo="grp-panier" ${refsPanier().length ? '' : 'disabled'}>Ajouter le panier au groupe</button>
+              <button type="button" class="btn btn--sm btn--outline" data-bo="grp-vers-panier" ${(g.refs || []).length ? '' : 'disabled'}>Mettre le groupe dans le panier</button>
             </div>
             <label class="bo-field">Références (une par ligne ou séparées par des virgules)
               <textarea data-boc="g-refs" rows="4">${esc((g.refs || []).join('\n'))}</textarea>
@@ -2633,6 +2643,24 @@
         bo.vue = 'groupes'; bo.groupe = id; break;
       }
       case 'grp-sel': bo.vue = 'groupes'; bo.groupe = arg; break;
+      case 'grp-panier': case 'grp-new-panier': {
+        let g = pres.groupes.find(x => x.id === bo.groupe);
+        if (action === 'grp-new-panier') {
+          const nom = $('#bo-new-groupe').value.trim() || `Panier du ${new Date().toLocaleDateString('fr-FR')}`;
+          g = { id: 'g-' + Date.now().toString(36), nom, refs: [], familles: [], visibilite: { restreint: true, categories: [], clients: [] } };
+          pres.groupes.push(g); bo.groupe = g.id;
+        }
+        const avant = (g.refs || []).length;
+        g.refs = [...new Set([...(g.refs || []), ...refsPanier()])];
+        toast(`${g.refs.length - avant} produit${g.refs.length - avant > 1 ? 's' : ''} ajouté${g.refs.length - avant > 1 ? 's' : ''} au groupe « ${g.nom} »`);
+        break;
+      }
+      case 'grp-vers-panier': {
+        const g = pres.groupes.find(x => x.id === bo.groupe);
+        let n = 0;
+        (g.refs || []).forEach(ref => { const p = produitsParRef.get(ref); if (p && peutAjouter(p, 'colis') && !panier.has(ref + '|colis')) { panier.set(ref + '|colis', 1); n++; } });
+        majPanier(); toast(`${n} produit${n > 1 ? 's' : ''} mis au panier (1 colis)`); return;
+      }
       case 'grp-del': pres.groupes = pres.groupes.filter(g => g.id !== arg); bo.groupe = null; toast('Groupe supprimé'); break;
       case 'apercu': {
         if (arg === 'client') {
