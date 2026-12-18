@@ -3,6 +3,19 @@
 Objectif : connaître ce que chaque magasin vend réellement (sell-out) pour calculer son rythme de vente,
 proposer son forecast et ses quantités, lui rappeler quand recommander, et éclairer les achats Jonas.
 
+## La plus simple : le client donne sa clé API (en place)
+
+« Piloter mon activité » → « Connecter ma caisse » : le client choisit son logiciel, colle sa clé, coche l'accord.
+1. La fonction `connecter-caisse` vérifie la clé auprès du logiciel (Square : vérification immédiate) ;
+2. la clé est chiffrée dans **Supabase Vault** (jamais dans le site ni dans le navigateur) ;
+3. Jonas valide la connexion dans l'espace administrateur → onglet « Caisses connectées » ;
+4. chaque nuit à 3 h 17 (tâche `pg_cron` « recuperer-caisses »), la fonction `recuperer-caisses` récupère les ventes
+   de la veille (les 8 dernières semaines la première fois) et les range dans `site_sorties_caisse`.
+
+Connecteurs disponibles : **Square**. Les autres logiciels (SumUp, Zettle, Lightspeed, Hiboutik, Tiller, Zelty, Cashpad…) :
+la clé est enregistrée avec le statut « connecteur à développer » ; l'onglet admin montre lesquels sont les plus demandés.
+Ajouter un connecteur = un objet `{ nom, verifier, ventes }` dans `supabase/functions/_partage/connecteurs.ts`, puis redéployer les deux fonctions.
+
 ## Trois façons de recevoir les ventes
 
 | Façon | Pour qui | Mise en place |

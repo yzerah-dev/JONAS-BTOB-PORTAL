@@ -61,7 +61,7 @@ begin
     group by c.num_client
   )
   select k.num_client, k.societe, k.categorie, k.bloque, k.ville, k.vrp, a.commercial,
-         s.identifiant, coalesce(s.email, u.email), coalesce(u.last_sign_in_at, s.derniere_connexion),
+         s.identifiant, coalesce(s.email, u.email::text), coalesce(u.last_sign_in_at, s.derniere_connexion),
          round(coalesce(ca.ca, 0), 2), coalesce(ca.nb, 0), ca.derniere, s.objectif_annuel, coalesce(s.push_accepte, false)
   from public.lea_clients k
   left join ca on ca.num_client = k.num_client
@@ -190,6 +190,7 @@ returns text language sql stable security definer set search_path = public as $$
      or ltrim(regexp_replace(coalesce(a.ean, ''), '\D', '', 'g'), '0') = ltrim(regexp_replace(p_code, '\D', '', 'g'), '0')
   limit 1;
 $$;
+revoke all on function public.reference_jonas(text) from public, anon;
 create or replace function public.sorties_caisse_reference() returns trigger language plpgsql as $$
 begin
   if new.reference is null then new.reference := public.reference_jonas(new.code); end if;
@@ -216,3 +217,85 @@ begin
 end; $$;
 revoke all on function public.admin_sorties_caisse(text) from public;
 grant execute on function public.admin_sorties_caisse(text) to authenticated;
+
+-- 9. Connexion de la caisse par clé API : le client donne la clé de son logiciel de caisse,
+--    Jonas récupère ses ventes chaque nuit. La clé est chiffrée dans Supabase Vault.
+create table if not exists public.site_connexions_caisse (
+  id          bigint generated always as identity primary key,
+  num_client  text not null,
+  logiciel    text not null,
+  boutique    text,                       -- identifiant de boutique / compte, si le logiciel en demande un
+  secret_id   uuid not null,              -- clé API chiffrée (vault.secrets)
+  statut      text not null default 'a_valider' check (statut in ('a_valider', 'active', 'connecteur_a_faire', 'erreur', 'suspendue')),
+  derniere_recuperation timestamptz,
+  derniere_erreur text,
+  cree_le     timestamptz not null default now(),
+  unique (num_client, logiciel)
+);
+alter table public.site_connexions_caisse enable row level security;
+drop policy if exists site_connexions_caisse_admin on public.site_connexions_caisse;
+create policy site_connexions_caisse_admin on public.site_connexions_caisse
+  for select to authenticated using (public.est_admin());
+
+-- Enregistrement (appelé uniquement par la fonction connecter-caisse, avec la clé service)
+create or replace function public.caisse_enregistrer(p_num_client text, p_logiciel text, p_boutique text, p_cle text, p_statut text)
+returns bigint language plpgsql security definer set search_path = public, vault as $$
+declare v_secret uuid; v_id bigint;
+begin
+  select secret_id into v_secret from public.site_connexions_caisse where num_client = p_num_client and logiciel = p_logiciel;
+  if v_secret is null then
+    v_secret := vault.create_secret(p_cle, 'caisse-' || p_num_client || '-' || p_logiciel || '-' || gen_random_uuid(), 'Clé API caisse');
+  else
+    perform vault.update_secret(v_secret, p_cle);
+  end if;
+  insert into public.site_connexions_caisse (num_client, logiciel, boutique, secret_id, statut)
+  values (p_num_client, p_logiciel, nullif(p_boutique, ''), v_secret, p_statut)
+  on conflict (num_client, logiciel) do update set boutique = excluded.boutique, statut = excluded.statut, derniere_erreur = null
+  returning id into v_id;
+  return v_id;
+end; $$;
+revoke all on function public.caisse_enregistrer(text, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.caisse_enregistrer(text, text, text, text, text) to service_role;
+
+-- Lecture des connexions actives avec leur clé déchiffrée (fonction recuperer-caisses, clé service uniquement)
+create or replace function public.caisse_a_recuperer()
+returns table (id bigint, num_client text, logiciel text, boutique text, cle text, derniere_recuperation timestamptz)
+language sql security definer set search_path = public, vault as $$
+  select c.id, c.num_client, c.logiciel, c.boutique, s.decrypted_secret, c.derniere_recuperation
+  from public.site_connexions_caisse c join vault.decrypted_secrets s on s.id = c.secret_id
+  where c.statut = 'active';
+$$;
+revoke all on function public.caisse_a_recuperer() from public, anon, authenticated;
+grant execute on function public.caisse_a_recuperer() to service_role;
+
+-- Jeton qui protège l'appel nocturne (gardé dans Vault)
+create or replace function public.caisse_jeton() returns text language sql security definer set search_path = vault as $$
+  select decrypted_secret from vault.decrypted_secrets where name = 'cron_caisse_jeton' limit 1;
+$$;
+revoke all on function public.caisse_jeton() from public, anon, authenticated;
+grant execute on function public.caisse_jeton() to service_role;
+do $$ begin
+  if not exists (select 1 from vault.secrets where name = 'cron_caisse_jeton') then
+    perform vault.create_secret(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 'cron_caisse_jeton', 'Jeton de la récupération nocturne des caisses');
+  end if;
+end $$;
+
+-- Espace administrateur : liste et validation des caisses connectées
+create or replace function public.admin_caisses()
+returns table (id bigint, num_client text, societe text, logiciel text, boutique text, statut text, derniere_recuperation timestamptz, derniere_erreur text, cree_le timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.est_admin() then raise exception 'acces refuse'; end if;
+  return query select c.id, c.num_client, k.societe, c.logiciel, c.boutique, c.statut, c.derniere_recuperation, c.derniere_erreur, c.cree_le
+  from public.site_connexions_caisse c left join public.lea_clients k on k.num_client = c.num_client order by c.cree_le desc;
+end; $$;
+revoke all on function public.admin_caisses() from public;
+grant execute on function public.admin_caisses() to authenticated;
+create or replace function public.admin_caisse_statut(p_id bigint, p_statut text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.est_admin() then raise exception 'acces refuse'; end if;
+  update public.site_connexions_caisse set statut = p_statut where id = p_id;
+end; $$;
+revoke all on function public.admin_caisse_statut(bigint, text) from public;
+grant execute on function public.admin_caisse_statut(bigint, text) to authenticated;

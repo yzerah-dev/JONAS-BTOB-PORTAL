@@ -2239,6 +2239,44 @@
     } catch (e) { toast('Référencement indisponible : ' + (e.message || 'erreur')); }
   }
 
+  /** Caisses connectées par clé API : validation par Jonas, état de la récupération nocturne. */
+  const STATUTS_CAISSE = { a_valider: ['À valider', 'warn'], active: ['Active', 'ok'], connecteur_a_faire: ['Connecteur à développer', 'lock'], erreur: ['Erreur', 'off'], suspendue: ['Suspendue', 'off'] };
+  function vueCaisses() {
+    if (apercuSansConnexion() || !admin.session) return `
+      <div class="panel adm-info"><span class="adm-info__ico">🔌</span><h2 class="bo-h2">Caisses connectées</h2>
+      <p>Les clients qui ont donné la clé API de leur caisse apparaissent ici : vous validez la connexion, et leurs ventes arrivent chaque nuit à 3 h.
+      Les logiciels sans connecteur sont listés pour savoir lequel développer en priorité.</p>
+      <p class="bo-hint">Visible après la connexion Google d'un administrateur, sur le site en ligne.</p></div>`;
+    if (!admin.caisses && !admin.caissesChargement) {
+      admin.caissesChargement = true;
+      supabaseAdmin().then(sb => sb.rpc('admin_caisses')).then(({ data: l, error }) => { admin.caisses = error ? [] : l || []; admin.caissesErreur = error?.message; })
+        .finally(() => { admin.caissesChargement = false; if (bo.vue === 'caisses') rendreAdmin(); });
+      return '<div class="panel"><p class="bo-hint">Chargement…</p></div>';
+    }
+    const l = admin.caisses || [];
+    const parLogiciel = l.reduce((t, c) => (t[c.logiciel] = (t[c.logiciel] || 0) + 1, t), {});
+    return `
+      ${admin.caissesErreur ? `<p class="bo-warn">${esc(admin.caissesErreur)}</p>` : ''}
+      <div class="bo-dash">
+        <div class="bo-tuile bo-tuile--noir"><span class="bo-tuile__ico">🔌</span><strong>${l.length}</strong><span>caisses connectées</span></div>
+        <div class="bo-tuile bo-tuile--jaune"><span class="bo-tuile__ico">⏳</span><strong>${l.filter(c => c.statut === 'a_valider').length}</strong><span>à valider</span></div>
+        <div class="bo-tuile bo-tuile--rouge"><span class="bo-tuile__ico">⚠️</span><strong>${l.filter(c => c.statut === 'erreur').length}</strong><span>en erreur</span></div>
+        <div class="bo-tuile"><span class="bo-tuile__ico">🛠️</span><strong>${l.filter(c => c.statut === 'connecteur_a_faire').length}</strong><span>connecteur à développer</span></div>
+      </div>
+      ${Object.keys(parLogiciel).length ? `<p class="bo-hint" style="margin-top:10px">Logiciels : ${Object.entries(parLogiciel).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(LOGICIELS_CAISSE[k] || k)} (${n})`).join(' · ')}</p>` : ''}
+      <div class="table-wrap"><table class="table bo-prix">
+        <thead><tr><th>Client</th><th>Logiciel</th><th>Statut</th><th>Dernière récupération</th><th></th></tr></thead>
+        <tbody>${l.map(c => { const [lib, cls] = STATUTS_CAISSE[c.statut] || [c.statut, '']; return `<tr>
+          <td><strong>${esc(c.societe || '')}</strong><br><small>${esc(c.num_client)}${c.boutique ? ' · boutique ' + esc(c.boutique) : ''}</small></td>
+          <td>${esc(LOGICIELS_CAISSE[c.logiciel] || c.logiciel)}</td>
+          <td><span class="tag tag--${cls}">${lib}</span>${c.derniere_erreur ? `<br><small class="bo-ko">${esc(c.derniere_erreur.slice(0, 120))}</small>` : ''}</td>
+          <td>${c.derniere_recuperation ? new Date(c.derniere_recuperation).toLocaleString('fr-FR') : '—'}</td>
+          <td>${c.statut !== 'active' && c.statut !== 'connecteur_a_faire' ? `<button type="button" class="btn btn--sm btn--red" data-bo="caisse-statut" data-arg="${c.id}:active">Valider</button>` : ''}
+              ${c.statut === 'active' ? `<button type="button" class="btn btn--sm btn--outline" data-bo="caisse-statut" data-arg="${c.id}:suspendue">Suspendre</button>` : ''}</td>
+        </tr>`; }).join('') || '<tr><td colspan="5">Aucune caisse connectée pour le moment.</td></tr>'}</tbody>
+      </table></div>`;
+  }
+
   /** Besoins exprimés par les clients dans « Piloter mon activité » (démo : ce navigateur ; production : site_referencement). */
   function besoinsClients() {
     const parRef = {};
@@ -2338,7 +2376,7 @@
   }
 
   function rendreAdmin() {
-    const vues = { accueil: 'Tableau de bord', clients: 'Clients', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', reglages: 'Ports & clients', apercu: 'Aperçu client' };
+    const vues = { accueil: 'Tableau de bord', clients: 'Clients', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', reglages: 'Ports & clients', apercu: 'Aperçu client' };
     if (['produits', 'prix'].includes(bo.vue)) chargerGrilles();
     let contenu = '';
 
@@ -2562,6 +2600,7 @@
 
     if (bo.vue === 'clients') contenu = vueClients();
     if (bo.vue === 'besoins') contenu = vueBesoins();
+    if (bo.vue === 'caisses') contenu = vueCaisses();
 
     if (bo.vue === 'liste') {
       const L = LISTES_ADMIN[bo.liste] || LISTES_ADMIN.enligne;
@@ -2867,6 +2906,14 @@
         telechargerFichier('presentation.json', new Blob([JSON.stringify(pres, null, 2)], { type: 'application/json' })); return;
       case 'xl-export': exporterAdminExcel(); return;
       case 'c-export': exporterClients(); return;
+      case 'caisse-statut': {
+        const [id, statut] = arg.split(':');
+        supabaseAdmin().then(sb => sb.rpc('admin_caisse_statut', { p_id: +id, p_statut: statut })).then(({ error }) => {
+          toast(error ? 'Impossible' : statut === 'active' ? 'Connexion validée : ventes récupérées cette nuit' : 'Connexion suspendue');
+          admin.caisses = null; rendreAdmin();
+        });
+        return;
+      }
       case 'besoins-export': {
         const l = besoinsClients();
         exporterExcel(`besoins-clients-${dateFichier()}.xlsx`, [{ nom: 'Besoins clients', lignes: [['Référence', 'Désignation', 'Clients', 'Permanent chez', 'Alertes retour en stock', 'Forecast annuel (pces)', 'Stock dispo', 'Arrivage (pces)', 'Couverture (mois)'],
@@ -3159,6 +3206,9 @@
      Le client dépose l'export de sa caisse (CSV / Excel) ; en production, envoi automatique
      par e-mail ou par API vers Supabase (table site_sorties_caisse, voir docs/SORTIES-CAISSE.md). */
   const cleCaisse = () => 'jonas-caisse-' + (data.client.numClient || 'client');
+  /** Logiciels de caisse proposés (Square : connecteur automatique ; les autres sont branchés par Jonas à la demande). */
+  const LOGICIELS_CAISSE = { square: 'Square', sumup: 'SumUp', zettle: 'Zettle (PayPal)', lightspeed: 'Lightspeed', hiboutik: 'Hiboutik', tiller: 'Tiller', zelty: 'Zelty', cashpad: 'Cashpad', autre: 'Autre logiciel' };
+  const connexionCaisse = () => { try { return JSON.parse(localStorage.getItem('jonas-caisse-connexion-' + data.client.numClient) || 'null'); } catch { return null; } };
   let caisse = null;
   function chargerCaisse() {
     if (caisse) return caisse;
@@ -3303,9 +3353,23 @@
             ${vendusNonSuivis.length ? `<button type="button" class="btn btn--black" id="caisse-suivre">+ Suivre les ${vendusNonSuivis.length} produits vendus</button>` : ''}
             ${cs.fin ? '<button type="button" class="bo-link" id="caisse-vider">Effacer les ventes</button>' : ''}
           </div>
-          <details class="caisse__auto"><summary>Envoi automatique chaque jour (sans rien faire)</summary>
-            <p><strong>Par e-mail</strong> : programmez votre caisse (ou votre logiciel de gestion) pour envoyer l'export des ventes chaque soir à <b>${esc(CONFIG.emailSortiesCaisse)}</b>, depuis l'adresse e-mail de votre compte. Il est lu automatiquement et vos chiffres sont à jour le lendemain matin.</p>
-            <p><strong>Par API</strong> : votre éditeur de caisse peut envoyer les ventes directement à Jonas. Demandez la clé et la documentation à votre commercial.</p>
+          <details class="caisse__auto" ${connexionCaisse() ? '' : 'open'}><summary>🔌 Connecter ma caisse : je donne ma clé API, mes ventes arrivent toutes seules</summary>
+            ${connexionCaisse() ? `<p class="caisse__ok">✓ ${esc(LOGICIELS_CAISSE[connexionCaisse().logiciel] || connexionCaisse().logiciel)} : ${esc(connexionCaisse().message)}</p>` : ''}
+            <form class="caisse__form" id="caisse-cle">
+              <label>Mon logiciel de caisse
+                <select name="logiciel" required>${Object.entries(LOGICIELS_CAISSE).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>
+              </label>
+              <label>Identifiant de la boutique <small>(si votre logiciel en a un, sinon laissez vide)</small>
+                <input name="boutique" autocomplete="off">
+              </label>
+              <label class="caisse__form-cle">Clé API (jeton d'accès)
+                <input name="cle" type="password" required minlength="8" autocomplete="off" placeholder="Collez la clé donnée par votre logiciel de caisse">
+              </label>
+              <label class="caisse__accord"><input type="checkbox" name="accord" required> J'autorise Jonas à lire mes ventes chaque nuit pour m'aider à gérer mon réassort.</label>
+              <button type="submit" class="btn btn--red">Connecter ma caisse</button>
+              <p class="caisse__note">Votre clé est vérifiée puis chiffrée chez Jonas ; elle ne reste ni dans votre navigateur ni sur le site. Vous pouvez la révoquer à tout moment depuis votre logiciel de caisse.</p>
+            </form>
+            <p><strong>Pas de clé API ?</strong> Programmez votre caisse pour envoyer l'export des ventes chaque soir à <b>${esc(CONFIG.emailSortiesCaisse)}</b>, depuis l'adresse e-mail de votre compte.</p>
           </details>
         </section>
         <div class="pil-ajout">
@@ -3370,6 +3434,22 @@
       }
       toast(`${bilan.ok} ligne${bilan.ok > 1 ? 's' : ''} de vente Jonas reconnue${bilan.ok > 1 ? 's' : ''}${bilan.inconnus.length ? ` · ${new Set(bilan.inconnus).size} code${bilan.inconnus.length > 1 ? 's' : ''} hors Jonas ignoré${bilan.inconnus.length > 1 ? 's' : ''}` : ''}`);
       pagePilotage();
+    });
+    $('#caisse-cle').addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = new FormData(e.target), bouton = e.target.querySelector('button');
+      bouton.disabled = true; bouton.textContent = 'Vérification de la clé…';
+      try {
+        const rep = await fetch(CONFIG.supabase.url + '/functions/v1/connecter-caisse', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CONFIG.supabase.cle },
+          body: JSON.stringify({ num_client: data.client.numClient, logiciel: f.get('logiciel'), boutique: f.get('boutique'), cle: f.get('cle') }) });
+        const j = await rep.json();
+        if (!j.ok) throw new Error(j.message || 'Connexion refusée');
+        try { localStorage.setItem('jonas-caisse-connexion-' + data.client.numClient, JSON.stringify({ logiciel: f.get('logiciel'), statut: j.statut, message: j.message, le: new Date().toISOString() })); } catch { /* ignoré */ }
+        toast('Caisse connectée'); pagePilotage();
+      } catch (err) {
+        toast(/Failed to fetch|NetworkError|Load failed/i.test(err.message) ? 'Service injoignable depuis cet aperçu : fonctionne sur le site en ligne' : err.message);
+        bouton.disabled = false; bouton.textContent = 'Connecter ma caisse';
+      }
     });
     $('#caisse-suivre')?.addEventListener('click', () => { vendusNonSuivis.forEach(x => { pil.refs[x] = pil.refs[x] || {}; }); sauverPilotage(); toast(`${vendusNonSuivis.length} produits ajoutés à mon référencement`); pagePilotage(); });
     $('#caisse-vider')?.addEventListener('click', () => { caisse = { refs: {}, debut: null, fin: null, fichiers: [] }; sauverCaisse(); pagePilotage(); });

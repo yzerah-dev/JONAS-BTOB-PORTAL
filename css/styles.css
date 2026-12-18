@@ -1631,3 +1631,14 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .caisse__auto p { margin-top: 8px; opacity: .9; }
 @media (min-width: 900px) { .caisse { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .caisse__auto { grid-column: 1 / -1; } }
 .pil-caisse { font-size: 13px; margin-top: 4px; padding: 4px 8px; border-radius: 6px; background: #EEF6FF; width: fit-content; max-width: 100%; }
+.caisse__form { display: grid; gap: 10px; margin: 10px 0; padding: 14px; border-radius: 12px; background: rgba(255,255,255,.06); }
+@media (min-width: 720px) { .caisse__form { grid-template-columns: 1fr 1fr; } .caisse__form-cle, .caisse__accord, .caisse__note, .caisse__form .btn { grid-column: 1 / -1; } }
+.caisse__form label { display: grid; gap: 4px; font-weight: 800; font-size: 13px; }
+.caisse__form small { font-weight: 500; opacity: .7; }
+.caisse__form input:not([type=checkbox]), .caisse__form select { min-height: 44px; border-radius: 8px; border: 0; padding: 0 12px; font-size: 16px; color: var(--noir); background: var(--blanc); }
+.caisse__accord { display: flex !important; gap: 8px; align-items: flex-start; font-weight: 600 !important; }
+.caisse__accord input { width: 20px; height: 20px; flex: none; accent-color: var(--jaune); }
+.caisse__form .btn { justify-self: start; }
+.caisse__note { font-size: 12px; opacity: .75; }
+.caisse__ok { background: #1E3A28; color: #9FE3B4; padding: 10px 12px; border-radius: 8px; margin-top: 8px; }
+.tag--ok { background: #E9F9EE; color: #1E7A3C; }
