@@ -41,6 +41,8 @@
     sourceGrilles: 'data/grilles-erp.json',
     // Arrivages prévus (base Supabase lea_arrivages, voir tools/arrivages.sql)
     sourceArrivages: 'data/arrivages.json',
+    // Connexion administrateur : Supabase Auth (Google) + fonctions réservées (supabase/admin.sql)
+    supabase: { url: 'https://rozamuriipitypwykvxv.supabase.co', cle: 'sb_publishable_cGrLJNSWNGdHvFD4Hq-Kyw_v0u5klOa' },
     // Produit hors stock affiché « Rupture » (permanent) ou masqué hors FOB (non permanent),
     // tant que l'ERP ne fournit pas l'information.
     permanentParDefaut: false,
@@ -684,7 +686,6 @@
           <button type="button" class="sheet-action" data-act="ia"><span class="fab__badge">IA</span><span><strong>Assistant 24h/24</strong><small>Une question sur un produit, un stock, une commande</small></span></button>
           <a class="sheet-action" href="https://wa.me/${esc(CONFIG.numeroWhatsApp)}" target="_blank" rel="noopener"><span class="sheet-action__wa">${$('#wa-link .fab__icon').innerHTML}</span><span><strong>Mon commercial</strong><small>Sur WhatsApp</small></span></a>
           <a class="sheet-action" href="#/reassort"><span class="sheet-action__ico">↻</span><span><strong>Réassort Express</strong><small>Recommander depuis mon historique</small></span></a>
-          ${data.client.admin ? '<a class="sheet-action" href="#/admin"><span class="sheet-action__ico">⚙</span><span><strong>Espace administrateur</strong><small>Produits, photos, prix, rayons, clients</small></span></a>' : ''}
           <a class="sheet-action" href="#/compte"><span class="sheet-action__ico">☺</span><span><strong>Mon espace client</strong><small>Commandes, statistiques, import Excel</small></span></a>
         </div>`;
       corps.querySelector('[data-act="ia"]').addEventListener('click', () => { fermerPanneau(); $('#ia-open').click(); });
@@ -1941,11 +1942,69 @@
     b.innerHTML = `Aperçu du site comme : <strong>${esc(clientApercu.libelle)}</strong> <button type="button" id="apercu-stop">Quitter l'aperçu</button>`;
   }
 
+  /* ---------- Connexion administrateur (Supabase Auth, Google) ----------
+     L'espace administrateur n'est relié nulle part sur le site : on y accède par l'adresse …/#/admin,
+     puis connexion Google. Seuls les e-mails actifs de lea_admins passent (fonction est_admin). */
+  const admin = { sb: null, session: null, ok: null, email: null };
+  const apercuSansConnexion = () => !!window.JONAS_APERCU_ADMIN; // aperçu privé claude.ai uniquement
+  async function supabaseAdmin() {
+    if (admin.sb) return admin.sb;
+    if (!window.supabase?.createClient) await new Promise((ok, ko) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js';
+      sc.onload = ok; sc.onerror = () => ko(new Error('Supabase indisponible')); document.head.appendChild(sc);
+    });
+    admin.sb = window.supabase.createClient(CONFIG.supabase.url, CONFIG.supabase.cle, { auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true } });
+    return admin.sb;
+  }
+  async function verifierAdmin() {
+    if (apercuSansConnexion()) { admin.ok = true; admin.email = 'aperçu'; return true; }
+    try {
+      const sb = await supabaseAdmin();
+      const { data: { session } } = await sb.auth.getSession();
+      admin.session = session; admin.email = session?.user?.email || null;
+      if (!session) { admin.ok = false; return false; }
+      const { data: estAdmin, error } = await sb.rpc('est_admin');
+      admin.ok = !error && estAdmin === true;
+      admin.erreur = error ? 'Fonctions administrateur absentes de la base (supabase/admin.sql à installer).' : null;
+    } catch (e) { admin.ok = false; admin.erreur = 'Connexion impossible : ' + e.message; }
+    return admin.ok;
+  }
+  function pageConnexionAdmin() {
+    app.innerHTML = `
+      <div class="container">
+        <div class="adm-login">
+          <span class="adm-login__ico" aria-hidden="true">🔐</span>
+          <h1>Espace administrateur</h1>
+          <p>Réservé à l'équipe Jonas. Connectez-vous avec votre compte Google professionnel.</p>
+          ${admin.email && admin.ok === false && !admin.erreur ? `<p class="bo-warn">${esc(admin.email)} n'a pas accès à l'espace administrateur.</p>` : ''}
+          ${admin.erreur ? `<p class="bo-warn">${esc(admin.erreur)}</p>` : ''}
+          <button type="button" class="btn btn--black adm-login__google" id="adm-google">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.6 3.9-5.4 3.9-3.3 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.5 12 2.5 6.8 2.5 2.6 6.7 2.6 12s4.2 9.5 9.4 9.5c5.4 0 9-3.8 9-9.2 0-.6-.1-1.1-.2-1.6H12z"/></svg>
+            Se connecter avec Google
+          </button>
+          ${admin.session ? '<button type="button" class="bo-link" id="adm-logout">Changer de compte</button>' : ''}
+          <a href="#/" class="bo-link">Retour au site</a>
+        </div>
+      </div>`;
+    $('#adm-google').addEventListener('click', async () => {
+      try {
+        const sb = await supabaseAdmin();
+        await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname + '?admin=1' } });
+      } catch (e) { toast('Connexion impossible : ' + e.message); }
+    });
+    $('#adm-logout')?.addEventListener('click', async () => { await (await supabaseAdmin()).auth.signOut(); admin.session = null; admin.email = null; admin.ok = null; pageConnexionAdmin(); });
+  }
+
   /* ---------- Back-office (#/admin) ---------- */
   const bo = { vue: 'accueil', onglet: null, ref: null, groupe: null, q: '', ouverts: new Set() }; // ouverts : blocs dépliés à garder ouverts
 
   function pageAdmin() {
-    if (!data.client.admin) return pageIntrouvable();
+    if (admin.ok !== true) {
+      app.innerHTML = '<div class="container"><div class="empty"><strong>Vérification de l\'accès…</strong></div></div>';
+      verifierAdmin().then(ok => { if (!location.hash.startsWith('#/admin')) return; if (ok) pageAdmin(); else pageConnexionAdmin(); });
+      return;
+    }
     if (!bo.onglet || !pres.onglets.some(o => o.id === bo.onglet)) bo.onglet = pres.onglets[0]?.id;
     rendreAdmin();
   }
@@ -2006,8 +2065,23 @@
   function chargerGrilles() {
     if (grillesErp || !CONFIG.sourceGrilles) return;
     grillesErp = { categories: [], prix: {}, chargement: true };
-    fetch(CONFIG.sourceGrilles, { cache: 'no-cache' }).then(x => x.ok ? x.json() : null).catch(() => null)
-      .then(g => { grillesErp = g || { categories: [], prix: {}, absent: true }; if (location.hash.startsWith('#/admin')) rendreAdmin(); });
+    const fini = g => { grillesErp = g || { categories: [], prix: {}, absent: true }; if (location.hash.startsWith('#/admin')) rendreAdmin(); };
+    // En ligne : grilles lues dans Supabase par la fonction admin_grilles (administrateur connecté) ;
+    // aperçu : fichier data/grilles-erp.json (à ne pas mettre sur le site public).
+    if (admin.session && !apercuSansConnexion()) {
+      (async () => {
+        const sb = await supabaseAdmin(), prix = {}, cats = new Set();
+        for (let de = 0; ; de += 1000) {
+          const { data: l, error } = await sb.rpc('admin_grilles').range(de, de + 999);
+          if (error) throw error;
+          l.forEach(x => { cats.add(x.categorie); (prix[x.reference] = prix[x.reference] || {})[x.categorie] = +x.pv_ht; });
+          if (l.length < 1000) break;
+        }
+        return { categories: [...cats].sort(), prix };
+      })().then(fini, () => fetch(CONFIG.sourceGrilles, { cache: 'no-cache' }).then(x => x.ok ? x.json() : null).catch(() => null).then(fini));
+      return;
+    }
+    fetch(CONFIG.sourceGrilles, { cache: 'no-cache' }).then(x => x.ok ? x.json() : null).catch(() => null).then(fini);
   }
   const categoriesTarifaires = () => [...new Set([...(grillesErp?.categories || []), ...pres.categoriesClients])].sort();
   /** Prix HT d'un produit pour une catégorie : forcé dans le back-office, sinon grille ERP. */
@@ -2048,6 +2122,106 @@
 
   /** Références du panier (colis, palettes, camions, conteneurs FOB). */
   const refsPanier = () => [...new Set([...[...panier.keys()].map(k => k.split('|')[0]), ...[...fob.conteneurs.values()].flatMap(c => [...c.lignes.keys()])])];
+
+  /* ---------- Admin : listing clients (Supabase, fonctions admin_*) ---------- */
+  const eur0 = n => n == null ? '—' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
+  function chargerClients(force = false) {
+    if (!force && (admin.clients || admin.clientsChargement)) return;
+    admin.clientsChargement = true;
+    supabaseAdmin().then(sb => sb.rpc('admin_clients')).then(({ data: lignes, error }) => {
+      admin.clients = error ? null : lignes || [];
+      admin.clientsErreur = error ? (error.message || 'erreur') : null;
+    }).catch(e => { admin.clientsErreur = e.message; }).finally(() => { admin.clientsChargement = false; if (bo.vue === 'clients') rendreAdmin(); });
+  }
+  function clientsFiltres() {
+    const q = normaliser(bo.cq || ''), cat = bo.ccat || '';
+    let l = (admin.clients || []).filter(c => (!cat || c.categorie === cat) && (!q || normaliser([c.num_client, c.societe, c.ville, c.email, c.identifiant, c.commercial].join(' ')).includes(q)));
+    if (bo.cact === 'actifs') l = l.filter(c => +c.ca_12_mois > 0);
+    if (bo.cact === 'connectes') l = l.filter(c => c.derniere_connexion);
+    if (bo.cact === 'sansmail') l = l.filter(c => !c.email);
+    return l;
+  }
+  function vueClients() {
+    if (apercuSansConnexion() || !admin.session) return `
+      <div class="panel adm-info">
+        <span class="adm-info__ico" aria-hidden="true">🔐</span>
+        <h2 class="bo-h2">Listing clients</h2>
+        <p>Les clients (6 602), leur groupe, code, identifiant, e-mail, dernière connexion, chiffre d'affaires sur 12 mois, objectif et référencement
+        viennent directement de votre base Supabase. Ils ne s'affichent qu'après la <strong>connexion Google d'un administrateur</strong>,
+        jamais dans un fichier du site.</p>
+        <p class="bo-hint">Dans cet aperçu, pas de connexion possible : la liste s'affichera sur le site en ligne.</p>
+      </div>`;
+    chargerClients();
+    if (admin.clientsChargement && !admin.clients) return '<div class="panel"><p class="bo-hint">Chargement des clients…</p></div>';
+    if (admin.clientsErreur) return `<div class="panel"><p class="bo-warn">Listing indisponible : ${esc(admin.clientsErreur)}. Le script supabase/admin.sql est-il installé ?</p></div>`;
+    const l = clientsFiltres();
+    const cats = [...new Set((admin.clients || []).map(c => c.categorie).filter(Boolean))].sort();
+    const caTot = l.reduce((t, c) => t + (+c.ca_12_mois || 0), 0);
+    return `
+      <div class="bo-dash bo-dash--3">
+        <div class="bo-tuile bo-tuile--noir"><span class="bo-tuile__ico">🧑‍💼</span><strong>${l.length.toLocaleString('fr-FR')}</strong><span>clients</span></div>
+        <div class="bo-tuile bo-tuile--jaune"><span class="bo-tuile__ico">💶</span><strong>${eur0(caTot)}</strong><span>CA 12 mois</span></div>
+        <div class="bo-tuile"><span class="bo-tuile__ico">📧</span><strong>${l.filter(c => c.email).length.toLocaleString('fr-FR')}</strong><span>avec e-mail</span></div>
+      </div>
+      <div class="adm-filtres">
+        <input type="search" data-boc="c-q" value="${esc(bo.cq || '')}" placeholder="Nom, code, ville, e-mail…">
+        <select data-boc="c-cat"><option value="">Tous les groupes</option>${cats.map(c => `<option ${c === bo.ccat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+        <select data-boc="c-act">${[['', 'Tous'], ['actifs', 'Avec CA'], ['connectes', 'Déjà connectés'], ['sansmail', 'Sans e-mail']].map(([k, t]) => `<option value="${k}" ${k === (bo.cact || '') ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <button type="button" class="btn btn--sm btn--black" data-bo="c-export">⬇ Exporter la liste</button>
+        <button type="button" class="btn btn--sm btn--red" data-bo="c-emails">📣 E-mails pour une campagne</button>
+      </div>
+      <div class="table-wrap"><table class="table adm-clients">
+        <thead><tr><th>Client</th><th>Groupe</th><th>Identifiant / e-mail</th><th>Dernière connexion</th><th>CA 12 mois</th><th>Objectif annuel</th><th></th></tr></thead>
+        <tbody>${l.slice(0, 150).map(c => {
+          const obj = +c.objectif_annuel || 0, pct = obj ? Math.min(100, Math.round((+c.ca_12_mois || 0) / obj * 100)) : null;
+          return `<tr>
+            <td><strong>${esc(c.societe || '')}</strong><small>${esc(c.num_client)}${c.ville ? ' · ' + esc(c.ville) : ''}${c.commercial ? ' · ' + esc(c.commercial) : ''}${c.bloque ? ' · <b class="bo-ko">bloqué</b>' : ''}</small></td>
+            <td><span class="tag">${esc(c.categorie || '—')}</span></td>
+            <td><input type="text" class="adm-in" data-boc="c-ident" data-arg="${esc(c.num_client)}" value="${esc(c.identifiant || '')}" placeholder="identifiant"><input type="email" class="adm-in" data-boc="c-mail" data-arg="${esc(c.num_client)}" value="${esc(c.email || '')}" placeholder="e-mail"></td>
+            <td>${c.derniere_connexion ? new Date(c.derniere_connexion).toLocaleDateString('fr-FR') : '<span class="bo-na">jamais</span>'}</td>
+            <td><strong>${eur0(+c.ca_12_mois)}</strong><small>${c.nb_commandes} cde${c.nb_commandes > 1 ? 's' : ''}${c.derniere_commande ? ' · ' + new Date(c.derniere_commande).toLocaleDateString('fr-FR') : ''}</small></td>
+            <td><input type="number" class="adm-in adm-in--num" data-boc="c-obj" data-arg="${esc(c.num_client)}" value="${c.objectif_annuel ?? ''}" placeholder="€">${pct != null ? `<span class="adm-jauge"><i style="width:${pct}%"></i></span><small>${pct} %</small>` : ''}</td>
+            <td class="adm-act"><button type="button" class="btn btn--sm btn--black" data-bo="c-ref" data-arg="${esc(c.num_client)}">⬇ Référencement</button><button type="button" class="bo-link" data-bo="c-apercu" data-arg="${esc(c.num_client)}">voir son site</button></td>
+          </tr>`; }).join('')}</tbody>
+      </table></div>
+      ${l.length > 150 ? `<p class="bo-hint">150 premiers affichés sur ${l.length.toLocaleString('fr-FR')} : affinez la recherche, ou exportez la liste complète.</p>` : ''}`;
+  }
+  async function majCompteClient(num, champ, valeur) {
+    const c = (admin.clients || []).find(x => x.num_client === num); if (!c) return;
+    c[champ] = valeur;
+    try {
+      const { error } = await (await supabaseAdmin()).rpc('admin_maj_compte', { p_num_client: num, p_objectif: c.objectif_annuel === '' || c.objectif_annuel == null ? null : +c.objectif_annuel, p_identifiant: c.identifiant || '', p_email: c.email || '' });
+      toast(error ? 'Enregistrement impossible' : 'Client mis à jour');
+    } catch { toast('Enregistrement impossible'); }
+  }
+  function exporterClients(emailsSeulement = false) {
+    const l = clientsFiltres();
+    if (emailsSeulement) {
+      const avec = l.filter(c => c.email);
+      return exporterExcel(`campagne-clients-${dateFichier()}.xlsx`, [{ nom: 'Destinataires', lignes: [['E-mail', 'Société', 'Code client', 'Groupe', 'Commercial', 'Accepte les notifications'], ...avec.map(c => [c.email, c.societe, c.num_client, c.categorie, c.commercial || '', c.push_accepte ? 'oui' : 'non'])], largeurs: [32, 32, 12, 10, 16, 12] }]);
+    }
+    exporterExcel(`clients-jonas-${dateFichier()}.xlsx`, [{ nom: 'Clients', lignes: [['Code client', 'Société', 'Groupe (catégorie)', 'Ville', 'Commercial', 'Identifiant', 'E-mail', 'Dernière connexion', 'CA 12 mois (€ HT)', 'Nb commandes', 'Dernière commande', 'Objectif annuel (€)', 'Atteinte (%)', 'Bloqué'],
+      ...l.map(c => [c.num_client, c.societe, c.categorie, c.ville || '', c.commercial || '', c.identifiant || '', c.email || '', c.derniere_connexion ? new Date(c.derniere_connexion).toLocaleDateString('fr-FR') : '',
+        +c.ca_12_mois || 0, +c.nb_commandes || 0, c.derniere_commande || '', c.objectif_annuel ?? '', c.objectif_annuel ? Math.round((+c.ca_12_mois || 0) / c.objectif_annuel * 100) : '', c.bloque ? 'oui' : ''])], largeurs: [12, 32, 10, 18, 16, 14, 30, 12, 12, 9, 12, 12, 9, 7] }]);
+  }
+  async function exporterReferencement(num) {
+    const c = (admin.clients || []).find(x => x.num_client === num);
+    toast('Préparation du référencement…');
+    chargerGrilles();
+    try {
+      const { data: refs, error } = await (await supabaseAdmin()).rpc('admin_referencement', { p_num_client: num });
+      if (error) throw error;
+      await new Promise(ok => { const t = setInterval(() => { if (!grillesErp?.chargement) { clearInterval(t); ok(); } }, 100); });
+      const lignes = [['Référence', 'EAN', 'Désignation', 'Rayon', 'Pièces / colis', `Prix ${c?.categorie || ''} HT / pce (€)`, 'PVC TTC (€)', 'Stock dispo', 'Arrivage', 'Qté achetée 12 mois', 'CA 12 mois (€ HT)', 'Nb commandes', 'Dernière commande']];
+      (refs || []).forEach(x => {
+        const p = produitsParRef.get(x.reference);
+        const px = p && c?.categorie ? prixGrille(p, c.categorie).prix : p?.prixUnitaire;
+        lignes.push([x.reference, p?.ean || '', p?.designation || x.description || '', p ? data.rayons.find(y => y.id === p.rayon)?.nom || '' : '', p?.piecesColis ?? '', arrondi(px), arrondi(p?.pvc), p?.stockDispo ?? '',
+          p?.arrivage ? (arrivageDate(p.arrivage) ? fmtDateArr(p.arrivage.date) : 'à confirmer') : '', +x.quantite || 0, +x.ca || 0, +x.nb_commandes || 0, x.derniere_commande || '']);
+      });
+      exporterExcel(`referencement-${num}-${dateFichier()}.xlsx`, [{ nom: 'Référencement', lignes, largeurs: [14, 16, 44, 12, 9, 12, 10, 10, 12, 11, 12, 9, 12] }]);
+    } catch (e) { toast('Référencement indisponible : ' + (e.message || 'erreur')); }
+  }
 
   /** Listes du tableau de bord. */
   const LISTES_ADMIN = {
@@ -2111,7 +2285,7 @@
   }
 
   function rendreAdmin() {
-    const vues = { accueil: 'Tableau de bord', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', reglages: 'Ports & clients', apercu: 'Aperçu client' };
+    const vues = { accueil: 'Tableau de bord', clients: 'Clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', reglages: 'Ports & clients', apercu: 'Aperçu client' };
     if (['produits', 'prix'].includes(bo.vue)) chargerGrilles();
     let contenu = '';
 
@@ -2306,6 +2480,7 @@
         { k: 'rupture', ico: '📦', val: n('rupture'), lib: 'en rupture', cls: 'blanc', vue: 'liste' }
       ];
       const raccourcis = [
+        ['clients', '🧑‍💼', 'Clients', 'Groupes, e-mails, connexions, CA, objectifs, référencement'],
         ['onglets', '🗂️', 'Rayons & emplacements', 'Créer un rayon, changer sa photo, glisser les produits'],
         ['produits', '✏️', 'Fiche produit', 'Photos, pastille, PVC, prix, clients, FOB'],
         ['groupes', '👥', 'Groupes de produits', 'Réserver une gamme à certains clients'],
@@ -2330,6 +2505,8 @@
           <div id="bo-res">${bo.q ? resultatsRecherche(bo.q, 'prod-edit', 'Régler') : ''}</div>
         </div>`;
     }
+
+    if (bo.vue === 'clients') contenu = vueClients();
 
     if (bo.vue === 'liste') {
       const L = LISTES_ADMIN[bo.liste] || LISTES_ADMIN.enligne;
@@ -2421,7 +2598,7 @@
     app.innerHTML = `
       <div class="container">
         <div class="page-head bo-top">
-          <div><h1>Espace administrateur</h1><p>Produits, photos, prix, clients, rayons et FOB.</p></div>
+          <div><h1>Espace administrateur</h1><p>Produits, photos, prix, clients, rayons et FOB.${admin.email && !apercuSansConnexion() ? ` · Connecté : ${esc(admin.email)} <button type="button" class="bo-link" data-bo="deconnexion">se déconnecter</button>` : ''}</p></div>
           <div class="bo-top__act">
             <button type="button" class="btn btn--sm btn--black" data-bo="xl-export">⬇ Exporter en Excel</button>
             <label class="btn btn--sm btn--black bo-file">⬆ Importer un Excel<input type="file" accept=".xlsx,.xls,.csv" data-bofile="excel"></label>
@@ -2634,6 +2811,15 @@
       case 'telecharger':
         telechargerFichier('presentation.json', new Blob([JSON.stringify(pres, null, 2)], { type: 'application/json' })); return;
       case 'xl-export': exporterAdminExcel(); return;
+      case 'c-export': exporterClients(); return;
+      case 'c-emails': exporterClients(true); return;
+      case 'c-ref': exporterReferencement(arg); return;
+      case 'c-apercu': {
+        const c = (admin.clients || []).find(x => x.num_client === arg);
+        clientApercu = { ...data.client, numClient: arg, categorie: c?.categorie || null, nom: c?.societe || '', libelle: `${c?.societe || 'client'} (${arg}, ${c?.categorie || 'sans groupe'})` };
+        appliquerReglages(); majApercu(); location.hash = '#/'; return;
+      }
+      case 'deconnexion': supabaseAdmin().then(sb => sb.auth.signOut()).finally(() => { admin.ok = null; admin.session = null; admin.email = null; location.hash = '#/'; }); return;
       case 'grp-new': {
         const nom = $('#bo-new-groupe').value.trim();
         if (!nom) return toast('Donnez un nom au groupe');
@@ -2724,6 +2910,12 @@
         if (!Object.keys(rg.prix).length) delete rg.prix; break;
       }
       case 'prix-cat': bo.cat = el.value; break;
+      case 'c-q': bo.cq = el.value; rendreAdmin(); return;
+      case 'c-cat': bo.ccat = el.value; rendreAdmin(); return;
+      case 'c-act': bo.cact = el.value; rendreAdmin(); return;
+      case 'c-obj': majCompteClient(arg, 'objectif_annuel', el.value === '' ? null : +el.value); return;
+      case 'c-ident': majCompteClient(arg, 'identifiant', el.value.trim()); return;
+      case 'c-mail': majCompteClient(arg, 'email', el.value.trim()); return;
       case 'pos-produit': case 'pos-onglet': case 'pos-photo': {
         let liste, ecrire;
         if (champ === 'pos-produit') { liste = produitsOnglet(o).map(x => x.ref); ecrire = l => { pres.ordre[o.id] = l; }; }
@@ -3137,7 +3329,6 @@
           </div>
           <div class="panel__row">
             <a href="#/stats" class="btn btn--black">Mes statistiques</a>
-            ${c.admin ? '<a href="#/admin" class="btn btn--black">⚙ Espace administrateur</a>' : ''}
             <a href="#/reassort" class="btn btn--red">Réassort Express</a>
           </div>
         </div>
@@ -3407,6 +3598,13 @@
     $('#wa-link').setAttribute('aria-label', 'Contacter mon commercial sur WhatsApp');
 
     window.addEventListener('hashchange', router);
+    // Retour de la connexion Google : ?admin=1&code=… → échange du code puis espace administrateur
+    if (new URLSearchParams(location.search).has('admin')) {
+      supabaseAdmin().then(sb => sb.auth.getSession()).finally(() => {
+        history.replaceState(null, '', location.pathname + '#/admin');
+        router();
+      });
+    }
   }
 
   async function demarrer() {
@@ -3459,9 +3657,6 @@
     try { const r = await fetch('presentation.json', { cache: 'no-cache' }); if (r.ok) basePresentation = await r.json(); } catch { /* facultatif */ }
     chargerPresentation(basePresentation);
     appliquerReglages();
-    // Bouton « Admin » dans l'en-tête (administrateurs seulement)
-    if (data.client.admin) document.querySelectorAll('.header__icons').forEach(z => z.insertAdjacentHTML('afterbegin',
-      '<a href="#/admin" class="icon-btn icon-btn--admin" aria-label="Espace administrateur" title="Espace administrateur"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></a>'));
     construireNavigation();
 
     CONFIG.panierInitial.forEach(l => { if (produitsParRef.has(l.ref)) panier.set(`${l.ref}|${l.type}`, l.qte); });

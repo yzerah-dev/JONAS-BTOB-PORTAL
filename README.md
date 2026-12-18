@@ -195,3 +195,23 @@ Les grilles viennent de `python3 tools/sync_erp.py … --grilles data/grilles-er
 Démo : les réglages sont gardés dans le navigateur (bouton « Télécharger les réglages » → `presentation.json`).
 En production : réglages, photos ajoutées et grilles dans Supabase, avec accès réservé aux administrateurs
 (un fichier statique de grilles serait lisible par n'importe quel visiteur).
+
+## Accès administrateur (sécurité)
+
+- Aucun lien vers l'espace administrateur sur le site client. Accès par l'adresse `…/#/admin`, puis **connexion Google** (Supabase Auth).
+- Seuls les e-mails actifs de `lea_admins` passent : fonction `est_admin()` dans `supabase/admin.sql` (à exécuter une fois dans Supabase).
+- Le listing clients (groupe, code, identifiant, e-mail, dernière connexion, CA 12 mois, objectif) et le référencement d'un client
+  viennent des fonctions `admin_clients()` / `admin_referencement()` : rien n'est dans un fichier du site.
+- En ligne, les grilles tarifaires sont lues par `admin_grilles()`. **Ne pas déployer `data/grilles-erp.json`** sur le site public.
+- Dans Supabase → Authentication → URL Configuration, ajouter l'adresse du site aux « Redirect URLs » (retour de la connexion Google).
+
+## Arrivages
+
+`data/arrivages.json` : prochaine date et quantité attendue par référence, tirées de `lea_arrivages` (requête dans `tools/arrivages.sql`).
+Page « Arrivages » dans le menu ; ligne « En route / Commandé · arrivée le … » sur les cartes des produits en rupture.
+Un produit en rupture est masqué, sauf en FOB et sauf « Présenter même en rupture » coché dans l'espace administrateur.
+
+## Excel
+
+- Client (« Import / export Excel ») : export du catalogue (tout, un rayon, les arrivages) avec ses prix, export du panier, import d'une commande.
+- Administrateur : export des réglages produits (une ligne par produit, prix forcés par grille), modification, réimport : seules les cellules modifiées s'appliquent.

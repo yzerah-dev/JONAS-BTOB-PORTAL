@@ -1547,3 +1547,28 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .xl-carte--jaune { background: var(--jaune); }
 .xl-h2 { margin-top: 30px; }
 .drawer__export { margin-bottom: 8px; min-height: 44px; }
+/* Connexion administrateur */
+.adm-login { max-width: 460px; margin: 40px auto; padding: 28px; border-radius: 18px; background: var(--noir); color: var(--blanc); display: grid; gap: 12px; justify-items: center; text-align: center; }
+.adm-login h1 { font-size: 30px; }
+.adm-login p { opacity: .85; }
+.adm-login__ico { font-size: 46px; }
+.adm-login__google { background: var(--blanc); color: var(--noir); display: inline-flex; gap: 10px; align-items: center; min-height: 50px; padding: 0 22px; }
+.adm-login__google svg { width: 22px; height: 22px; }
+.adm-login .bo-link { color: var(--jaune); }
+.adm-login .bo-warn { color: #FF9A8C; }
+/* Listing clients */
+.bo-dash--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 719px) { .bo-dash--3 { grid-template-columns: 1fr 1fr; } .bo-dash--3 > :first-child { grid-column: 1 / -1; } }
+.adm-filtres { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.adm-filtres input, .adm-filtres select { min-height: 42px; border: 1.5px solid var(--bordure); border-radius: 10px; padding: 0 12px; font-size: 15px; background: var(--blanc); }
+.adm-filtres input { flex: 1; min-width: 200px; }
+.adm-clients td { vertical-align: top; }
+.adm-clients td small { display: block; color: var(--gris-texte); font-size: 12px; margin-top: 2px; }
+.adm-in { display: block; width: 100%; min-width: 150px; min-height: 32px; border: 1px solid var(--bordure); border-radius: 6px; padding: 0 8px; font-size: 13px; margin-bottom: 4px; }
+.adm-in--num { min-width: 90px; width: 110px; }
+.adm-jauge { display: block; height: 6px; border-radius: 3px; background: #EEE; overflow: hidden; margin-top: 4px; width: 110px; }
+.adm-jauge i { display: block; height: 100%; background: var(--jaune); }
+.adm-act { white-space: nowrap; }
+.adm-act .btn { margin-bottom: 4px; }
+.adm-info { position: relative; background: #FFFBEA; border-color: var(--jaune); }
+.adm-info__ico { position: absolute; right: 16px; top: 14px; font-size: 34px; }
