@@ -16,6 +16,10 @@
   const CONFIG = {
     // Numéro WhatsApp du commercial, au format international sans « + » (ex. 33612345678).
     numeroWhatsApp: '[NUMÉRO]',
+    // Rayons qui ont une bannière photo (images/rayons/<id>-ordinateur.jpg et -telephone.jpg, voir tools/bannieres_rayons.py)
+    bannieresRayons: ['menage', 'maison', 'cuisine', 'beaute', 'textile', 'epicerie', 'bagagerie', 'bazar', 'loisirs', 'divers'],
+    // Vignettes de secours quand les photos Supabase sont bloquées (aperçu claude.ai) : data/vignettes/<rayon>.json
+    dossierVignettes: 'data/vignettes/',
     // E-mails du pied de page (laisser vide pour ne pas les afficher)
     contacts: { 'Livraison': '', 'SAV': '', 'Service client': '' },
     // Remise palette : prix palette = prix colis unitaire × 0,95.
@@ -305,6 +309,15 @@
   function photoPrincipale(p) {
     if (p.photos && p.photos.length) return p.photos[0];
     return p.photo === false ? IMAGE_VIDE : `images/produits/${encodeURIComponent(p.ref)}.jpg`;
+  }
+  /** Vignettes de secours, chargées par rayon à la demande. */
+  const packsVignettes = new Map();
+  function vignette(ref) {
+    const p = produitsParRef && produitsParRef.get(ref);
+    if (!p) return Promise.resolve(null);
+    const r = p.rayon || 'divers';
+    if (!packsVignettes.has(r)) packsVignettes.set(r, fetch(CONFIG.dossierVignettes + r + '.json').then(x => x.ok ? x.json() : {}).catch(() => ({})));
+    return packsVignettes.get(r).then(pack => pack[ref] || null);
   }
   /** Image de remplacement (photo manquante ou bloquée). */
   const IMAGE_VIDE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="#fff"/><g fill="none" stroke="#5B6B7B" stroke-width="6" stroke-linejoin="round"><path d="M100 120l50-25 50 25v60l-50 25-50-25z"/><path d="M100 120l50 25 50-25M150 145v60"/></g><text x="150" y="250" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="20" fill="#5B6B7B">Photo à venir</text></svg>');
@@ -957,7 +970,7 @@
     const rayonErp = data.rayons.find(x => x.id === o.rayon);
     const r = { nom: o.nom, sousCategories: rayonErp ? rayonErp.sousCategories : [...new Set(produitsDeLOnglet.map(p => p.sousCategorie).filter(Boolean))] };
     // Bandeau photo : image dédiée si elle existe (images/rayons/<id>-ordinateur.jpg / -telephone.jpg)
-    const avecPhoto = o.rayon === 'menage';
+    const avecPhoto = CONFIG.bannieresRayons.includes(o.rayon);
     const bandeau = avecPhoto
       ? `<div class="rayon-banner">
           <picture>
@@ -2527,10 +2540,13 @@
       else if (!$('#chat').hidden) $('#chat-close').click();
     });
 
-    // Photo introuvable ou bloquée : image « Photo à venir »
+    // Photo introuvable ou bloquée : vignette de secours (1re photo) sinon image « Photo à venir »
     document.addEventListener('error', e => {
       const img = e.target;
-      if (img.tagName === 'IMG' && img.src !== IMAGE_VIDE) img.src = IMAGE_VIDE;
+      if (img.tagName !== 'IMG' || img.src === IMAGE_VIDE) return;
+      const m = /lea-photos\/([^/]+)\/1\.jpg/.exec(img.src);
+      img.src = IMAGE_VIDE;
+      if (m && CONFIG.dossierVignettes) vignette(decodeURIComponent(m[1])).then(v => { if (v) img.src = v; });
     }, true);
 
     // Boutons flottants réduits à l'icône quand on défile (téléphone)
