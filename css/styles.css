@@ -1279,3 +1279,38 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
   .grid .buy:not(.buy--single) .stepper button { width: 28px; height: 28px; font-size: 16px; }
   .grid .buy:not(.buy--single) .buy__price small { font-size: 10px; }
 }
+/* Téléphone : image à gauche sur toute la hauteur ; à droite la description puis colis / palette avec − / + */
+@media (min-width: 360px) and (max-width: 639px) {
+  .grid > .card:not(:has(.card__photo--fob)) {
+    grid-template-columns: 136px minmax(0, 1fr); column-gap: 10px;
+    grid-template-areas: "photo brand" "photo name" "photo ref" "photo pvc" "photo buy";
+    grid-template-rows: auto auto auto auto 1fr;
+  }
+  .grid > .card:not(:has(.card__photo--fob)) .card__photo { width: 136px; aspect-ratio: auto; height: 100%; min-height: 136px; align-self: stretch; }
+  .grid > .card:not(:has(.card__photo--fob)) .card__photo .card__link { height: 100%; }
+  .grid > .card:not(:has(.card__photo--fob)) .card__name { font-size: 14.5px; }
+  .grid > .card:not(:has(.card__photo--fob)) .card__ref { font-size: 10.5px; }
+  .grid > .card:not(:has(.card__photo--fob)) .buy { padding-top: 8px; align-self: end; }
+  .grid > .card:not(:has(.card__photo--fob)) .buy:not(.buy--single) { gap: 6px; }
+  .grid .buy:not(.buy--single) .buy__block { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head head" "marge step"; padding: 6px 7px; row-gap: 4px; column-gap: 6px; }
+  .grid .buy:not(.buy--single) .buy__head { gap: 6px; }
+  .grid .buy:not(.buy--single) .buy__qty { font-size: 12.5px; gap: 3px; }
+  .grid .buy:not(.buy--single) .buy__qty svg { font-size: 15px; }
+  .grid .buy:not(.buy--single) .buy__block--colis .buy__price, .grid .buy:not(.buy--single) .buy__block--palette .buy__price { font-size: 16.5px; }
+  .grid .buy:not(.buy--single) .buy__price small { font-size: 10px; }
+  .grid .buy:not(.buy--single) .marge--bloc { font-size: 10px; padding: 2px 6px; }
+  .grid .buy:not(.buy--single) .stepper { width: 88px; height: 30px; grid-template-columns: 28px 1fr 28px; }
+  .grid .buy:not(.buy--single) .stepper button { width: 28px; height: 28px; font-size: 16px; }
+  .grid .buy:not(.buy--single) .stepper output { font-size: 14px; }
+  /* Trade Pal / FOB (un seul bloc) : aussi dans la colonne de droite */
+  .grid > .card:not(:has(.card__photo--fob)) .buy--single .stepper { height: 32px; grid-template-columns: 32px 1fr 32px; }
+  .grid > .card:not(:has(.card__photo--fob)) .buy--single .stepper button { width: 32px; height: 32px; }
+}
+@media (min-width: 360px) and (max-width: 639px) {
+  /* Trade Pal / Trade Truck (un seul bloc, plus large) : bloc d'achat sous la photo, sur toute la largeur */
+  .grid > .card:not(:has(.card__photo--fob)):has(.buy--single) {
+    grid-template-areas: "photo brand" "photo name" "photo ref" "photo pvc" "buy buy"; grid-template-rows: auto auto auto 1fr auto;
+  }
+  .grid > .card:has(.buy--single) .card__photo { height: auto; aspect-ratio: 1; }
+}
+.tiers .marge--bloc { justify-self: start; width: max-content; }
