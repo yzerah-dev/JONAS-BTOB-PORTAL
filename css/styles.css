@@ -1017,3 +1017,52 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .cart-btn, .btn, .mode strong, .rayons-nav a, .fob-panel__title, .slide__pastille b, .stepper output, .chip {
   font-family: var(--font-titre);
 }
+
+/* =========================================================
+   Retouches « donner envie »
+   - Rouge = action (ajouter, commander) ; jaune = prix et promo ; moins de blocs noirs.
+   - Marge magasin mise en avant (argument de vente pour un acheteur).
+   ========================================================= */
+/* Bloc palette : jaune au lieu de noir */
+.buy__block--palette { background: var(--jaune); color: var(--noir); }
+.buy__block--palette .buy__price { color: var(--noir); }
+.buy__block--palette .stepper .minus { background: rgba(17,17,17,.12); color: var(--noir); }
+.buy__block--palette .buy__note { color: var(--rouge); }
+.tier + .tier { border-top-color: rgba(17,17,17,.2); }
+.tier--camion .buy__price { color: var(--rouge); }
+/* Badges : le rouge est réservé aux actions */
+.badge--TOP { background: var(--noir); color: var(--jaune); }
+/* PVC et marge */
+.card__pvc { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-weight: 500; color: var(--gris-texte); }
+.card__pvc strong { color: var(--noir); }
+.marge { display: inline-block; background: var(--noir); color: var(--jaune); font-weight: 800; font-size: 12px; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.pdp__info .card__pvc { font-size: 15px; justify-content: flex-start; gap: 10px; border-top: 0; padding-top: 0; }
+.prix-na { font-size: 15px; font-weight: 800; color: var(--gris-texte); white-space: normal; line-height: 1.15; }
+.buy__block--palette .prix-na { color: rgba(17,17,17,.7); }
+/* Bandeau principal moins haut sur ordinateur */
+@media (min-width: 1024px) { .slide { min-height: 340px; } .slide__title { font-size: 56px; } .slide__text { padding-bottom: 90px; } }
+@media (min-width: 720px) and (max-width: 1023px) { .slide { min-height: 320px; } }
+/* Rangées de produits de l'accueil */
+.rangee .section__row { margin-bottom: 14px; }
+.rangee__voir { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; color: var(--rouge); min-height: 44px; }
+.rangee__track {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(165px, 46%); gap: 12px;
+  overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px var(--gutter) 10px; margin: 0 calc(var(--gutter) * -1);
+  scrollbar-width: thin;
+}
+@media (min-width: 720px) { .rangee__track { grid-auto-columns: minmax(200px, 23%); } }
+@media (min-width: 1024px) { .rangee__track { grid-auto-columns: calc((100% - 5 * 14px) / 6); gap: 14px; margin: 0; padding: 4px 0 10px; } }
+.mini { scroll-snap-align: start; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--bordure); border-radius: 10px; padding: 10px; background: var(--blanc); transition: transform .15s, box-shadow .15s; min-width: 0; }
+.mini:hover { transform: translateY(-3px); box-shadow: 0 10px 24px rgba(17,17,17,.10); }
+.mini__photo { position: relative; aspect-ratio: 1; display: block; margin-bottom: 4px; }
+.mini__photo img { width: 100%; height: 100%; object-fit: contain; }
+.mini__photo .badge { top: 0; left: 0; }
+.mini__name { font-weight: 800; font-size: 14px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.4em; }
+.mini__name:hover { text-decoration: underline; }
+.mini__prix { font-family: var(--font-titre); font-weight: 900; font-size: 22px; letter-spacing: -.02em; margin-top: 2px; }
+.mini__prix small { font-size: 12px; font-weight: 600; color: var(--gris-texte); }
+.mini__colis { font-size: 12px; color: var(--gris-texte); display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.mini__add { margin-top: auto; width: 100%; min-height: 42px; }
+.card { transition: box-shadow .15s; }
+.card:hover { box-shadow: 0 10px 24px rgba(17,17,17,.08); }
+.card__pvc .marge, .pdp__info .marge { color: var(--jaune); font-weight: 800; }

@@ -161,3 +161,16 @@ Les 7 produits `FOB-EX-…` sont des **exemples fictifs** (`exemple: true`, sans
 - Pied de page : adresses `[EMAIL]`, pages Mentions légales et CGV.
 - Bandeau photo de rayon : seul Ménage en a un (`images/rayons/menage-*.jpg`). Pour un autre rayon, ajouter `<id>-ordinateur.jpg` / `<id>-telephone.jpg` et l'activer dans `pageRayon()`.
 - Import Excel : les fichiers `.xlsx` sont lus avec SheetJS, chargé à la demande depuis cdnjs. Les `.csv` et le copier-coller marchent hors ligne.
+
+## Photos (Supabase)
+
+Les photos sont dans le bucket Supabase `lea-photos` (public en lecture), rangées en `REFERENCE/1.jpg`, `REFERENCE/2.jpg`…
+Pour mettre à jour le catalogue avec les photos :
+
+```bash
+python3 -I tools/photos_supabase.py data/catalogue-erp.json photos.csv      # recense les photos (≈ 4 min)
+python3 tools/sync_erp.py --erp <dossier XML> --sortie data/catalogue-erp.json --categorie MAA26 --photos photos.csv
+```
+
+Le site affiche des images redimensionnées (700 px) via l'URL de rendu Supabase.
+Les e-mails du pied de page se règlent dans `CONFIG.contacts` (js/app.js) ; laissés vides, ils ne s'affichent pas.

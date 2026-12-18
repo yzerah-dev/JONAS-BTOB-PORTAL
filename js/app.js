@@ -16,6 +16,8 @@
   const CONFIG = {
     // Numéro WhatsApp du commercial, au format international sans « + » (ex. 33612345678).
     numeroWhatsApp: '[NUMÉRO]',
+    // E-mails du pied de page (laisser vide pour ne pas les afficher)
+    contacts: { 'Livraison': '', 'SAV': '', 'Service client': '' },
     // Remise palette : prix palette = prix colis unitaire × 0,95.
     coefPalette: 0.95,
     // Camion complet : nombre de palettes par camion (semi-remorque 13,6 m), sauf valeur propre au produit.
@@ -91,14 +93,26 @@
      ========================================================= */
   const fmtEuro = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
 
-  /** Affiche un prix, ou « X,XX € » si la donnée manque. */
+  /** Affiche un prix, ou « Sur demande » si la donnée manque. */
   function prix(n) {
-    return n == null ? 'X,XX €' : fmtEuro.format(n);
+    return n == null ? 'Sur demande' : fmtEuro.format(n);
+  }
+  /** Prix à la pièce pour les blocs d'achat : « 0,70 €/pce », ou « Prix sur demande ». */
+  function prixPce(n) {
+    return n == null ? '<span class="prix-na">Prix sur demande</span>' : `${fmtEuro.format(n)}<small>/pce</small>`;
   }
 
-  /** Affiche un nombre de pièces (1 152), ou « X » si la donnée manque. */
+  /** Affiche un nombre de pièces (1 152), ou « — » si la donnée manque. */
   function pieces(n) {
-    return n == null ? 'X' : n.toLocaleString('fr-FR');
+    return n == null ? '—' : n.toLocaleString('fr-FR');
+  }
+  /** « Réf. 12385 · EAN 3257… » (sans EAN s'il manque). */
+  const refEtEan = p => `Réf. ${esc(p.ref)}${p.ean ? ` · EAN ${esc(p.ean)}` : ''}`;
+  /** PVC conseillé + badge de marge magasin (argument de vente) ; rien si le PVC est inconnu. */
+  function lignePvc(p) {
+    const m = marge(p);
+    if (p.pvc == null) return '';
+    return `<p class="card__pvc"><span>PVC conseillé <strong>${prix(p.pvc)}</strong></span>${m != null ? `<span class="marge">Marge ${m.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</span>` : ''}</p>`;
   }
 
   /** Prix palette = prix colis × 0,95, arrondi au centime (calcul en centimes pour éviter les erreurs d'arrondi). */
@@ -258,6 +272,7 @@
         eligibleCamion: !!k.eligibleCamion,
         prixCamion: k.prixCamion ?? null,
         badge: k.badge || (a.flags?.top ? 'TOP' : a.flags?.bestSeller ? 'BEST' : a.flags?.nouveaute ? 'NEW' : null),
+        flags: a.flags || {},
         description: a.description || null,
         // VolumeArticle de l'ERP = CBM du carton (m³) ; dimensions du carton en mètres → cm
         cbmColis: a.volume || k.cbmColis || null,
@@ -342,7 +357,7 @@
   function carteProduit(p) {
     if (enModeFob() && p.fob) return carteFob(p);
     const m = marge(p);
-    const refEan = `Réf. ${esc(p.ref)} · EAN ${p.ean ? esc(p.ean) : 'X'}`;
+    const refEan = refEtEan(p);
     return `
       <article class="card ${enRupture(p) ? 'is-rupture' : ''}">
         <div class="card__photo">
@@ -356,7 +371,7 @@
           <p class="card__brand">${esc(p.marque)}</p>
           <h3 class="card__name"><a href="#/produit/${encodeURIComponent(p.ref)}">${esc(p.designation)}</a></h3>
           <p class="card__ref">${refEan}</p>
-          <p class="card__pvc">PVC ${prix(p.pvc)} <span>·</span> Marge ${m == null ? 'X' : m.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}&nbsp;%</p>
+          ${lignePvc(p)}
 
           ${blocAchat(p)}
         </div>
@@ -374,7 +389,7 @@
             <div class="buy__block buy__block--colis">
               <div class="buy__head">
                 <span class="buy__qty" title="Colis">${ICONES.carton}<span>${pieces(p.piecesColis)} <small>pces</small></span></span>
-                <span class="buy__price">${prix(p.prixUnitaire)}<small>/pce</small></span>
+                <span class="buy__price">${prixPce(p.prixUnitaire)}</span>
               </div>
               <span class="sr-only">Colis de ${pieces(p.piecesColis)} pièces</span>
               ${stepper(p, 'colis')}
@@ -386,18 +401,18 @@
               <div class="tiers">
                 <div class="tier">
                   <span class="tier__label">${ICONES.palette}<span>À la palette<small>${pieces(p.piecesPalette)} pces</small></span></span>
-                  <span class="buy__price">${prix(pPal)}<small>/pce</small></span>
+                  <span class="buy__price">${prixPce(pPal)}</span>
                 </div>
                 <div class="tier tier--camion">
                   <span class="tier__label">${ICONES.camion}<span>Au camion<small>${palettesCamion(p)} pal. · ${pieces(piecesCamion(p))} pces</small></span></span>
-                  <span class="buy__price">${prix(p.prixCamion)}<small>/pce</small></span>
+                  <span class="buy__price">${prixPce(p.prixCamion)}</span>
                 </div>
               </div>` : `
               <div class="buy__head">
                 <span class="buy__qty" title="Palette">${ICONES.palette}<span>${pieces(p.piecesPalette)} <small>pces</small></span></span>
                 ${ruptPalette
                   ? '<span class="buy__note">Rupture</span>'
-                  : `<span class="buy__price">${prix(pPal)}<small>/pce</small></span>`}
+                  : `<span class="buy__price">${prixPce(pPal)}</span>`}
               </div>`}
               <span class="sr-only">Palette de ${pieces(p.piecesPalette)} pièces${ruptPalette ? ', en rupture' : ''}</span>
               ${stepper(p, 'palette')}
@@ -405,7 +420,7 @@
             <div class="buy__block buy__block--camion">
               <div class="buy__head">
                 <span class="buy__qty" title="Trade Truck — camion complet">${ICONES.camion}<span>${palettesCamion(p)} <small>pal.</small> · ${pieces(piecesCamion(p))} <small>pces</small></span></span>
-                <span class="buy__price">${prix(p.prixCamion)}<small>/pce</small></span>
+                <span class="buy__price">${prixPce(p.prixCamion)}</span>
               </div>
               <span class="sr-only">Camion complet de ${palettesCamion(p)} palettes, ${pieces(piecesCamion(p))} pièces</span>
               ${stepper(p, 'camion')}
@@ -646,6 +661,46 @@
     return liste;
   }
 
+  /** Carte compacte pour les rangées de l'accueil : photo, nom, prix, ajout d'un colis. */
+  function carteMini(p) {
+    const ok = peutAjouter(p, 'colis') && p.piecesColis;
+    const m = marge(p);
+    return `
+      <article class="mini">
+        <a href="#/produit/${encodeURIComponent(p.ref)}" class="mini__photo" aria-label="${esc(p.designation)}">
+          ${p.badge ? `<span class="badge badge--${esc(p.badge)}">${esc(p.badge)}</span>` : ''}
+          <img src="${esc(photoPrincipale(p))}" alt="" loading="lazy">
+        </a>
+        <p class="card__brand">${esc(p.marque || '')}</p>
+        <a href="#/produit/${encodeURIComponent(p.ref)}" class="mini__name">${esc(p.designation)}</a>
+        <p class="mini__prix">${prixPce(p.prixUnitaire)}</p>
+        <p class="mini__colis">Colis de ${pieces(p.piecesColis)} pces${m != null ? ` <span class="marge">Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</span>` : ''}</p>
+        <button type="button" class="btn btn--red btn--sm mini__add" data-step="1" data-ref="${esc(p.ref)}" data-type="colis" ${ok ? '' : 'disabled'}>+ 1 colis</button>
+      </article>`;
+  }
+
+  /** Rangée horizontale de produits (photo d'abord, en stock, visibles pour le client). */
+  function rangeeProduits(titre, selection, critere) {
+    const base = p => p.enStock !== false && !p.fobSeulement;
+    let liste = filtrerParMode(data.produits.filter(p => base(p) && critere(p)));
+    // Sélection courte : on complète avec des produits en stock, photographiés et chiffrés
+    if (liste.length < 8) {
+      const deja = new Set(liste.map(p => p.ref));
+      liste = liste.concat(filtrerParMode(data.produits.filter(p => !deja.has(p.ref) && base(p) && p.photo !== false && p.prixUnitaire != null))
+        .sort((a, b) => (b.stockDispo || 0) - (a.stockDispo || 0)).slice(0, 8 - liste.length));
+    }
+    liste = liste.sort((a, b) => (b.photo !== false) - (a.photo !== false)).slice(0, 12);
+    if (!liste.length) return '';
+    return `
+      <section class="section rangee">
+        <div class="section__row">
+          <h2 class="section__title">${esc(titre)}</h2>
+          <a href="#/selection/${selection}" class="rangee__voir">Tout voir ${ICONES.fleche}</a>
+        </div>
+        <div class="rangee__track">${liste.map(carteMini).join('')}</div>
+      </section>`;
+  }
+
   /* ---------- Accueil ---------- */
   function pageAccueil() {
     const c = data.client;
@@ -706,6 +761,10 @@
             <span class="action__sub">Références → panier</span>
           </a>
         </div>
+
+        <!-- Rangées de produits : on voit tout de suite des articles, avec photo et prix -->
+        ${rangeeProduits('Nouveautés', 'nouveautes', p => p.badge === 'NEW' || p.flags?.nouveaute || (data.selections?.nouveautes || []).includes(p.ref))}
+        ${rangeeProduits('Meilleures ventes', 'top-ub', p => ['TOP', 'BEST'].includes(p.badge) || p.flags?.bestSeller || p.flags?.top || (data.selections?.['top-ub'] || []).includes(p.ref))}
 
         <!-- Points de confiance -->
         <ul class="trust">
@@ -1066,7 +1125,7 @@
         <div class="card__body">
           <p class="card__brand">${esc(p.marque)}</p>
           <h3 class="card__name"><a href="#/produit/${encodeURIComponent(p.ref)}">${esc(p.designation)}</a></h3>
-          <p class="card__ref">Réf. ${esc(p.ref)} · EAN ${p.ean ? esc(p.ean) : 'X'}</p>
+          <p class="card__ref">${refEtEan(p)}</p>
           <p class="card__pvc">FOB ${esc(nomPort(p.fob.port))} <span>·</span> ${p.fobSeulement ? 'Uniquement en FOB' : p.enStock === false ? 'Hors stock' : 'Aussi en stock'}</p>
           ${blocAchatFob(p)}
         </div>
@@ -1210,8 +1269,8 @@
   /* =========================================================
      Fiche produit (#/produit/REF)
      ========================================================= */
-  const fmtNb = n => n == null ? 'X' : n.toLocaleString('fr-FR');
-  const pct1 = v => v == null ? 'X' : v.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const fmtNb = n => n == null ? '—' : n.toLocaleString('fr-FR');
+  const pct1 = v => v == null ? '—' : v.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
   /** Ligne « libellé / valeur » du tableau de caractéristiques (masquée si valeur absente et facultative). */
   const ligneInfo = (label, valeur) => valeur == null ? '' : `<div class="spec"><dt>${label}</dt><dd>${valeur}</dd></div>`;
@@ -1326,9 +1385,9 @@
             <div class="pdp__info">
               <p class="card__brand">${esc(p.marque)}</p>
               <h1 class="pdp__title">${esc(p.designation)}</h1>
-              <p class="card__ref">Réf. ${esc(p.ref)} · EAN ${p.ean ? esc(p.ean) : 'X'}</p>
+              <p class="card__ref">${refEtEan(p)}</p>
               <p class="pill pill--${dispo.cls}">${dispo.txt}${stock && !enRupture(p) ? ` · ${stock}` : ''}</p>
-              ${!enFob ? `<p class="pdp__pvc">PVC conseillé <strong>${prix(p.pvc)}</strong> · Marge <strong>${pct1(m)} %</strong></p>` : ''}
+              ${!enFob ? lignePvc(p) : ''}
 
               <div class="pdp__buy">
                 ${enFob ? blocAchatFob(p)
@@ -1341,7 +1400,7 @@
               <h2 class="pdp__h2">Caractéristiques</h2>
               <dl class="specs">
                 ${ligneInfo('Référence', esc(p.ref))}
-                ${ligneInfo('EAN (gencod)', p.ean ? esc(p.ean) : 'X')}
+                ${ligneInfo('EAN (gencod)', p.ean ? esc(p.ean) : null)}
                 ${ligneInfo('Marque', esc(p.marque))}
                 ${ligneInfo('Rayon', rayon ? `${esc(rayon.nom)}${p.sousCategorie ? ' › ' + esc(p.sousCategorie) : ''}` : null)}
                 ${ligneInfo('Famille ERP', p.familleErp ? esc(p.familleErp) : null)}
@@ -2488,6 +2547,10 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
       $('#search-input').focus({ preventScroll: true });
     });
+
+    // Contacts du pied de page (affichés seulement s'ils sont renseignés)
+    const contacts = Object.entries(CONFIG.contacts || {}).filter(([, v]) => v);
+    if (contacts.length) $('#pied-contacts').innerHTML = contacts.map(([k, v]) => `${esc(k)} : <a href="mailto:${esc(v)}">${esc(v)}</a>`).join(' · ');
 
     // WhatsApp
     $('#wa-link').href = `https://wa.me/${CONFIG.numeroWhatsApp}`;
