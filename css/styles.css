@@ -1243,3 +1243,39 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
   .grid > .card:not(:has(.card__photo--fob)) { grid-template-columns: 112px minmax(0, 1fr); }
   .grid > .card:not(:has(.card__photo--fob)) .card__photo { width: 112px; }
 }
+/* Téléphone : photo encore plus grande ; colis et palette sur une ligne chacun, − / + à côté du prix */
+@media (max-width: 639px) {
+  .grid > .card:not(:has(.card__photo--fob)) { grid-template-columns: 160px minmax(0, 1fr); }
+  .grid > .card:not(:has(.card__photo--fob)) .card__photo { width: 160px; }
+  .grid > .card:not(:has(.card__photo--fob)) .buy:not(.buy--single) { grid-template-columns: 1fr; gap: 6px; }
+  .grid .buy:not(.buy--single) .buy__block {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head step" "marge step";
+    align-items: center; column-gap: 10px; row-gap: 3px; padding: 7px 8px 7px 10px;
+  }
+  .grid .buy:not(.buy--single) .buy__head { grid-area: head; flex-direction: row; align-items: baseline; justify-content: flex-start; flex-wrap: nowrap; gap: 10px; }
+  .grid .buy:not(.buy--single) .marge--bloc { grid-area: marge; }
+  .grid .buy:not(.buy--single) .stepper { grid-area: step; width: 112px; height: 34px; grid-template-columns: 34px 1fr 34px; }
+  .grid .buy:not(.buy--single) .stepper button { width: 34px; height: 34px; }
+  .grid .buy:not(.buy--single) .buy__block--colis .buy__price, .grid .buy:not(.buy--single) .buy__block--palette .buy__price { font-size: 18px; }
+}
+@media (max-width: 359px) {
+  .grid > .card:not(:has(.card__photo--fob)) { grid-template-columns: 120px minmax(0, 1fr); }
+  .grid > .card:not(:has(.card__photo--fob)) .card__photo { width: 120px; }
+  .grid .buy:not(.buy--single) .stepper { width: 100px; grid-template-columns: 32px 1fr 32px; }
+  .grid .buy:not(.buy--single) .stepper button { width: 32px; height: 32px; }
+}
+@media (max-width: 639px) {
+  .grid .buy:not(.buy--single) .marge--bloc { justify-self: start; }
+  .grid .buy:not(.buy--single) .buy__qty { white-space: nowrap; }
+  .grid .buy:not(.buy--single) .buy__qty > span { white-space: nowrap; }
+}
+@media (max-width: 359px) {
+  .grid .buy:not(.buy--single) .buy__head { gap: 6px; }
+  .grid .buy:not(.buy--single) .buy__qty { font-size: 12px; }
+  .grid .buy:not(.buy--single) .buy__block--colis .buy__price, .grid .buy:not(.buy--single) .buy__block--palette .buy__price { font-size: 16px; }
+}
+@media (max-width: 359px) {
+  .grid .buy:not(.buy--single) .stepper { width: 88px; grid-template-columns: 28px 1fr 28px; height: 30px; }
+  .grid .buy:not(.buy--single) .stepper button { width: 28px; height: 28px; font-size: 16px; }
+  .grid .buy:not(.buy--single) .buy__price small { font-size: 10px; }
+}
