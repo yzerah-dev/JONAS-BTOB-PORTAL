@@ -2852,7 +2852,7 @@
           </div>
           <div class="panel__row">
             <a href="#/stats" class="btn btn--black">Mes statistiques</a>
-            ${c.admin ? '<a href="#/admin" class="btn btn--outline">Back-office</a>' : ''}
+            ${c.admin ? '<a href="#/admin" class="btn btn--black">⚙ Espace administrateur</a>' : ''}
             <a href="#/reassort" class="btn btn--red">Réassort Express</a>
           </div>
         </div>
@@ -3166,6 +3166,9 @@
     try { const r = await fetch('presentation.json', { cache: 'no-cache' }); if (r.ok) basePresentation = await r.json(); } catch { /* facultatif */ }
     chargerPresentation(basePresentation);
     appliquerReglages();
+    // Bouton « Admin » dans l'en-tête (administrateurs seulement)
+    if (data.client.admin) document.querySelectorAll('.header__icons').forEach(z => z.insertAdjacentHTML('afterbegin',
+      '<a href="#/admin" class="icon-btn icon-btn--admin" aria-label="Espace administrateur" title="Espace administrateur"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></a>'));
     construireNavigation();
 
     CONFIG.panierInitial.forEach(l => { if (produitsParRef.has(l.ref)) panier.set(`${l.ref}|${l.type}`, l.qte); });
