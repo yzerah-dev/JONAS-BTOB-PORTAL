@@ -1314,3 +1314,15 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
   .grid > .card:has(.buy--single) .card__photo { height: auto; aspect-ratio: 1; }
 }
 .tiers .marge--bloc { justify-self: start; width: max-content; }
+/* Téléphone : cartes plus larges (marges de page réduites) et image plus large */
+@media (min-width: 360px) and (max-width: 639px) {
+  main .grid { margin-left: -8px; margin-right: -8px; }
+  .grid > .card:not(:has(.card__photo--fob)) { padding: 8px; grid-template-columns: 164px minmax(0, 1fr); column-gap: 10px; }
+  .grid > .card:not(:has(.card__photo--fob)) .card__photo { width: 164px; min-height: 164px; }
+  .grid .buy:not(.buy--single) .stepper { width: 84px; grid-template-columns: 27px 1fr 27px; }
+  .grid .buy:not(.buy--single) .stepper button { width: 27px; height: 27px; }
+}
+@media (min-width: 360px) and (max-width: 389px) {
+  .grid > .card:not(:has(.card__photo--fob)) { grid-template-columns: 140px minmax(0, 1fr); }
+  .grid > .card:not(:has(.card__photo--fob)) .card__photo { width: 140px; min-height: 140px; }
+}
