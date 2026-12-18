@@ -1700,11 +1700,7 @@
 
   function construireNavigation() {
     $('#rayons-nav').innerHTML = pres.onglets.filter(o => !o.masque)
-      .map((o, i) => {
-        // Numéro d'allée, comme les panneaux de l'entrepôt : position dans le menu (01, 02…)
-        const num = String(i + 1).padStart(2, '0');
-        return `<li><a href="#/rayon/${encodeURIComponent(o.id)}" data-rayon="${esc(o.id)}">${num ? `<span class="nav__num">${num}</span>` : ''}${esc(o.nom)}</a></li>`;
-      }).join('');
+      .map(o => `<li><a href="#/rayon/${encodeURIComponent(o.id)}" data-rayon="${esc(o.id)}">${esc(o.nom)}</a></li>`).join('');
   }
 
   /** Bandeau « Aperçu comme… » en haut de page. */
