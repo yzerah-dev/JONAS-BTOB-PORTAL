@@ -1516,3 +1516,15 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 @media (max-width: 359px) {
   .grid > .card { grid-template-areas: "photo brand" "photo name" "photo ref" "photo pvc" "arr arr" "buy buy"; }
 }
+/* Positions : numéro modifiable + glisser-déposer */
+.bo-pos { width: 54px; min-height: 36px; border: 2px solid var(--noir); border-radius: 8px; text-align: center; font-family: var(--font-titre); font-weight: 900; font-size: 16px; background: var(--jaune); -moz-appearance: textfield; }
+.bo-pos::-webkit-outer-spin-button, .bo-pos::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.bo-pos:focus { outline: none; box-shadow: 0 0 0 3px rgba(17,17,17,.2); background: var(--blanc); }
+.bo-poslab { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; color: var(--gris-texte); margin-right: auto; }
+.bo-tab .bo-pos { width: 44px; min-height: 34px; font-size: 14px; }
+.bo-photo__grip { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+.bo-photo__grip:active { cursor: grabbing; }
+.bo-photo figcaption { justify-content: space-between; align-items: center; }
+.bo-photo figcaption .bo-pos { width: 46px; min-height: 30px; font-size: 14px; }
+.bo-ghost.bo-photo { width: 130px !important; opacity: .9; transform: rotate(3deg) scale(1.03); box-shadow: 0 18px 40px rgba(17,17,17,.25); }
+.bo-photo.is-dragging { opacity: .35; border-style: dashed; }

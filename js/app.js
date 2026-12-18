@@ -2119,14 +2119,13 @@
         <div class="bo-cols">
           <div class="bo-side">
             <h2 class="bo-h2">Onglets du site</h2>
-            <p class="bo-hint">Faites glisser ⠿ pour changer l'ordre. Lâchez un produit sur un onglet pour l'y ajouter.</p>
+            <p class="bo-hint">Glissez ⠿ ou tapez un numéro pour changer l'ordre. Lâchez un produit sur un rayon pour l'y ajouter.</p>
             <div class="bo-tabs" id="bo-tabs">
             ${pres.onglets.map((x, i) => `
               <div class="bo-tab ${x.id === bo.onglet ? 'is-on' : ''}" data-drag="onglet" data-id="${esc(x.id)}" data-drop-onglet="${esc(x.id)}">
                 <button type="button" class="bo-grip" aria-label="Faire glisser l'onglet ${esc(x.nom)}" title="Faire glisser pour déplacer">${POIGNEE}</button>
+                <input type="number" class="bo-pos" min="1" max="${pres.onglets.length}" value="${i + 1}" data-boc="pos-onglet" data-arg="${esc(x.id)}" aria-label="Position du rayon ${esc(x.nom)}">
                 <button type="button" class="bo-tab__name" data-bo="onglet-sel" data-arg="${esc(x.id)}">${esc(x.nom)}${x.masque ? ' <small>(masqué)</small>' : ''}<small>${produitsOnglet(x).length} produits</small></button>
-                <button type="button" class="bo-mini" data-bo="onglet-up" data-arg="${esc(x.id)}" aria-label="Monter l'onglet ${esc(x.nom)}" ${i === 0 ? 'disabled' : ''}>↑</button>
-                <button type="button" class="bo-mini" data-bo="onglet-down" data-arg="${esc(x.id)}" aria-label="Descendre l'onglet ${esc(x.nom)}" ${i === pres.onglets.length - 1 ? 'disabled' : ''}>↓</button>
               </div>`).join('')}
             </div>
             <div class="bo-new">
@@ -2156,12 +2155,10 @@
               <div id="bo-res">${resultatsRecherche(bo.q, 'prod-ajouter', 'Ajouter')}</div>
             </details>
             <h2 class="bo-h2">Ordre de présentation · ${liste.length} produits</h2>
+            <p class="bo-hint">Glissez ⠿ un produit, ou tapez sa nouvelle position (1 = en premier) puis Entrée.</p>
             <div class="bo-list">
               ${liste.map((p, i) => ligneProduitAdmin(p, `
-                <span class="bo-rank">${i + 1}</span>
-                <button type="button" class="bo-mini" data-bo="prod-top" data-arg="${esc(p.ref)}" aria-label="Mettre en premier" ${i === 0 ? 'disabled' : ''}>⤒</button>
-                <button type="button" class="bo-mini" data-bo="prod-up" data-arg="${esc(p.ref)}" aria-label="Monter" ${i === 0 ? 'disabled' : ''}>↑</button>
-                <button type="button" class="bo-mini" data-bo="prod-down" data-arg="${esc(p.ref)}" aria-label="Descendre" ${i === liste.length - 1 ? 'disabled' : ''}>↓</button>
+                <label class="bo-poslab">Position <input type="number" class="bo-pos" min="1" max="${liste.length}" value="${i + 1}" data-boc="pos-produit" data-arg="${esc(p.ref)}" aria-label="Position de ${esc(p.designation)}"></label>
                 <button type="button" class="bo-mini bo-mini--txt" data-bo="prod-edit" data-arg="${esc(p.ref)}">Réglages</button>
                 ${(o.refs || []).includes(p.ref) ? `<button type="button" class="bo-mini bo-mini--txt" data-bo="prod-retirer" data-arg="${esc(p.ref)}">Retirer</button>` : ''}`, true)).join('')}
             </div>
@@ -2212,16 +2209,16 @@
             ${groupesDe(p).length ? `<p class="bo-hint">Fait aussi partie de : ${groupesDe(p).map(g => `<button type="button" class="bo-link" data-bo="grp-sel" data-arg="${esc(g.id)}">${esc(g.nom)}</button>`).join(', ')}.</p>` : ''}
 
             <h2 class="bo-h2" id="bo-s-photos">Photos · ${(p.photos || []).length}</h2>
-            <p class="bo-hint">La première photo est celle des cartes produit. ${r.photos ? 'Photos modifiées dans le back-office.' : 'Photos de l\'ERP / Supabase.'}</p>
-            <div class="bo-photos">
+            <p class="bo-hint">Glissez une photo ou changez son numéro : la n° 1 est celle des cartes produit. ${r.photos ? 'Photos modifiées dans le back-office.' : 'Photos de l\'ERP / Supabase.'}</p>
+            <div class="bo-photos" id="bo-photos">
               ${(p.photos || []).map((src, i, t) => `
-                <figure class="bo-photo ${i === 0 ? 'is-first' : ''}">
-                  <img src="${esc(src)}" alt="Photo ${i + 1}" loading="lazy">
+                <figure class="bo-photo ${i === 0 ? 'is-first' : ''}" data-drag="photo" data-id="${i}">
+                  <button type="button" class="bo-grip bo-photo__grip" aria-label="Faire glisser la photo ${i + 1}" title="Faire glisser">
+                    <img src="${esc(src)}" alt="Photo ${i + 1}" draggable="false">
+                  </button>
                   ${i === 0 ? '<span class="bo-photo__tag">1re photo</span>' : ''}
                   <figcaption>
-                    <button type="button" class="bo-mini" data-bo="ph-first" data-arg="${i}" title="Mettre en premier" ${i === 0 ? 'disabled' : ''}>⤒</button>
-                    <button type="button" class="bo-mini" data-bo="ph-left" data-arg="${i}" title="Avancer" ${i === 0 ? 'disabled' : ''}>←</button>
-                    <button type="button" class="bo-mini" data-bo="ph-right" data-arg="${i}" title="Reculer" ${i === t.length - 1 ? 'disabled' : ''}>→</button>
+                    <input type="number" class="bo-pos" min="1" max="${t.length}" value="${i + 1}" data-boc="pos-photo" data-arg="${i}" aria-label="Position de la photo ${i + 1}">
                     <button type="button" class="bo-mini bo-mini--del" data-bo="ph-del" data-arg="${i}" title="Supprimer">✕</button>
                   </figcaption>
                 </figure>`).join('') || '<p class="bo-hint">Aucune photo.</p>'}
@@ -2448,7 +2445,7 @@
     document.body.appendChild(fantome);
     item.classList.add('is-dragging');
     document.body.classList.add('is-glisse');
-    glisse = { item, liste: item.parentElement, fantome, dy: e.clientY - r.top, type: item.dataset.drag, cible: null, y: e.clientY, x: e.clientX };
+    glisse = { item, liste: item.parentElement, fantome, dy: e.clientY - r.top, dx: e.clientX - r.left, type: item.dataset.drag, cible: null, y: e.clientY, x: e.clientX };
     glisse.boucle = requestAnimationFrame(defilerAuto);
   }
 
@@ -2475,8 +2472,18 @@
       }
       if (cible) return;
     }
-    // Sinon : nouvelle place dans la liste (avant le premier élément dont le milieu est sous le doigt)
     const freres = [...liste.querySelectorAll(':scope > [data-drag]')].filter(el => el !== item);
+    // Photos (grille) : avant / après la vignette la plus proche du doigt
+    if (glisse.type === 'photo') {
+      let best = null, dmin = Infinity;
+      freres.forEach(el => { const b = el.getBoundingClientRect(); const d = Math.hypot(x - (b.left + b.width / 2), y - (b.top + b.height / 2)); if (d < dmin) { dmin = d; best = el; } });
+      if (!best) return;
+      const b = best.getBoundingClientRect();
+      if (x < b.left + b.width / 2) { if (item.nextElementSibling !== best) liste.insertBefore(item, best); }
+      else if (best.nextElementSibling !== item) best.after(item);
+      return;
+    }
+    // Sinon : nouvelle place dans la liste (avant le premier élément dont le milieu est sous le doigt)
     const apres = freres.find(el => { const b = el.getBoundingClientRect(); return y < b.top + b.height / 2; });
     if (apres) { if (item.nextElementSibling !== apres) liste.insertBefore(item, apres); }
     else if (freres.length && freres[freres.length - 1].nextElementSibling !== item) freres[freres.length - 1].after(item);
@@ -2487,6 +2494,7 @@
     e.preventDefault();
     glisse.x = e.clientX; glisse.y = e.clientY;
     glisse.fantome.style.top = (e.clientY - glisse.dy) + 'px';
+    if (glisse.type === 'photo') glisse.fantome.style.left = (e.clientX - glisse.dx) + 'px';
     placerGlisse();
   }
 
@@ -2513,6 +2521,10 @@
       pres.ordre[bo.onglet] = ids;
     } else if (type === 'onglet') {
       pres.onglets = ids.map(id => pres.onglets.find(o => o.id === id)).filter(Boolean);
+    } else if (type === 'photo') {
+      const rg = reglageModifiable(bo.ref);
+      const avant = rg.photos ? [...rg.photos] : [...(produitsParRef.get(bo.ref).photos || [])];
+      rg.photos = ids.map(i => avant[+i]).filter(Boolean);
     }
     sauverPresentation(); appliquerReglages(); construireNavigation(); rendreAdmin();
   }
@@ -2685,6 +2697,17 @@
         if (!Object.keys(rg.prix).length) delete rg.prix; break;
       }
       case 'prix-cat': bo.cat = el.value; break;
+      case 'pos-produit': case 'pos-onglet': case 'pos-photo': {
+        let liste, ecrire;
+        if (champ === 'pos-produit') { liste = produitsOnglet(o).map(x => x.ref); ecrire = l => { pres.ordre[o.id] = l; }; }
+        else if (champ === 'pos-onglet') { liste = [...pres.onglets]; ecrire = l => { pres.onglets = l; }; }
+        else { const rg = reglageModifiable(bo.ref); liste = rg.photos ? [...rg.photos] : [...(produitsParRef.get(bo.ref).photos || [])]; ecrire = l => { rg.photos = l; }; }
+        const i = champ === 'pos-produit' ? liste.indexOf(arg) : champ === 'pos-onglet' ? liste.findIndex(x => x.id === arg) : +arg;
+        const j = Math.min(liste.length, Math.max(1, parseInt(el.value, 10) || 1)) - 1;
+        if (i < 0 || i === j) break;
+        deplacer(liste, i, j); ecrire(liste);
+        toast(`Placé en position ${j + 1}`); break;
+      }
       case 'f-port': case 'f-prixFob': case 'f-prixConteneur20': case 'f-moqCartons': case 'f-volumeCarton': {
         const rg = reglageModifiable(bo.ref); rg.fob = rg.fob || {};
         const k = champ.slice(2);
