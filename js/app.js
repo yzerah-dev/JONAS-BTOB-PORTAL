@@ -648,7 +648,7 @@
         }).join('')}</div>
         <div class="sheet-liens">
           <a href="#/arrivages">🚚 Arrivages</a><a href="#/selection/nouveautes">Nouveautés</a><a href="#/selection/top-ub">Meilleures ventes</a>
-          <a href="#/reassort">Réassort Express</a><a href="#/import">Import Excel</a><a href="#/stats">Mes statistiques</a>
+          <a href="#/reassort">Réassort Express</a><a href="#/import">Import / export Excel</a><a href="#/stats">Mes statistiques</a>
         </div>`;
     } else if (type === 'recherche') {
       $('#sheet-title').textContent = 'Rechercher';
@@ -892,7 +892,7 @@
           </a>
           <a href="#/import" class="action">
             <span class="action__icon">${ICONES.excel}</span>
-            <span class="action__title">Import Excel</span>
+            <span class="action__title">Import / export Excel</span>
             <span class="action__sub">Références → panier</span>
           </a>
         </div>
@@ -2423,6 +2423,8 @@
         <div class="page-head bo-top">
           <div><h1>Espace administrateur</h1><p>Produits, photos, prix, clients, rayons et FOB.</p></div>
           <div class="bo-top__act">
+            <button type="button" class="btn btn--sm btn--black" data-bo="xl-export">⬇ Exporter en Excel</button>
+            <label class="btn btn--sm btn--black bo-file">⬆ Importer un Excel<input type="file" accept=".xlsx,.xls,.csv" data-bofile="excel"></label>
             <button type="button" class="btn btn--sm btn--outline" data-bo="telecharger">Télécharger les réglages</button>
             <label class="btn btn--sm btn--outline bo-file">Importer des réglages<input type="file" accept="application/json,.json" data-bofile="import"></label>
             <button type="button" class="btn btn--sm btn--outline" data-bo="reset">Réinitialiser</button>
@@ -2629,12 +2631,9 @@
         if (!pres.categoriesClients.includes(c)) pres.categoriesClients = [...pres.categoriesClients, c];
         toast(`Catégorie ${c} ajoutée`); break;
       }
-      case 'telecharger': {
-        const blob = new Blob([JSON.stringify(pres, null, 2)], { type: 'application/json' });
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'presentation.json'; a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-        toast('presentation.json téléchargé'); return;
-      }
+      case 'telecharger':
+        telechargerFichier('presentation.json', new Blob([JSON.stringify(pres, null, 2)], { type: 'application/json' })); return;
+      case 'xl-export': exporterAdminExcel(); return;
       case 'grp-new': {
         const nom = $('#bo-new-groupe').value.trim();
         if (!nom) return toast('Donnez un nom au groupe');
@@ -2756,12 +2755,98 @@
     sauverPresentation(); appliquerReglages(); construireNavigation(); rendreAdmin();
   }
 
+  /* ---------- Admin : Excel des réglages produits ----------
+     Une ligne par produit ; à l'import, une cellule vide ne change rien, « - » efface le réglage. */
+  const OUI = v => /^(oui|o|x|1|vrai|true|yes)$/i.test(String(v).trim());
+  const listeTxt = a => (a || []).join(', ');
+  const enListe = v => String(v).split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
+  function colonnesAdmin() {
+    return ['Référence', 'Désignation ERP', 'Rayon', 'Stock dispo', 'Masqué', 'Présenter en rupture', 'Pastille', 'Nom affiché', 'PVC ERP', 'PVC forcé',
+      'Réservé à (catégories)', 'Réservé à (n° clients)', 'Catégories bloquées', 'Clients bloqués',
+      'Port FOB', 'Prix FOB ($)', "Prix 20' ($)", 'MOQ (cartons)', 'Volume carton (m³)', 'Photos (adresses, 1re = principale)',
+      ...categoriesTarifaires().flatMap(c => [`Prix ${c} ERP`, `Prix ${c} forcé`])];
+  }
+  async function exporterAdminExcel() {
+    chargerGrilles();
+    await new Promise(ok => { const t = setInterval(() => { if (!grillesErp?.chargement) { clearInterval(t); ok(); } }, 100); });
+    const cats = categoriesTarifaires();
+    const lignes = [colonnesAdmin(), ...data.produits.map(p => ligneAdmin(p, cats))];
+    exporterExcel(`reglages-produits-jonas-${dateFichier()}.xlsx`, [
+      { nom: 'Produits', lignes, largeurs: [14, 40, 12, 10, 8, 10, 9, 28, 8, 9, 18, 18, 18, 18, 14, 10, 10, 10, 11, 40] },
+      { nom: 'Mode d\'emploi', lignes: [['Modifier les colonnes puis réimporter le fichier dans l\'espace administrateur (bouton « Importer un Excel »).'],
+        ['Seules les cellules modifiées sont prises en compte. « - » = effacer le réglage (retour à l\'ERP).'], ['Masqué / Présenter en rupture : oui ou non.'],
+        [`Pastilles : ${Object.keys(PASTILLES).filter(k => k !== 'auto').join(', ')}.`], ['Catégories et clients : séparés par des virgules.'],
+        [`Ports : ${data.fob.ports.map(x => x.nom).join(', ')}.`], ['Les colonnes « ERP » et « Stock dispo » sont en lecture seule.']], largeurs: [100] }
+    ]);
+  }
+  /** Ligne Excel d'un produit (sert à l'export et, à l'import, à repérer les cellules modifiées). */
+  function ligneAdmin(p, cats) {
+      const r = reglage(p.ref), f = { ...(p._erp?.fob || {}), ...(r.fob || {}) };
+      return [p.ref, p._erp?.designation || p.designation, data.rayons.find(x => x.id === p.rayon)?.nom || '', p.stockDispo ?? '',
+        r.masque ? 'oui' : '', forceEnRupture(p) ? 'oui' : '', r.badge || '', r.designation || '', p._erp?.pvc ?? '', r.pvc ?? '',
+        r.visibilite?.restreint ? listeTxt(r.visibilite.categories) : '', r.visibilite?.restreint ? listeTxt(r.visibilite.clients) : '',
+        listeTxt(r.bloques?.categories), listeTxt(r.bloques?.clients),
+        f.port ? nomPort(f.port) : '', f.prixFob ?? '', f.prixConteneur20 ?? '', f.moqCartons ?? '', f.volumeCarton ?? '', r.photos ? r.photos.filter(u => !u.startsWith('data:')).join(' | ') : '',
+        ...cats.flatMap(c => [grillesErp?.prix?.[p.ref]?.[c] ?? (c === 'MAA26' ? p._erp?.prixUnitaire ?? '' : ''), r.prix?.[c] ?? ''])];
+  }
+  async function importerAdminExcel(fichier) {
+    const lignes = await lireTableur(fichier);
+    chargerGrilles();
+    await new Promise(ok => { const t = setInterval(() => { if (!grillesErp?.chargement) { clearInterval(t); ok(); } }, 100); });
+    const tete = (lignes[0] || []).map(h => String(h).trim());
+    const ref0 = colonnesAdmin();
+    const pareil = (a, b) => { const na = parseFloat(String(a).replace(',', '.')), nb = parseFloat(String(b).replace(',', '.'));
+      return String(a ?? '').trim() === String(b ?? '').trim() || (Number.isFinite(na) && Number.isFinite(nb) && Math.abs(na - nb) < 1e-9); };
+    const col = nom => tete.indexOf(nom);
+    if (col('Référence') < 0) return 'Colonne « Référence » introuvable';
+    let n = 0, inconnues = 0;
+    const efface = v => String(v).trim() === '-';
+    const vide = v => v == null || String(v).trim() === '';
+    const nombre = v => { const x = parseFloat(String(v).replace(',', '.')); return Number.isFinite(x) ? x : null; };
+    lignes.slice(1).forEach(l => {
+      const ref = String(l[col('Référence')] ?? '').trim(); if (!ref) return;
+      if (!produitsParRef.has(ref)) { inconnues++; return; }
+      const actuelle = ligneAdmin(produitsParRef.get(ref), categoriesTarifaires());
+      const modifie = nom => { const i = col(nom), j = ref0.indexOf(nom); return i >= 0 && j >= 0 && !pareil(l[i], actuelle[j]); };
+      let r = null; let change = false;
+      const v = nom => col(nom) >= 0 ? l[col(nom)] : '';
+      const champ = (nom, appliquer) => { if (!modifie(nom)) return; const x = v(nom); if (vide(x) && !efface(x)) return; r = r || reglageModifiable(ref); appliquer(x); change = true; };
+      champ('Masqué', x => { if (efface(x)) delete r.masque; else r.masque = OUI(x); });
+      champ('Présenter en rupture', x => { if (efface(x)) delete r.forcer; else r.forcer = OUI(x); });
+      champ('Pastille', x => { const k = String(x).trim().toUpperCase(); if (efface(x)) delete r.badge; else r.badge = k === 'AUCUNE' ? 'aucune' : k; });
+      champ('Nom affiché', x => { if (efface(x)) delete r.designation; else r.designation = String(x).trim(); });
+      champ('PVC forcé', x => { if (efface(x)) delete r.pvc; else if (nombre(x) != null) r.pvc = nombre(x); });
+      champ('Réservé à (catégories)', x => { if (efface(x)) delete r.visibilite; else r.visibilite = { ...(r.visibilite || {}), restreint: true, categories: enListe(x).map(c => c.toUpperCase()) }; });
+      champ('Réservé à (n° clients)', x => { if (efface(x)) { if (r.visibilite) r.visibilite.clients = []; } else r.visibilite = { categories: [], ...(r.visibilite || {}), restreint: true, clients: enListe(x) }; });
+      champ('Catégories bloquées', x => { r.bloques = { clients: [], ...(r.bloques || {}), categories: efface(x) ? [] : enListe(x).map(c => c.toUpperCase()) }; });
+      champ('Clients bloqués', x => { r.bloques = { categories: [], ...(r.bloques || {}), clients: efface(x) ? [] : enListe(x) }; });
+      champ('Port FOB', x => { r.fob = r.fob || {}; if (efface(x)) r.fob.port = null; else { const nom = normaliser(String(x)); const port = data.fob.ports.find(y => normaliser(y.nom) === nom || y.id === nom); if (port) r.fob.port = port.id; } });
+      [['Prix FOB ($)', 'prixFob'], ["Prix 20' ($)", 'prixConteneur20'], ['MOQ (cartons)', 'moqCartons'], ['Volume carton (m³)', 'volumeCarton']].forEach(([nom, k]) =>
+        champ(nom, x => { r.fob = r.fob || {}; if (efface(x)) delete r.fob[k]; else if (nombre(x) != null) r.fob[k] = nombre(x); }));
+      champ('Photos (adresses, 1re = principale)', x => { if (efface(x)) delete r.photos; else r.photos = String(x).split('|').map(u => u.trim()).filter(u => /^https:\/\//.test(u)); });
+      tete.forEach((h, i) => {
+        const m = /^Prix (.+) forcé$/.exec(h); if (!m || vide(l[i]) || !modifie(h)) return;
+        r = r || reglageModifiable(ref);
+        r.prix = r.prix || {};
+        if (efface(l[i])) delete r.prix[m[1]]; else if (nombre(l[i]) != null) r.prix[m[1]] = nombre(l[i]);
+        if (!Object.keys(r.prix).length) delete r.prix;
+        change = true;
+      });
+      if (change) n++;
+    });
+    return `${n} produit${n > 1 ? 's' : ''} mis à jour${inconnues ? ` · ${inconnues} référence${inconnues > 1 ? 's' : ''} inconnue${inconnues > 1 ? 's' : ''}` : ''}`;
+  }
+
   /** Fichiers choisis dans le back-office : photos produit, photo de rayon, import de réglages. */
   async function fichierAdmin(input) {
     const fichiers = [...input.files];
     if (!fichiers.length) return;
     try {
-      if (input.dataset.bofile === 'import') {
+      if (input.dataset.bofile === 'excel') {
+        const res = await importerAdminExcel(fichiers[0]);
+        input.value = '';
+        toast(res); 
+      } else if (input.dataset.bofile === 'import') {
         const json = JSON.parse(await fichiers[0].text());
         pres = { ...pres, ...json, categoriesClients: json.categoriesClients || pres.categoriesClients };
         toast('Réglages importés');
@@ -2870,9 +2955,30 @@
     app.innerHTML = `
       <div class="container">
         <div class="page-head">
-          <h1>Import Excel</h1>
-          <p>Collez vos lignes ou chargez un fichier (.xlsx, .csv) : <strong>référence</strong> ou <strong>EAN</strong>, <strong>quantité</strong>, et éventuellement <strong>colis</strong> ou <strong>palette</strong> (colis par défaut).</p>
+          <h1>Import / export Excel</h1>
+          <p>Téléchargez le catalogue avec vos prix, remplissez les quantités, puis réimportez le fichier : tout part dans le panier.</p>
         </div>
+        <div class="xl-cartes">
+          <div class="xl-carte xl-carte--noir">
+            <span class="xl-carte__ico" aria-hidden="true">⬇️</span>
+            <strong>Exporter le catalogue</strong>
+            <small>Vos prix colis et palette, PVC, marge, stock et arrivages.</small>
+            <select id="xl-quoi" aria-label="Quels produits exporter">
+              <option value="tout">Tout le catalogue</option>
+              ${pres.onglets.filter(o => !o.masque).map(o => `<option value="${esc(o.id)}">Rayon ${esc(o.nom)}</option>`).join('')}
+              <option value="arrivages">Les arrivages</option>
+            </select>
+            <button type="button" class="btn btn--red" id="xl-catalogue">Télécharger en Excel</button>
+          </div>
+          <div class="xl-carte xl-carte--jaune">
+            <span class="xl-carte__ico" aria-hidden="true">🛒</span>
+            <strong>Exporter mon panier</strong>
+            <small>${panier.size} ligne${panier.size > 1 ? 's' : ''} : colis, palettes et conteneurs FOB.</small>
+            <button type="button" class="btn btn--black" id="xl-panier">Télécharger le panier</button>
+          </div>
+        </div>
+        <h2 class="section__title xl-h2">Importer une commande</h2>
+        <p class="bo-hint">Collez vos lignes ou chargez un fichier (.xlsx, .csv) : <strong>référence</strong> ou <strong>EAN</strong>, <strong>quantité</strong>, et éventuellement <strong>colis</strong> ou <strong>palette</strong> (colis par défaut). Le fichier exporté ci-dessus se réimporte tel quel.</p>
         <div class="panel">
           <label for="import-text">Vos références</label>
           <textarea id="import-text" placeholder="MG076;4&#10;12385;2;colis&#10;18885;1;palette&#10;3303210937485;3"></textarea>
@@ -2886,20 +2992,19 @@
         </div>
       </div>`;
 
+    $('#xl-catalogue').addEventListener('click', () => exporterCatalogue($('#xl-quoi').value));
+    $('#xl-panier').addEventListener('click', exporterPanier);
     $('#import-go').addEventListener('click', () => importerLignes($('#import-text').value.split(/\r?\n/).map(l => l.split(/[;,\t]/))));
     $('#import-file').addEventListener('change', async e => {
       const f = e.target.files[0];
       if (!f) return;
       try {
-        if (/\.xlsx?$/i.test(f.name)) {
-          // Lecture Excel : la bibliothèque SheetJS n'est chargée qu'à la demande.
-          await chargerScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-          const wb = window.XLSX.read(await f.arrayBuffer(), { type: 'array' });
-          const lignes = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false });
-          importerLignes(lignes);
-        } else {
-          importerLignes((await f.text()).split(/\r?\n/).map(l => l.split(/[;,\t]/)));
-        }
+        let lignes = await lireTableur(f);
+        // Fichier exporté par le site : colonnes « Référence », « Quantité à commander », « Unité »
+        const tete = (lignes[0] || []).map(h => normaliser(String(h)));
+        const iRef = tete.indexOf('reference'), iQte = tete.findIndex(h => h.startsWith('quantite a commander') || h === 'quantite'), iUnite = tete.findIndex(h => h.startsWith('unite'));
+        if (iRef >= 0 && iQte >= 0) lignes = lignes.slice(1).filter(l => String(l[iQte] ?? '').trim() !== '').map(l => [l[iRef], l[iQte], iUnite >= 0 ? l[iUnite] : 'colis']);
+        importerLignes(lignes);
       } catch (err) {
         $('#import-report').innerHTML = `<p class="ko">Impossible de lire ce fichier (${esc(err.message)}).</p>`;
       }
@@ -2907,9 +3012,89 @@
     });
   }
 
+  /* ---------- Excel : export et import (clients et administrateurs) ---------- */
+  const URL_XLSX = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+
+  /** Propose un fichier au téléchargement (capacité « downloads » dans l'aperçu claude.ai, sinon lien classique). */
+  async function telechargerFichier(nom, blob) {
+    let dl = null;
+    try { if (window.claude?.use) dl = await Promise.race([window.claude.use('downloads'), new Promise(ok => setTimeout(() => ok(null), 1500))]); } catch { dl = null; }
+    if (dl) {
+      try { await dl.save({ filename: nom, data: blob }); toast(`${nom} enregistré`); return; }
+      catch (e) { if (e?.code === 'declined') return; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nom;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(`${nom} téléchargé`);
+  }
+
+  /** Classeur Excel : feuilles = [{ nom, lignes: [[en-têtes…], [valeurs…], …], largeurs? }]. */
+  async function exporterExcel(nomFichier, feuilles) {
+    try { await chargerScript(URL_XLSX); } catch { return toast('Bibliothèque Excel indisponible'); }
+    const X = window.XLSX, wb = X.utils.book_new();
+    feuilles.forEach(f => {
+      const ws = X.utils.aoa_to_sheet(f.lignes);
+      ws['!cols'] = (f.lignes[0] || []).map((h, i) => ({ wch: f.largeurs?.[i] || Math.min(48, Math.max(10, String(h).length + 2)) }));
+      if (f.lignes.length > 1) ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: f.lignes.length - 1, c: f.lignes[0].length - 1 } }) };
+      X.utils.book_append_sheet(wb, ws, f.nom.slice(0, 31));
+    });
+    const tab = X.write(wb, { bookType: 'xlsx', type: 'array' });
+    await telechargerFichier(nomFichier, new Blob([tab], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  }
+
+  /** Lit la 1re feuille d'un fichier Excel / CSV en lignes [[…]]. */
+  async function lireTableur(fichier) {
+    if (/\.(xlsx|xls)$/i.test(fichier.name)) {
+      await chargerScript(URL_XLSX);
+      const wb = window.XLSX.read(await fichier.arrayBuffer(), { type: 'array' });
+      return window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+    }
+    return (await fichier.text()).split(/\r?\n/).map(l => l.split(/[;\t]/));
+  }
+  const dateFichier = () => new Date().toISOString().slice(0, 10);
+  const arrondi = (n, d = 2) => n == null ? '' : Math.round(n * 10 ** d) / 10 ** d;
+
+  /** Export client : panier (colis, palettes, conteneurs FOB). */
+  function exporterPanier() {
+    const lignes = [['Référence', 'EAN', 'Désignation', 'Marque', 'Unité', 'Quantité', 'Pièces par unité', 'Total pièces', 'Prix HT / pièce (€)', 'Montant HT (€)']];
+    [...panier].forEach(([cle, qte]) => {
+      const [ref, type] = cle.split('|'); const p = produitsParRef.get(ref); if (!p) return;
+      const { nbPieces, pu } = unite(p, type); const m = montantLigne(p, type, qte);
+      lignes.push([p.ref, p.ean || '', p.designation, p.marque || '', type, qte, nbPieces ?? '', nbPieces != null ? nbPieces * qte : '', arrondi(pu), m == null ? 'à confirmer' : arrondi(m)]);
+    });
+    const feuilles = [{ nom: 'Panier', lignes, largeurs: [14, 16, 44, 16, 9, 9, 10, 11, 12, 12] }];
+    const fobL = [['Port', 'Référence', 'Désignation', 'Cartons', 'Pièces par carton', 'Volume (m³)', 'Prix FOB / pièce ($)', 'Montant ($)']];
+    fob.conteneurs.forEach((c, port) => c.lignes.forEach((n, ref) => {
+      const p = produitsParRef.get(ref); if (!p) return;
+      const { pu } = prixFobPour(p, n);
+      fobL.push([nomPort(port), ref, p.designation, n, p.piecesColis ?? '', p.fob.volumeCarton ? arrondi(n * p.fob.volumeCarton, 3) : '', pu ?? '', pu != null && p.piecesColis ? arrondi(n * p.piecesColis * pu) : '']);
+    }));
+    if (fobL.length > 1) feuilles.push({ nom: 'Conteneurs FOB', lignes: fobL, largeurs: [16, 14, 44, 9, 10, 10, 12, 12] });
+    if (lignes.length + fobL.length <= 2) return toast('Le panier est vide');
+    exporterExcel(`panier-jonas-${dateFichier()}.xlsx`, feuilles);
+  }
+
+  /** Export client : catalogue visible (tout, un rayon, ou les arrivages), avec ses prix. */
+  function exporterCatalogue(quoi = 'tout') {
+    let liste = data.produits.filter(p => visibleHorsFob(p));
+    if (quoi === 'arrivages') liste = data.produits.filter(p => p.arrivage && !p.fobSeulement && visiblePourClient(p));
+    else if (quoi !== 'tout') { const o = pres.onglets.find(x => x.id === quoi); liste = o ? produitsOnglet(o).filter(p => visibleHorsFob(p)) : []; }
+    const lignes = [['Référence', 'EAN', 'Désignation', 'Marque', 'Rayon', 'Famille', 'Pièces / colis', 'Pièces / palette', 'Prix colis HT / pce (€)', 'Prix palette HT / pce (€)', 'PVC conseillé TTC (€)', 'Marge colis (%)', 'Stock dispo (pces)', 'Arrivage prévu', 'Qté attendue', 'Pastille', 'Quantité à commander', 'Unité (colis / palette)']];
+    liste.forEach(p => {
+      const m = marge(p);
+      lignes.push([p.ref, p.ean || '', p.designation, p.marque || '', data.rayons.find(x => x.id === p.rayon)?.nom || '', p.sousCategorie || '', p.piecesColis ?? '', p.piecesPalette ?? '',
+        arrondi(p.prixUnitaire), arrondi(prixPalette(p)), arrondi(p.pvc), m == null || m <= 0 ? '' : arrondi(m, 1), p.stockDispo ?? '',
+        p.arrivage ? (arrivageDate(p.arrivage) ? fmtDateArr(p.arrivage.date) : 'à confirmer') : '', p.arrivage?.qte ?? '', p.badge || '', '', 'colis']);
+    });
+    if (lignes.length === 1) return toast('Aucun produit à exporter');
+    exporterExcel(`catalogue-jonas-${quoi}-${dateFichier()}.xlsx`, [{ nom: 'Catalogue', lignes, largeurs: [14, 16, 44, 16, 12, 22, 9, 10, 12, 12, 12, 10, 11, 14, 10, 9, 12, 12] },
+      { nom: 'Mode d\'emploi', lignes: [['Pour commander'], ['Remplissez les colonnes « Quantité à commander » et « Unité » (colis ou palette),'], ['puis importez ce fichier dans « Import / export Excel » : les lignes sont ajoutées au panier.'], [`Prix HT, stock arrêté au ${data.stockArreteAu || ''}.`]], largeurs: [90] }]);
+  }
+
   function chargerScript(src) {
     return new Promise((ok, ko) => {
-      if (window.XLSX) return ok();
+      if (window.XLSX && src === URL_XLSX) return ok();
       const s = document.createElement('script');
       s.src = src; s.onload = ok; s.onerror = () => ko(new Error('bibliothèque Excel indisponible'));
       document.head.appendChild(s);
@@ -3174,6 +3359,7 @@
       panier.delete(cle);
       majPanier(cle.split('|')[0]);
     });
+    $('#export-panier').addEventListener('click', exporterPanier);
     $('#checkout-btn').addEventListener('click', () => {
       // À brancher : envoi de la commande à l'ERP / au commercial.
       panier.clear();

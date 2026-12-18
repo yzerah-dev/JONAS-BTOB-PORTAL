@@ -1534,3 +1534,16 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .bo-panier small { font-size: 13px; }
 .bo-panier .btn { grid-column: 2; justify-self: start; }
 @media (min-width: 900px) { .bo-panier { grid-template-columns: 48px minmax(0, 1fr) auto auto; } .bo-panier__ico { grid-row: auto; } .bo-panier .btn { grid-column: auto; } }
+/* Import / export Excel */
+.xl-cartes { display: grid; gap: 12px; margin-top: 16px; }
+@media (min-width: 720px) { .xl-cartes { grid-template-columns: 1.3fr 1fr; gap: 16px; } }
+.xl-carte { display: grid; gap: 8px; align-content: start; padding: 18px; border-radius: 14px; position: relative; overflow: hidden; }
+.xl-carte strong { font-family: var(--font-titre); font-size: 22px; }
+.xl-carte small { font-size: 14px; opacity: .85; }
+.xl-carte select { min-height: 46px; border-radius: 10px; border: 0; padding: 0 12px; font-size: 16px; }
+.xl-carte .btn { justify-self: start; }
+.xl-carte__ico { position: absolute; right: 14px; top: 12px; font-size: 34px; }
+.xl-carte--noir { background: var(--noir); color: var(--blanc); }
+.xl-carte--jaune { background: var(--jaune); }
+.xl-h2 { margin-top: 30px; }
+.drawer__export { margin-bottom: 8px; min-height: 44px; }
