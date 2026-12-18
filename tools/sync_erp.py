@@ -127,6 +127,7 @@ def main():
     ap.add_argument('--sortie', default='data/catalogue-erp.json')
     ap.add_argument('--categorie', default='')
     ap.add_argument('--photos', default='')
+    ap.add_argument('--grilles', default='', help='fichier JSON des prix de toutes les grilles tarifaires (pour le back-office)')
     a = ap.parse_args()
     aujourdhui = dt.date.today()
 
@@ -144,12 +145,12 @@ def main():
             date_stock = d
     print(f'Stock : {len(stock)} lignes, au {date_stock}', file=sys.stderr)
 
-    # Prix de la catégorie tarifaire (tarif en vigueur, le plus récent)
-    grille = {}
-    if a.categorie:
-        depuis = {}
+    # Prix de toutes les grilles tarifaires (tarif en vigueur, le plus récent) : {catégorie: {ref: prix HT}}
+    grilles, depuis = {}, {}
+    if a.categorie or a.grilles:
         for g in lire_table(a.erp, 'Grille_tarifaire_suivant_categorie'):
-            if g.get('AbrevCatégorie') != a.categorie:
+            cat = g.get('AbrevCatégorie') or ''
+            if not cat:
                 continue
             debut, fin = date_erp(g.get('DateDeDébutDuTarif')), date_erp(g.get('DateDePeremption'))
             if (debut and debut > aujourdhui) or (fin and fin < aujourdhui):
@@ -158,9 +159,13 @@ def main():
             if prix is None:
                 continue
             t = debut.toordinal() if debut else 0
-            if ref in depuis and depuis[ref] > t:
+            if depuis.get((cat, ref), -1) > t:
                 continue
-            depuis[ref], grille[ref] = t, prix
+            depuis[(cat, ref)] = t
+            grilles.setdefault(cat, {})[ref] = prix
+        print(f'Grilles : {len(grilles)} catégories', file=sys.stderr)
+    grille = grilles.get(a.categorie, {})
+    if a.categorie:
         print(f'Grille {a.categorie} : {len(grille)} prix', file=sys.stderr)
 
     # PVC conseillé général (lignes sans n° client)
@@ -233,6 +238,19 @@ def main():
     with open(a.sortie, 'w', encoding='utf-8') as f:
         json.dump(catalogue, f, ensure_ascii=False, separators=(',', ':'))
     print(f'{len(articles)} articles retenus sur {total} → {a.sortie}', file=sys.stderr)
+
+    # Prix par grille, pour le contrôle dans le back-office (fichier séparé, jamais publié tel quel aux clients)
+    if a.grilles:
+        retenus = {x['ref'] for x in articles}
+        prix = {}
+        for cat, table in grilles.items():
+            for ref, v in table.items():
+                if ref in retenus and not ref.upper().startswith('FOB_'):
+                    prix.setdefault(ref, {})[cat] = v
+        sortie = {'genereLe': catalogue['genereLe'], 'categories': sorted(grilles), 'prix': prix}
+        with open(a.grilles, 'w', encoding='utf-8') as f:
+            json.dump(sortie, f, ensure_ascii=False, separators=(',', ':'))
+        print(f'Grilles tarifaires : {len(prix)} articles, {len(grilles)} catégories → {a.grilles}', file=sys.stderr)
 
 
 if __name__ == '__main__':

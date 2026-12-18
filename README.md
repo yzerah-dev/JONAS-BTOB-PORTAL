@@ -179,3 +179,19 @@ Les e-mails du pied de page se règlent dans `CONFIG.contacts` (js/app.js) ; lai
 
 - `python3 -I tools/bannieres_rayons.py data/catalogue-erp.json images/rayons` compose une bannière pleine largeur par rayon (photos d'ambiance des produits en stock, sans fond blanc). Liste des rayons concernés : `CONFIG.bannieresRayons`.
 - `python3 -I tools/photos_apercu.py data/catalogue-erp.json data/hd` embarque toutes les photos en HD (720 px pour la principale, 600 px pour les suivantes), en paquets chargés à la demande. Elles ne servent que si les photos Supabase sont bloquées (aperçu claude.ai) ; le vrai site affiche directement les photos Supabase.
+
+## Espace administrateur (#/admin)
+
+Tableau de bord en tuiles (produits en ligne, sans photo, marges négatives, masqués, réservés, pastilles, FOB sans port, ruptures), puis :
+- **Rayons & emplacements** : créer un rayon, changer sa photo, glisser-déposer l'ordre des produits ;
+- **Fiche produit** : masquer, présenter en rupture, pastille (NEW, BEST, TOP, PROMO, DÉSTOCKAGE, EXCLU), nom et description, rayons,
+  clients autorisés / clients bloqués, photos (ordre, 1re photo, suppression, ajout par fichier ou adresse), PVC, prix forcé par grille, FOB (port, prix, MOQ, volume) ;
+- **Groupes de produits** : réserver ou bloquer une gamme pour des catégories / clients ;
+- **Contrôle des prix** : les 15 grilles tarifaires de l'ERP, marges négatives ou faibles, prix forcés ;
+- **Ports & clients** : ports FOB, catégories de clients ;
+- **Aperçu client** : voir le site comme une catégorie ou un client.
+
+Les grilles viennent de `python3 tools/sync_erp.py … --grilles data/grilles-erp.json`.
+Démo : les réglages sont gardés dans le navigateur (bouton « Télécharger les réglages » → `presentation.json`).
+En production : réglages, photos ajoutées et grilles dans Supabase, avec accès réservé aux administrateurs
+(un fichier statique de grilles serait lisible par n'importe quel visiteur).

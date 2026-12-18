@@ -37,6 +37,8 @@
     // data/catalogue-erp.json = catalogue généré par tools/sync_erp.py (exports XML de l'ERP).
     // Ce fichier contient vos prix et votre stock : il n'est PAS versionné (dépôt public).
     sourceCatalogue: 'data/catalogue-erp.json',
+    // Prix de toutes les grilles tarifaires (contrôle dans le back-office uniquement) : voir tools/sync_erp.py --grilles
+    sourceGrilles: 'data/grilles-erp.json',
     // Produit hors stock affiché « Rupture » (permanent) ou masqué hors FOB (non permanent),
     // tant que l'ERP ne fournit pas l'information.
     permanentParDefaut: false,
@@ -625,7 +627,8 @@
       corps.innerHTML = `
         <div class="sheet-rayons">${onglets.map(o => {
           const n = filtrerParMode(produitsOnglet(o)).length;
-          const img = CONFIG.bannieresRayons.includes(o.rayon) ? `style="background-image:url('images/rayons/${esc(o.rayon)}-telephone.jpg')"` : '';
+          const src = o.banniere || (CONFIG.bannieresRayons.includes(o.rayon) ? `images/rayons/${o.rayon}-telephone.jpg` : '');
+          const img = src ? `style="background-image:url('${esc(src)}')"` : '';
           return `<a href="#/rayon/${encodeURIComponent(o.id)}" class="sheet-rayon" ${img}><strong>${esc(o.nom)}</strong><small>${n} produit${n > 1 ? 's' : ''}</small></a>`;
         }).join('')}</div>
         <div class="sheet-liens">
@@ -666,6 +669,7 @@
           <button type="button" class="sheet-action" data-act="ia"><span class="fab__badge">IA</span><span><strong>Assistant 24h/24</strong><small>Une question sur un produit, un stock, une commande</small></span></button>
           <a class="sheet-action" href="https://wa.me/${esc(CONFIG.numeroWhatsApp)}" target="_blank" rel="noopener"><span class="sheet-action__wa">${$('#wa-link .fab__icon').innerHTML}</span><span><strong>Mon commercial</strong><small>Sur WhatsApp</small></span></a>
           <a class="sheet-action" href="#/reassort"><span class="sheet-action__ico">↻</span><span><strong>Réassort Express</strong><small>Recommander depuis mon historique</small></span></a>
+          ${data.client.admin ? '<a class="sheet-action" href="#/admin"><span class="sheet-action__ico">⚙</span><span><strong>Espace administrateur</strong><small>Produits, photos, prix, rayons, clients</small></span></a>' : ''}
           <a class="sheet-action" href="#/compte"><span class="sheet-action__ico">☺</span><span><strong>Mon espace client</strong><small>Commandes, statistiques, import Excel</small></span></a>
         </div>`;
       corps.querySelector('[data-act="ia"]').addEventListener('click', () => { fermerPanneau(); $('#ia-open').click(); });
@@ -1073,13 +1077,13 @@
     const rayonErp = data.rayons.find(x => x.id === o.rayon);
     const r = { nom: o.nom, sousCategories: rayonErp ? rayonErp.sousCategories : [...new Set(produitsDeLOnglet.map(p => p.sousCategorie).filter(Boolean))] };
     // Bandeau photo : image dédiée si elle existe (images/rayons/<id>-ordinateur.jpg / -telephone.jpg)
-    const avecPhoto = CONFIG.bannieresRayons.includes(o.rayon);
+    const avecPhoto = !!o.banniere || CONFIG.bannieresRayons.includes(o.rayon);
     const bandeau = avecPhoto
       ? `<div class="rayon-banner">
-          <picture>
-            <source media="(min-width: 720px)" srcset="images/rayons/${id}-ordinateur.jpg">
-            <img src="images/rayons/${id}-telephone.jpg" alt="">
-          </picture>
+          ${o.banniere ? `<img src="${esc(o.banniere)}" alt="">` : `<picture>
+            <source media="(min-width: 720px)" srcset="images/rayons/${esc(o.rayon)}-ordinateur.jpg">
+            <img src="images/rayons/${esc(o.rayon)}-telephone.jpg" alt="">
+          </picture>`}
           <div class="rayon-banner__text"><p class="rayon-banner__kicker">Rayon</p><h1>${esc(r.nom)}</h1></div>
         </div>`
       : bandeauSimple('Rayon', r.nom);
@@ -1149,7 +1153,7 @@
        conteneur (20', 40' ou 40' HC) du port du produit, au m³.
      ========================================================= */
   const fmtUsd = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'USD' });
-  const prixUsd = n => n == null ? 'X,XX $US' : fmtUsd.format(n);
+  const prixUsd = n => n == null ? 'Sur demande' : fmtUsd.format(n);
   const fmtM3 = n => n.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' m³';
 
   // portFiltre : « tous » ou un port ; dernierPort : dernier conteneur modifié (barre téléphone)
@@ -1848,6 +1852,38 @@
   const reglage = ref => pres.produits[ref] || {};
   const reglageModifiable = ref => (pres.produits[ref] = pres.produits[ref] || {});
 
+  /** Pastilles proposées dans le back-office (« auto » = celle de l'ERP). */
+  const PASTILLES = { auto: 'Celle de l\'ERP', aucune: 'Aucune', NEW: 'NEW · nouveauté', BEST: 'BEST · meilleure vente', TOP: 'TOP', PROMO: 'PROMO', DESTOCK: 'DÉSTOCKAGE', EXCLU: 'EXCLU' };
+
+  /**
+   * Applique les réglages du back-office aux produits : désignation, pastille, PVC, photos,
+   * prix de la grille du client (prix forcé), données FOB. Les valeurs de l'ERP sont gardées dans p._erp.
+   */
+  function appliquerReglages() {
+    const cat = clientCourant()?.categorie;
+    // Ports ajoutés dans le back-office
+    (pres.ports || []).forEach(x => { if (!data.fob.ports.some(y => y.id === x.id)) data.fob.ports.push(x); });
+    data.produits.forEach(p => {
+      if (!p._erp) p._erp = { designation: p.designation, badge: p.badge, pvc: p.pvc, photos: p.photos ? [...p.photos] : null, photo: p.photo, prixUnitaire: p.prixUnitaire, fob: p.fob ? { ...p.fob } : null, description: p.description };
+      const e = p._erp, r = reglage(p.ref);
+      p.designation = r.designation || e.designation;
+      p.description = r.description ?? e.description;
+      p.badge = r.badge === 'aucune' ? null : r.badge && r.badge !== 'auto' ? r.badge : e.badge;
+      p.pvc = r.pvc != null ? r.pvc : e.pvc;
+      if (r.photos) { p.photos = [...r.photos]; p.photo = r.photos.length ? undefined : false; }
+      else { p.photos = e.photos ? [...e.photos] : e.photos; p.photo = e.photo; }
+      p.prixUnitaire = cat && r.prix && r.prix[cat] != null ? r.prix[cat] : e.prixUnitaire;
+      p.fob = r.fob ? { ...(e.fob || {}), ...r.fob, prixProvisoire: r.fob.prixFob == null && e.fob?.prixProvisoire } : e.fob ? { ...e.fob } : null;
+    });
+  }
+
+  /** Clients bloqués : { categories, clients } — ne voient jamais le produit / le groupe. */
+  function bloque(b) {
+    if (!b) return false;
+    const c = clientCourant();
+    return (b.categories || []).includes(c.categorie) || (b.clients || []).includes(c.numClient);
+  }
+
   /** Visibilité : { restreint, categories, clients } ; non restreint = visible par tous. */
   function autorise(v) {
     if (!v || !v.restreint) return true;
@@ -1859,8 +1895,8 @@
   /** Le client courant peut-il voir ce produit ? (masquage, réservation du produit et de ses groupes) */
   function visiblePourClient(p) {
     const r = reglage(p.ref);
-    if (r.masque || !autorise(r.visibilite)) return false;
-    return groupesDe(p).every(g => !g.masque && autorise(g.visibilite));
+    if (r.masque || !autorise(r.visibilite) || bloque(r.bloques)) return false;
+    return groupesDe(p).every(g => !g.masque && autorise(g.visibilite) && !bloque(g.bloques));
   }
   const forceEnRupture = p => !!reglage(p.ref).forcer;
 
@@ -1889,7 +1925,7 @@
   }
 
   /* ---------- Back-office (#/admin) ---------- */
-  const bo = { vue: 'onglets', onglet: null, ref: null, groupe: null, q: '', ouverts: new Set() }; // ouverts : blocs dépliés à garder ouverts
+  const bo = { vue: 'accueil', onglet: null, ref: null, groupe: null, q: '', ouverts: new Set() }; // ouverts : blocs dépliés à garder ouverts
 
   function pageAdmin() {
     if (!data.client.admin) return pageIntrouvable();
@@ -1933,6 +1969,58 @@
       </fieldset>`;
   }
 
+  /** Widget « Bloquer ces catégories / ces clients » (ils ne voient jamais le produit ou le groupe). */
+  function widgetBlocage(b, cible) {
+    b = b || {};
+    const n = (b.categories || []).length + (b.clients || []).length;
+    return `
+      <details class="bo-add bo-bloc" id="bo-bloc-${cible}" ${n || bo.ouverts.has('bo-bloc-' + cible) ? 'open' : ''}>
+        <summary>Bloquer certains clients${n ? ` · ${n} blocage${n > 1 ? 's' : ''}` : ''}</summary>
+        <p class="bo-hint">Ces catégories et ces clients ne verront jamais ${cible === 'g' ? 'les produits de ce groupe' : 'ce produit'}, même s'il est présenté à tous.</p>
+        <div class="bo-cats">${pres.categoriesClients.map(c => `<label class="bo-check bo-check--rouge"><input type="checkbox" data-boc="bl-cat" data-arg="${cible}" value="${esc(c)}" ${(b.categories || []).includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
+        <label class="bo-field">N° de clients bloqués (séparés par des virgules)
+          <input type="text" data-boc="bl-clients" data-arg="${cible}" value="${esc((b.clients || []).join(', '))}" placeholder="ex. 410023, 410187">
+        </label>
+      </details>`;
+  }
+
+  /** Grilles tarifaires de l'ERP (chargées à la demande, pour le contrôle des prix). */
+  let grillesErp = null;
+  function chargerGrilles() {
+    if (grillesErp || !CONFIG.sourceGrilles) return;
+    grillesErp = { categories: [], prix: {}, chargement: true };
+    fetch(CONFIG.sourceGrilles, { cache: 'no-cache' }).then(x => x.ok ? x.json() : null).catch(() => null)
+      .then(g => { grillesErp = g || { categories: [], prix: {}, absent: true }; if (location.hash.startsWith('#/admin')) rendreAdmin(); });
+  }
+  const categoriesTarifaires = () => [...new Set([...(grillesErp?.categories || []), ...pres.categoriesClients])].sort();
+  /** Prix HT d'un produit pour une catégorie : forcé dans le back-office, sinon grille ERP. */
+  function prixGrille(p, cat) {
+    const force = reglage(p.ref).prix?.[cat];
+    if (force != null) return { prix: force, force: true };
+    const erp = grillesErp?.prix?.[p.ref]?.[cat];
+    return { prix: erp ?? (cat === 'MAA26' ? p._erp?.prixUnitaire ?? null : null), force: false };
+  }
+  const margeSur = (p, prixHT) => p.pvc == null || prixHT == null ? null : ((p.pvc / (1 + CONFIG.tva) - prixHT) / (p.pvc / (1 + CONFIG.tva))) * 100;
+  const fmtPct = m => m == null ? '—' : `${m.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
+
+  /** Photo choisie sur l'appareil → image réduite (1200 px, WebP) en data URL. */
+  function fichierEnImage(fichier, cote = 1200) {
+    return new Promise((ok, ko) => {
+      const url = URL.createObjectURL(fichier);
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, cote / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        ok(c.toDataURL('image/webp', 0.82));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); ko(new Error('image illisible')); };
+      img.src = url;
+    });
+  }
+
   function resultatsRecherche(q, action, libelle) {
     const n = normaliser(q);
     if (n.length < 2) return '<p class="bo-hint">Tapez au moins 2 caractères (désignation, référence ou EAN).</p>';
@@ -1941,8 +2029,70 @@
       : '<p class="bo-hint">Aucun produit trouvé.</p>';
   }
 
+  /** Listes du tableau de bord. */
+  const LISTES_ADMIN = {
+    enligne: { titre: 'Produits en ligne', aide: 'Visibles par le client connecté (hors FOB).', filtre: p => visibleHorsFob(p) },
+    sansphoto: { titre: 'Produits sans photo', aide: 'Ajoutez une photo depuis la fiche produit (bouton « Ajouter des photos »).', filtre: p => !p.fobSeulement && p.photo === false && visibleHorsFob(p) },
+    margeko: { titre: 'Marges négatives', aide: 'Prix de vente au-dessus du PVC conseillé : corrigez le PVC ou le prix.', filtre: p => { const m = marge(p); return m != null && m <= 0 && !p.fobSeulement; } },
+    masques: { titre: 'Produits masqués', aide: 'Non présentés aux clients.', filtre: p => !!reglage(p.ref).masque },
+    reserves: { titre: 'Produits réservés ou bloqués', aide: 'Présentés seulement à certains clients, ou bloqués pour certains.', filtre: p => !!(reglage(p.ref).visibilite?.restreint || reglage(p.ref).bloques?.categories?.length || reglage(p.ref).bloques?.clients?.length) || groupesDe(p).some(g => g.visibilite?.restreint || g.bloques?.categories?.length || g.bloques?.clients?.length) },
+    pastilles: { titre: 'Produits avec une pastille', aide: 'NEW, BEST, TOP, PROMO…', filtre: p => !!p.badge },
+    fobport: { titre: 'Produits FOB sans port', aide: 'Indiquez le port de départ et le prix FOB dans la fiche produit (section FOB).', filtre: p => p.fob?.port === PORT_A_CONFIRMER },
+    rupture: { titre: 'Produits en rupture', aide: 'Cochez « Présenter même en rupture » pour les garder visibles.', filtre: p => !p.fobSeulement && enRupture(p) }
+  };
+
+  /** Tableau des prix par grille tarifaire, avec prix forcé et contrôle de marge. */
+  function tableauGrilles(p) {
+    if (!grillesErp || grillesErp.chargement) return '<p class="bo-hint">Chargement des grilles tarifaires…</p>';
+    const cats = categoriesTarifaires();
+    return `
+      ${grillesErp.absent ? '<p class="bo-warn">Fichier des grilles absent (tools/sync_erp.py --grilles) : seule la grille MAA26 est connue.</p>' : ''}
+      <div class="table-wrap"><table class="table bo-prix">
+        <thead><tr><th>Grille</th><th>Prix ERP HT</th><th>Prix forcé HT</th><th>Palette</th><th>Marge colis</th></tr></thead>
+        <tbody>${cats.map(cat => {
+          const erp = grillesErp.prix?.[p.ref]?.[cat] ?? (cat === 'MAA26' ? p._erp?.prixUnitaire ?? null : null);
+          const { prix: px, force } = prixGrille(p, cat);
+          const m = margeSur(p, px);
+          return `<tr class="${force ? 'is-force' : ''}">
+            <th>${esc(cat)}${cat === data.client.categorie ? ' <small>(client connecté)</small>' : ''}</th>
+            <td>${erp != null ? prix(erp) : '<span class="bo-na">—</span>'}</td>
+            <td><input type="number" step="0.01" min="0" inputmode="decimal" data-boc="p-prix" data-arg="${esc(cat)}" value="${reglage(p.ref).prix?.[cat] ?? ''}" placeholder="${erp ?? ''}" aria-label="Prix forcé ${esc(cat)}"></td>
+            <td>${px != null ? prix(Math.round(px * CONFIG.coefPalette * 100) / 100) : '—'}</td>
+            <td class="${m != null && m <= 0 ? 'bo-ko' : m != null && m < 20 ? 'bo-bas' : ''}">${fmtPct(m)}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table></div>
+      <p class="bo-hint">Un prix forcé remplace celui de la grille pour tous les clients de cette catégorie. Marge en rouge : prix au-dessus du PVC HT ; en orange : sous 20 %.</p>`;
+  }
+
+  /** Réglages FOB du produit : port, prix, MOQ, volume. */
+  function blocFobAdmin(p, r) {
+    const f = { ...(p._erp?.fob || {}), ...(r.fob || {}) };
+    const ports = data.fob.ports;
+    return `
+      <div class="bo-grid2">
+        <label class="bo-field">Port de départ
+          <select data-boc="f-port"><option value="">— Pas en FOB —</option>${ports.map(x => `<option value="${esc(x.id)}" ${f.port === x.id ? 'selected' : ''}>${esc(x.nom)}</option>`).join('')}</select>
+        </label>
+        <label class="bo-field">Prix FOB ($US / pièce)
+          <input type="number" step="0.001" min="0" inputmode="decimal" data-boc="f-prixFob" value="${f.prixFob ?? ''}">
+        </label>
+        <label class="bo-field">Prix conteneur 20' complet ($US / pièce)
+          <input type="number" step="0.001" min="0" inputmode="decimal" data-boc="f-prixConteneur20" value="${f.prixConteneur20 ?? ''}">
+        </label>
+        <label class="bo-field">MOQ (cartons)
+          <input type="number" step="1" min="0" inputmode="numeric" data-boc="f-moqCartons" value="${f.moqCartons ?? ''}">
+        </label>
+        <label class="bo-field">Volume carton (m³)
+          <input type="number" step="0.0001" min="0" inputmode="decimal" data-boc="f-volumeCarton" value="${f.volumeCarton ?? ''}">
+        </label>
+      </div>
+      <p class="bo-hint">${f.port ? `Commandable en FOB depuis ${esc(nomPort(f.port))}.` : 'Choisissez un port pour proposer ce produit en FOB.'} Les ports se gèrent dans « Ports & clients ».</p>`;
+  }
+
   function rendreAdmin() {
-    const vues = { onglets: 'Onglets & ordre', produits: 'Produits', groupes: 'Groupes de produits', apercu: 'Aperçu client' };
+    const vues = { accueil: 'Tableau de bord', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', reglages: 'Ports & clients', apercu: 'Aperçu client' };
+    if (['produits', 'prix'].includes(bo.vue)) chargerGrilles();
     let contenu = '';
 
     if (bo.vue === 'onglets') {
@@ -1963,7 +2113,7 @@
               </div>`).join('')}
             </div>
             <div class="bo-new">
-              <input type="text" id="bo-new-onglet" placeholder="Nom du nouvel onglet (ex. Spécial Noël)">
+              <input type="text" id="bo-new-onglet" placeholder="Nouveau rayon (ex. Spécial Noël)">
               <button type="button" class="btn btn--sm btn--red" data-bo="onglet-new">Créer</button>
             </div>
           </div>
@@ -1972,7 +2122,16 @@
             <div class="bo-head">
               <label class="bo-field">Nom de l'onglet <input type="text" data-boc="onglet-nom" value="${esc(o.nom)}"></label>
               <label class="bo-check"><input type="checkbox" data-boc="onglet-masque" ${o.masque ? 'checked' : ''}> Masquer cet onglet</label>
-              ${o.rayon ? `<p class="bo-hint">Rayon de l'ERP : les produits de ces familles y sont automatiquement.</p>` : `<button type="button" class="btn btn--sm btn--outline" data-bo="onglet-del" data-arg="${esc(o.id)}">Supprimer l'onglet</button>`}
+              ${o.rayon ? `<p class="bo-hint">Rayon de l'ERP : les produits de ces familles y sont automatiquement.</p>` : `<button type="button" class="btn btn--sm btn--outline" data-bo="onglet-del" data-arg="${esc(o.id)}">Supprimer le rayon</button>`}
+            </div>
+            <div class="bo-banniere">
+              <div class="bo-banniere__img" style="background-image:url('${esc(o.banniere || (CONFIG.bannieresRayons.includes(o.rayon) ? `images/rayons/${o.rayon}-ordinateur.jpg` : ''))}')"><span>${esc(o.nom)}</span></div>
+              <div class="bo-banniere__act">
+                <strong>Photo du rayon</strong>
+                <label class="btn btn--sm btn--black bo-file">Choisir une photo<input type="file" accept="image/*" data-bofile="banniere"></label>
+                <div class="bo-inline"><input type="url" id="bo-ban-url" placeholder="ou coller l'adresse d'une image (https://…)"><button type="button" class="btn btn--sm btn--outline" data-bo="ban-url">OK</button></div>
+                ${o.banniere ? '<button type="button" class="bo-link" data-bo="ban-reset">Revenir à la photo d\'origine</button>' : ''}
+              </div>
             </div>
             <details class="bo-add" id="bo-ajout" ${!o.rayon || bo.ouverts.has('bo-ajout') ? 'open' : ''}>
               <summary>Ajouter un produit à cet onglet</summary>
@@ -2006,19 +2165,68 @@
           <div class="bo-main">
             ${p ? `
             ${ligneProduitAdmin(p, `<a class="btn btn--sm btn--outline" href="#/produit/${encodeURIComponent(p.ref)}">Voir la fiche</a>`)}
-            <h2 class="bo-h2">Présentation</h2>
+            <nav class="bo-ancres">${[['bo-s-pres', 'Présentation'], ['bo-s-vis', 'Clients'], ['bo-s-photos', 'Photos'], ['bo-s-prix', 'Prix & PVC'], ['bo-s-fob', 'FOB']].map(([i, l]) => `<a href="#${i}" data-ancre="${i}">${l}</a>`).join('')}</nav>
+
+            <h2 class="bo-h2" id="bo-s-pres">Présentation</h2>
             <label class="bo-switch"><input type="checkbox" data-boc="p-masque" ${r.masque ? 'checked' : ''}> <span><strong>Ne pas présenter ce produit</strong><small>Masqué partout : onglets, recherche, sélections, FOB.</small></span></label>
             <label class="bo-switch"><input type="checkbox" data-boc="p-forcer" ${r.forcer ? 'checked' : ''}> <span><strong>Présenter même en rupture</strong><small>Le produit reste affiché avec le badge « Rupture » quand il n'y a plus de stock.${enRupture(p) ? ' Actuellement en rupture.' : ''}</small></span></label>
-            <h2 class="bo-h2">Onglets où il apparaît</h2>
+            <div class="bo-grid2">
+              <label class="bo-field">Pastille
+                <select data-boc="p-badge">${Object.entries(PASTILLES).map(([k, l]) => `<option value="${k}" ${(r.badge || 'auto') === k ? 'selected' : ''}>${l}${k === 'auto' && p._erp?.badge ? ` (${p._erp.badge})` : ''}</option>`).join('')}</select>
+              </label>
+              <label class="bo-field">Nom affiché <small>vide = nom de l'ERP</small>
+                <input type="text" data-boc="p-nom" value="${esc(r.designation || '')}" placeholder="${esc(p._erp?.designation || '')}">
+              </label>
+            </div>
+            <label class="bo-field">Description <small>vide = description de l'ERP</small>
+              <textarea data-boc="p-desc" rows="3" placeholder="${esc(p._erp?.description || '')}">${esc(r.description || '')}</textarea>
+            </label>
+            <h2 class="bo-h2">Rayons où il apparaît</h2>
             <div class="bo-cats">
               ${pres.onglets.map(o => {
                 const auto = o.rayon && o.rayon === p.rayon;
                 return `<label class="bo-check"><input type="checkbox" data-boc="p-onglet" data-arg="${esc(o.id)}" ${auto || (o.refs || []).includes(p.ref) ? 'checked' : ''} ${auto ? 'disabled' : ''}> ${esc(o.nom)}${auto ? ' <small>(rayon ERP)</small>' : ''}</label>`;
               }).join('')}
             </div>
+
+            <h2 class="bo-h2" id="bo-s-vis">Clients</h2>
             ${widgetVisibilite(r.visibilite, 'p')}
-            ${groupesDe(p).length ? `<p class="bo-hint">Fait aussi partie de : ${groupesDe(p).map(g => `<button type="button" class="bo-link" data-bo="grp-sel" data-arg="${esc(g.id)}">${esc(g.nom)}</button>`).join(', ')}.</p>` : ''}`
-            : '<div class="empty"><strong>Choisissez un produit</strong>Cherchez-le à gauche, ou ouvrez « Réglages » depuis un onglet.</div>'}
+            ${widgetBlocage(r.bloques, 'p')}
+            ${groupesDe(p).length ? `<p class="bo-hint">Fait aussi partie de : ${groupesDe(p).map(g => `<button type="button" class="bo-link" data-bo="grp-sel" data-arg="${esc(g.id)}">${esc(g.nom)}</button>`).join(', ')}.</p>` : ''}
+
+            <h2 class="bo-h2" id="bo-s-photos">Photos · ${(p.photos || []).length}</h2>
+            <p class="bo-hint">La première photo est celle des cartes produit. ${r.photos ? 'Photos modifiées dans le back-office.' : 'Photos de l\'ERP / Supabase.'}</p>
+            <div class="bo-photos">
+              ${(p.photos || []).map((src, i, t) => `
+                <figure class="bo-photo ${i === 0 ? 'is-first' : ''}">
+                  <img src="${esc(src)}" alt="Photo ${i + 1}" loading="lazy">
+                  ${i === 0 ? '<span class="bo-photo__tag">1re photo</span>' : ''}
+                  <figcaption>
+                    <button type="button" class="bo-mini" data-bo="ph-first" data-arg="${i}" title="Mettre en premier" ${i === 0 ? 'disabled' : ''}>⤒</button>
+                    <button type="button" class="bo-mini" data-bo="ph-left" data-arg="${i}" title="Avancer" ${i === 0 ? 'disabled' : ''}>←</button>
+                    <button type="button" class="bo-mini" data-bo="ph-right" data-arg="${i}" title="Reculer" ${i === t.length - 1 ? 'disabled' : ''}>→</button>
+                    <button type="button" class="bo-mini bo-mini--del" data-bo="ph-del" data-arg="${i}" title="Supprimer">✕</button>
+                  </figcaption>
+                </figure>`).join('') || '<p class="bo-hint">Aucune photo.</p>'}
+            </div>
+            <div class="bo-photos__add">
+              <label class="btn btn--sm btn--black bo-file">Ajouter des photos<input type="file" accept="image/*" multiple data-bofile="photos"></label>
+              <div class="bo-inline"><input type="url" id="bo-ph-url" placeholder="ou coller l'adresse d'une photo (https://…)"><button type="button" class="btn btn--sm btn--outline" data-bo="ph-url">Ajouter</button></div>
+              ${r.photos ? '<button type="button" class="bo-link" data-bo="ph-reset">Revenir aux photos de l\'ERP</button>' : ''}
+            </div>
+
+            <h2 class="bo-h2" id="bo-s-prix">Prix & PVC</h2>
+            <div class="bo-grid2">
+              <label class="bo-field">PVC conseillé TTC <small>ERP : ${p._erp?.pvc != null ? prix(p._erp.pvc) : '—'}</small>
+                <input type="number" step="0.01" min="0" inputmode="decimal" data-boc="p-pvc" value="${r.pvc ?? ''}" placeholder="${p._erp?.pvc ?? ''}">
+              </label>
+              <div class="bo-field"><span>Prix palette</span><small>Toujours prix colis × ${CONFIG.coefPalette} (remise palette).</small></div>
+            </div>
+            ${tableauGrilles(p)}
+
+            <h2 class="bo-h2" id="bo-s-fob">FOB</h2>
+            ${blocFobAdmin(p, r)}
+            `            : '<div class="empty"><strong>Choisissez un produit</strong>Cherchez-le à gauche, ou ouvrez « Réglages » depuis un onglet.</div>'}
           </div>
         </div>`;
     }
@@ -2051,9 +2259,120 @@
               <div class="bo-cats">${familles.map(f => `<label class="bo-check"><input type="checkbox" data-boc="g-fam" value="${esc(f)}" ${(g.familles || []).includes(f) ? 'checked' : ''}> ${esc(f)}</label>`).join('')}</div>
             </details>
             ${widgetVisibilite(g.visibilite, 'g')}
+            ${widgetBlocage(g.bloques, 'g')}
             <h2 class="bo-h2">${membres.length} produit${membres.length > 1 ? 's' : ''} dans ce groupe</h2>
             <div class="bo-list">${membres.slice(0, 30).map(p => ligneProduitAdmin(p)).join('')}${membres.length > 30 ? `<p class="bo-hint">… et ${membres.length - 30} autres.</p>` : ''}</div>`
             : '<div class="empty"><strong>Choisissez ou créez un groupe</strong>Un groupe réunit des références et/ou des familles entières, pour les réserver à certains clients.</div>'}
+          </div>
+        </div>`;
+    }
+
+    if (bo.vue === 'accueil') {
+      const L = LISTES_ADMIN;
+      const n = k => data.produits.filter(L[k].filtre).length;
+      const enLigne = data.produits.filter(p => visibleHorsFob(p)).length;
+      const tuiles = [
+        { k: 'enligne', ico: '🛒', val: enLigne, lib: 'produits en ligne', cls: 'noir', vue: 'liste' },
+        { k: 'sansphoto', ico: '📷', val: n('sansphoto'), lib: 'sans photo', cls: 'jaune', vue: 'liste' },
+        { k: 'margeko', ico: '⚠️', val: n('margeko'), lib: 'marges négatives', cls: 'rouge', vue: 'liste' },
+        { k: 'masques', ico: '🙈', val: n('masques'), lib: 'produits masqués', cls: 'blanc', vue: 'liste' },
+        { k: 'reserves', ico: '🔒', val: n('reserves'), lib: 'réservés ou bloqués', cls: 'blanc', vue: 'liste' },
+        { k: 'pastilles', ico: '⭐', val: n('pastilles'), lib: 'avec une pastille', cls: 'blanc', vue: 'liste' },
+        { k: 'fobport', ico: '🚢', val: n('fobport'), lib: 'FOB sans port', cls: 'blanc', vue: 'liste' },
+        { k: 'rupture', ico: '📦', val: n('rupture'), lib: 'en rupture', cls: 'blanc', vue: 'liste' }
+      ];
+      const raccourcis = [
+        ['onglets', '🗂️', 'Rayons & emplacements', 'Créer un rayon, changer sa photo, glisser les produits'],
+        ['produits', '✏️', 'Fiche produit', 'Photos, pastille, PVC, prix, clients, FOB'],
+        ['groupes', '👥', 'Groupes de produits', 'Réserver une gamme à certains clients'],
+        ['prix', '💶', 'Contrôle des prix', '15 grilles tarifaires, marges'],
+        ['reglages', '⚓', 'Ports & clients', 'Ports FOB, catégories de clients'],
+        ['apercu', '👀', 'Aperçu client', 'Voir le site comme un client']
+      ];
+      contenu = `
+        <div class="bo-dash">${tuiles.map(t => `
+          <button type="button" class="bo-tuile bo-tuile--${t.cls}" data-bo="liste" data-arg="${t.k}">
+            <span class="bo-tuile__ico" aria-hidden="true">${t.ico}</span>
+            <strong>${t.val.toLocaleString('fr-FR')}</strong><span>${t.lib}</span>
+          </button>`).join('')}
+        </div>
+        <h2 class="bo-h2">Que voulez-vous faire ?</h2>
+        <div class="bo-raccourcis">${raccourcis.map(([v, ico, t, d]) => `
+          <button type="button" class="bo-raccourci" data-bo="vue" data-arg="${v}"><span aria-hidden="true">${ico}</span><strong>${t}</strong><small>${d}</small></button>`).join('')}
+        </div>
+        <div class="bo-recherche-rapide">
+          <label for="bo-q-rapide">Trouver un produit à régler</label>
+          <input type="search" id="bo-q-rapide" data-boq="produit" value="${esc(bo.q)}" placeholder="Nom, référence ou EAN…">
+          <div id="bo-res">${bo.q ? resultatsRecherche(bo.q, 'prod-edit', 'Régler') : ''}</div>
+        </div>`;
+    }
+
+    if (bo.vue === 'liste') {
+      const L = LISTES_ADMIN[bo.liste] || LISTES_ADMIN.enligne;
+      const res = data.produits.filter(L.filtre);
+      contenu = `
+        <div class="panel">
+          <h2 class="bo-h2">${L.titre} · ${res.length.toLocaleString('fr-FR')}</h2>
+          <p class="bo-hint">${L.aide}</p>
+          <div class="bo-list">${res.slice(0, 100).map(p => ligneProduitAdmin(p, `<button type="button" class="btn btn--sm btn--black" data-bo="prod-edit" data-arg="${esc(p.ref)}">Régler</button>`)).join('') || '<p class="bo-hint">Rien à signaler 🎉</p>'}</div>
+          ${res.length > 100 ? `<p class="bo-hint">100 premiers affichés sur ${res.length}.</p>` : ''}
+        </div>`;
+    }
+
+    if (bo.vue === 'prix') {
+      const cat = bo.cat || data.client.categorie || 'MAA26';
+      const filtres = { tous: 'Tous', ko: 'Marge négative', bas: 'Marge < 20 %', sans: 'Sans prix', force: 'Prix forcés' };
+      const f = bo.filtrePrix || 'ko';
+      const lignes = grillesErp && !grillesErp.chargement ? data.produits.filter(p => !p.fobSeulement).map(p => {
+        const { prix: px, force } = prixGrille(p, cat);
+        return { p, px, force, m: margeSur(p, px) };
+      }).filter(x => f === 'tous' || (f === 'ko' && x.m != null && x.m <= 0) || (f === 'bas' && x.m != null && x.m > 0 && x.m < 20) || (f === 'sans' && x.px == null) || (f === 'force' && x.force)) : [];
+      contenu = `
+        <div class="panel">
+          <h2 class="bo-h2">Contrôle des prix par grille tarifaire</h2>
+          <div class="bo-grid2">
+            <label class="bo-field">Grille <select data-boc="prix-cat">${categoriesTarifaires().map(c => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+            <div class="chips">${Object.entries(filtres).map(([k, l]) => `<button type="button" class="chip" data-bo="prix-filtre" data-arg="${k}" aria-pressed="${k === f}">${l}</button>`).join('')}</div>
+          </div>
+          ${!grillesErp || grillesErp.chargement ? '<p class="bo-hint">Chargement des grilles…</p>' : `
+          <p class="bo-hint">${lignes.length} produit${lignes.length > 1 ? 's' : ''}. Cliquez sur « Régler » pour corriger le prix, le PVC ou masquer le produit.</p>
+          <div class="table-wrap"><table class="table bo-prix">
+            <thead><tr><th>Produit</th><th>Prix HT</th><th>PVC TTC</th><th>Marge</th><th></th></tr></thead>
+            <tbody>${lignes.slice(0, 200).map(({ p, px, force, m }) => `<tr class="${force ? 'is-force' : ''}">
+              <td><strong>${esc(p.designation)}</strong><br><small>${esc(p.ref)}</small></td>
+              <td>${px != null ? prix(px) : '—'}${force ? ' <small>forcé</small>' : ''}</td>
+              <td>${p.pvc != null ? prix(p.pvc) : '—'}</td>
+              <td class="${m != null && m <= 0 ? 'bo-ko' : m != null && m < 20 ? 'bo-bas' : ''}">${fmtPct(m)}</td>
+              <td><button type="button" class="btn btn--sm btn--black" data-bo="prod-edit-prix" data-arg="${esc(p.ref)}">Régler</button></td>
+            </tr>`).join('')}</tbody>
+          </table></div>${lignes.length > 200 ? `<p class="bo-hint">200 premiers affichés sur ${lignes.length}.</p>` : ''}`}
+        </div>`;
+    }
+
+    if (bo.vue === 'reglages') {
+      contenu = `
+        <div class="bo-cols">
+          <div class="panel">
+            <h2 class="bo-h2">Ports de départ (FOB)</h2>
+            <div class="bo-list">${data.fob.ports.map(x => {
+              const n = data.produits.filter(p => p.fob?.port === x.id).length;
+              const ajoute = (pres.ports || []).some(y => y.id === x.id);
+              return `<div class="bo-row"><div class="bo-row__txt"><strong>${esc(x.nom)}</strong><small>${esc(x.pays || '')} · ${n} produit${n > 1 ? 's' : ''}</small></div><div class="bo-row__act">${ajoute ? `<button type="button" class="bo-mini bo-mini--txt" data-bo="port-del" data-arg="${esc(x.id)}" ${n ? 'disabled title="Des produits utilisent ce port"' : ''}>Supprimer</button>` : ''}</div></div>`;
+            }).join('')}</div>
+            <div class="bo-new">
+              <input type="text" id="bo-new-port" placeholder="Nouveau port (ex. Shenzhen)">
+              <input type="text" id="bo-new-port-pays" placeholder="Pays" style="max-width:120px">
+              <button type="button" class="btn btn--sm btn--red" data-bo="port-new">Ajouter</button>
+            </div>
+          </div>
+          <div class="panel">
+            <h2 class="bo-h2">Catégories de clients</h2>
+            <p class="bo-hint">Les catégories tarifaires de l'ERP. Elles servent à réserver ou bloquer des produits.</p>
+            <div class="bo-cats">${pres.categoriesClients.map(c => `<span class="tag">${esc(c)}</span>`).join('')}</div>
+            <div class="bo-new">
+              <input type="text" id="bo-new-cat" placeholder="Nouvelle catégorie (code ERP)">
+              <button type="button" class="btn btn--sm btn--red" data-bo="cat-new">Ajouter</button>
+            </div>
           </div>
         </div>`;
     }
@@ -2078,9 +2397,10 @@
     app.innerHTML = `
       <div class="container">
         <div class="page-head bo-top">
-          <div><h1>Back-office</h1><p>Présentation des produits sur le site.</p></div>
+          <div><h1>Espace administrateur</h1><p>Produits, photos, prix, clients, rayons et FOB.</p></div>
           <div class="bo-top__act">
-            <button type="button" class="btn btn--sm btn--outline" data-bo="copier">Copier les réglages (JSON)</button>
+            <button type="button" class="btn btn--sm btn--outline" data-bo="telecharger">Télécharger les réglages</button>
+            <label class="btn btn--sm btn--outline bo-file">Importer des réglages<input type="file" accept="application/json,.json" data-bofile="import"></label>
             <button type="button" class="btn btn--sm btn--outline" data-bo="reset">Réinitialiser</button>
           </div>
         </div>
@@ -2088,6 +2408,8 @@
         <div class="chips bo-vues" role="tablist">${Object.entries(vues).map(([k, l]) => `<button type="button" class="chip" role="tab" data-bo="vue" data-arg="${k}" aria-pressed="${k === bo.vue}">${l}</button>`).join('')}</div>
         ${contenu}
       </div>`;
+    if (bo.hautPage) { bo.hautPage = false; window.scrollTo(0, 0); }
+    if (bo.ancre) { const a = bo.ancre; bo.ancre = null; requestAnimationFrame(() => document.getElementById(a)?.scrollIntoView({ block: 'start' })); }
   }
 
   /* ---------- Glisser-déposer (souris et doigt, pointer events) ----------
@@ -2175,7 +2497,7 @@
     } else if (type === 'onglet') {
       pres.onglets = ids.map(id => pres.onglets.find(o => o.id === id)).filter(Boolean);
     }
-    sauverPresentation(); construireNavigation(); rendreAdmin();
+    sauverPresentation(); appliquerReglages(); construireNavigation(); rendreAdmin();
   }
 
   /** Recherche dans le back-office : seuls les résultats sont redessinés (le champ garde le focus). */
@@ -2189,6 +2511,7 @@
 
   function actionAdmin(action, arg, el) {
     const o = pres.onglets.find(x => x.id === bo.onglet);
+    if (['vue', 'liste', 'prod-edit', 'grp-sel'].includes(action)) bo.hautPage = true;
     const ordreCourant = () => produitsOnglet(o).map(p => p.ref);
     switch (action) {
       case 'vue': bo.vue = arg; bo.q = ''; break;
@@ -2199,10 +2522,10 @@
       }
       case 'onglet-new': {
         const nom = $('#bo-new-onglet').value.trim();
-        if (!nom) return toast('Donnez un nom à l\'onglet');
+        if (!nom) return toast('Donnez un nom au rayon');
         const id = 'o-' + normaliser(nom).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36).slice(-4);
         pres.onglets.push({ id, nom, refs: [] });
-        bo.onglet = id; toast(`Onglet « ${nom} » créé`); break;
+        bo.onglet = id; toast(`Rayon « ${nom} » créé`); break;
       }
       case 'onglet-del':
         pres.onglets = pres.onglets.filter(x => x.id !== arg); delete pres.ordre[arg];
@@ -2222,6 +2545,57 @@
       case 'prod-retirer':
         o.refs = (o.refs || []).filter(r => r !== arg); toast('Produit retiré de l\'onglet'); break;
       case 'prod-edit': bo.vue = 'produits'; bo.ref = arg; break;
+      case 'prod-edit-prix': bo.vue = 'produits'; bo.ref = arg; bo.ancre = 'bo-s-prix'; break;
+      case 'tuile': bo.vue = arg; if (el?.dataset.filtre) bo.filtrePrix = el.dataset.filtre; break;
+      case 'prix-filtre': bo.filtrePrix = arg; break;
+      case 'liste': bo.vue = 'liste'; bo.liste = arg; break;
+      // Photos du produit
+      case 'ph-first': case 'ph-left': case 'ph-right': case 'ph-del': {
+        const rg = reglageModifiable(bo.ref), p = produitsParRef.get(bo.ref);
+        const liste = rg.photos ? [...rg.photos] : [...(p.photos || [])];
+        const i = +arg;
+        if (action === 'ph-del') { liste.splice(i, 1); toast('Photo supprimée'); }
+        else deplacer(liste, i, action === 'ph-first' ? 0 : i + (action === 'ph-left' ? -1 : 1));
+        rg.photos = liste; break;
+      }
+      case 'ph-url': {
+        const u = $('#bo-ph-url').value.trim();
+        if (!/^https:\/\//.test(u)) return toast('Adresse https:// attendue');
+        const rg = reglageModifiable(bo.ref);
+        rg.photos = [...(rg.photos || produitsParRef.get(bo.ref).photos || []), u]; toast('Photo ajoutée'); break;
+      }
+      case 'ph-reset': delete reglageModifiable(bo.ref).photos; toast('Photos de l\'ERP rétablies'); break;
+      // Bannière du rayon
+      case 'ban-url': {
+        const u = $('#bo-ban-url').value.trim();
+        if (!/^https:\/\//.test(u)) return toast('Adresse https:// attendue');
+        o.banniere = u; toast('Photo du rayon changée'); break;
+      }
+      case 'ban-reset': delete o.banniere; toast('Photo d\'origine rétablie'); break;
+      // Ports et catégories
+      case 'port-new': {
+        const nom = $('#bo-new-port').value.trim();
+        if (!nom) return toast('Donnez un nom au port');
+        const id = normaliser(nom).replace(/[^a-z0-9]+/g, '-');
+        if (data.fob.ports.some(x => x.id === id)) return toast('Ce port existe déjà');
+        pres.ports = [...(pres.ports || []), { id, nom, pays: $('#bo-new-port-pays').value.trim() }];
+        toast(`Port ${nom} ajouté`); break;
+      }
+      case 'port-del':
+        pres.ports = (pres.ports || []).filter(x => x.id !== arg);
+        data.fob.ports = data.fob.ports.filter(x => x.id !== arg); toast('Port supprimé'); break;
+      case 'cat-new': {
+        const c = $('#bo-new-cat').value.trim().toUpperCase();
+        if (!c) return;
+        if (!pres.categoriesClients.includes(c)) pres.categoriesClients = [...pres.categoriesClients, c];
+        toast(`Catégorie ${c} ajoutée`); break;
+      }
+      case 'telecharger': {
+        const blob = new Blob([JSON.stringify(pres, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'presentation.json'; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        toast('presentation.json téléchargé'); return;
+      }
       case 'grp-new': {
         const nom = $('#bo-new-groupe').value.trim();
         if (!nom) return toast('Donnez un nom au groupe');
@@ -2240,7 +2614,7 @@
           const cat = arg.slice(4);
           clientApercu = { ...data.client, categorie: cat, numClient: null, libelle: 'catégorie ' + cat };
         }
-        majApercu(); location.hash = '#/'; return;
+        appliquerReglages(); majApercu(); location.hash = '#/'; return;
       }
       case 'copier': {
         const texte = JSON.stringify(pres, null, 2);
@@ -2250,12 +2624,12 @@
       case 'reset':
         try { localStorage.removeItem(CLE_PRESENTATION); } catch { /* ignoré */ }
         fetch('presentation.json', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({})).then(base => {
-          chargerPresentation(base); construireNavigation(); rendreAdmin(); toast('Réglages réinitialisés');
+          chargerPresentation(base); appliquerReglages(); construireNavigation(); rendreAdmin(); toast('Réglages réinitialisés');
         });
         return;
       default: return;
     }
-    sauverPresentation(); construireNavigation(); rendreAdmin();
+    sauverPresentation(); appliquerReglages(); construireNavigation(); rendreAdmin();
   }
 
   function changeAdmin(champ, arg, el) {
@@ -2278,6 +2652,29 @@
         v.categories = el.checked ? [...new Set([...(v.categories || []), el.value])] : (v.categories || []).filter(c => c !== el.value); break;
       }
       case 'vis-clients': vis().clients = el.value.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean); break;
+      case 'bl-cat': {
+        const c = cible(); const b = (c.bloques = c.bloques || { categories: [], clients: [] });
+        b.categories = el.checked ? [...new Set([...(b.categories || []), el.value])] : (b.categories || []).filter(x => x !== el.value); break;
+      }
+      case 'bl-clients': { const c = cible(); (c.bloques = c.bloques || { categories: [], clients: [] }).clients = el.value.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean); break; }
+      case 'p-badge': { const rg = reglageModifiable(bo.ref); if (el.value === 'auto') delete rg.badge; else rg.badge = el.value; break; }
+      case 'p-nom': { const rg = reglageModifiable(bo.ref); if (el.value.trim()) rg.designation = el.value.trim(); else delete rg.designation; break; }
+      case 'p-desc': { const rg = reglageModifiable(bo.ref); if (el.value.trim()) rg.description = el.value.trim(); else delete rg.description; break; }
+      case 'p-pvc': { const rg = reglageModifiable(bo.ref); const v = parseFloat(String(el.value).replace(',', '.')); if (Number.isFinite(v)) rg.pvc = v; else delete rg.pvc; break; }
+      case 'p-prix': {
+        const rg = reglageModifiable(bo.ref); const v = parseFloat(String(el.value).replace(',', '.'));
+        rg.prix = rg.prix || {};
+        if (Number.isFinite(v)) rg.prix[arg] = v; else delete rg.prix[arg];
+        if (!Object.keys(rg.prix).length) delete rg.prix; break;
+      }
+      case 'prix-cat': bo.cat = el.value; break;
+      case 'f-port': case 'f-prixFob': case 'f-prixConteneur20': case 'f-moqCartons': case 'f-volumeCarton': {
+        const rg = reglageModifiable(bo.ref); rg.fob = rg.fob || {};
+        const k = champ.slice(2);
+        if (k === 'port') rg.fob.port = el.value || null;
+        else { const v = parseFloat(String(el.value).replace(',', '.')); if (Number.isFinite(v)) rg.fob[k] = v; else delete rg.fob[k]; }
+        break;
+      }
       case 'g-nom': cible().nom = el.value.trim() || cible().nom; break;
       case 'g-masque': cible().masque = el.checked; break;
       case 'g-refs': cible().refs = el.value.split(/[\n,;]+/).map(s => s.trim().toUpperCase()).filter(Boolean)
@@ -2288,7 +2685,31 @@
       }
       default: return;
     }
-    sauverPresentation(); construireNavigation(); rendreAdmin();
+    sauverPresentation(); appliquerReglages(); construireNavigation(); rendreAdmin();
+  }
+
+  /** Fichiers choisis dans le back-office : photos produit, photo de rayon, import de réglages. */
+  async function fichierAdmin(input) {
+    const fichiers = [...input.files];
+    if (!fichiers.length) return;
+    try {
+      if (input.dataset.bofile === 'import') {
+        const json = JSON.parse(await fichiers[0].text());
+        pres = { ...pres, ...json, categoriesClients: json.categoriesClients || pres.categoriesClients };
+        toast('Réglages importés');
+      } else if (input.dataset.bofile === 'banniere') {
+        const o = pres.onglets.find(x => x.id === bo.onglet);
+        o.banniere = await fichierEnImage(fichiers[0], 1600);
+        toast('Photo du rayon changée');
+      } else {
+        const rg = reglageModifiable(bo.ref);
+        const ajout = await Promise.all(fichiers.map(f => fichierEnImage(f)));
+        rg.photos = [...(rg.photos || produitsParRef.get(bo.ref).photos || []), ...ajout];
+        toast(`${ajout.length} photo${ajout.length > 1 ? 's' : ''} ajoutée${ajout.length > 1 ? 's' : ''}`);
+      }
+    } catch { return toast('Fichier illisible'); }
+    try { sauverPresentation(); localStorage.getItem(CLE_PRESENTATION); } catch { toast('Mémoire du navigateur pleine : téléchargez les réglages'); }
+    appliquerReglages(); construireNavigation(); rendreAdmin();
   }
 
   /* ---------- Réassort Express ---------- */
@@ -2604,18 +3025,25 @@
     });
 
     // Back-office (délégation : la page est redessinée à chaque modification)
-    app.addEventListener('click', e => { const t = e.target.closest('[data-bo]'); if (t) actionAdmin(t.dataset.bo, t.dataset.arg, t); });
+    app.addEventListener('click', e => {
+      const ancre = e.target.closest('[data-ancre]');
+      if (ancre) { e.preventDefault(); document.getElementById(ancre.dataset.ancre)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+      const t = e.target.closest('[data-bo]'); if (t) actionAdmin(t.dataset.bo, t.dataset.arg, t);
+    });
     app.addEventListener('pointerdown', debutGlisser);
     document.addEventListener('pointermove', bougerGlisser, { passive: false });
     document.addEventListener('pointerup', finGlisser);
     document.addEventListener('pointercancel', finGlisser);
-    app.addEventListener('change', e => { const t = e.target.closest('[data-boc]'); if (t) changeAdmin(t.dataset.boc, t.dataset.arg, t); });
+    app.addEventListener('change', e => {
+      if (e.target.dataset?.bofile) return fichierAdmin(e.target);
+      const t = e.target.closest('[data-boc]'); if (t) changeAdmin(t.dataset.boc, t.dataset.arg, t);
+    });
     app.addEventListener('input', e => { if (e.target.dataset.boq != null) rechercheAdmin(e.target); });
     app.addEventListener('toggle', e => {
       if (!e.target.id || !e.target.id.startsWith('bo-')) return;
       if (e.target.open) bo.ouverts.add(e.target.id); else bo.ouverts.delete(e.target.id);
     }, true);
-    document.addEventListener('click', e => { if (e.target.closest('#apercu-stop')) { clientApercu = null; majApercu(); router(); } });
+    document.addEventListener('click', e => { if (e.target.closest('#apercu-stop')) { clientApercu = null; appliquerReglages(); majApercu(); router(); } });
 
     // Recherche
     $('#search-form').addEventListener('submit', e => {
@@ -2737,6 +3165,7 @@
     let basePresentation = {};
     try { const r = await fetch('presentation.json', { cache: 'no-cache' }); if (r.ok) basePresentation = await r.json(); } catch { /* facultatif */ }
     chargerPresentation(basePresentation);
+    appliquerReglages();
     construireNavigation();
 
     CONFIG.panierInitial.forEach(l => { if (produitsParRef.has(l.ref)) panier.set(`${l.ref}|${l.type}`, l.qte); });

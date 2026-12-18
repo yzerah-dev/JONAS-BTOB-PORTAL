@@ -1389,3 +1389,110 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
   .grid .buy:not(.buy--single) .stepper--fob output small { display: none; }
   .grid .buy:not(.buy--single) .buy__block--fob .buy__sub { white-space: normal; font-size: 10px; line-height: 1.15; }
 }
+
+/* =========================================================
+   Espace administrateur : même univers que le site (noir, jaune, rouge), ludique et visuel
+   ========================================================= */
+.bo-top h1 { font-size: 34px; }
+.bo-top h1::after { content: ""; display: block; width: 56px; height: 6px; border-radius: 3px; background: var(--jaune); margin-top: 8px; }
+.bo-vues { gap: 8px; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; margin-left: calc(var(--gutter) * -1); margin-right: calc(var(--gutter) * -1); padding: 2px var(--gutter); }
+.bo-vues::-webkit-scrollbar { display: none; }
+.bo-vues .chip { white-space: nowrap; font-weight: 800; }
+.bo-vues .chip[aria-pressed="true"] { background: var(--noir); color: var(--jaune); border-color: var(--noir); }
+
+/* Tuiles du tableau de bord */
+.bo-dash { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 6px; }
+@media (min-width: 720px) { .bo-dash { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; } }
+.bo-tuile {
+  position: relative; overflow: hidden; display: grid; align-content: end; gap: 2px; min-height: 118px; padding: 14px;
+  border-radius: 14px; border: 1.5px solid var(--bordure); background: var(--blanc); color: var(--noir); text-align: left; font: inherit;
+  transition: transform .15s, box-shadow .15s;
+}
+.bo-tuile:hover { transform: translateY(-3px); box-shadow: 0 12px 26px rgba(17,17,17,.12); }
+.bo-tuile:active { transform: scale(.98); }
+.bo-tuile strong { font-family: var(--font-titre); font-size: 38px; font-weight: 900; line-height: 1; letter-spacing: -.03em; }
+.bo-tuile > span:last-child { font-weight: 700; font-size: 13.5px; opacity: .8; }
+.bo-tuile__ico { position: absolute; top: 10px; right: 12px; font-size: 30px; line-height: 1; transition: transform .25s; }
+.bo-tuile:hover .bo-tuile__ico { transform: rotate(-12deg) scale(1.15); }
+.bo-tuile--noir { background: var(--noir); color: var(--blanc); border-color: var(--noir); }
+.bo-tuile--noir strong { color: var(--jaune); }
+.bo-tuile--jaune { background: var(--jaune); border-color: var(--jaune); }
+.bo-tuile--rouge { background: var(--rouge); color: var(--blanc); border-color: var(--rouge); }
+
+/* Raccourcis */
+.bo-raccourcis { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 720px) { .bo-raccourcis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; } }
+.bo-raccourci {
+  display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 12px; align-items: center;
+  padding: 14px; border: 1.5px solid var(--bordure); border-radius: 14px; background: var(--blanc); text-align: left; font: inherit; color: inherit;
+  transition: border-color .15s, transform .15s;
+}
+.bo-raccourci:hover { border-color: var(--noir); transform: translateY(-2px); }
+.bo-raccourci span { grid-row: 1 / 3; width: 48px; height: 48px; border-radius: 12px; background: #F6F1DC; display: grid; place-items: center; font-size: 24px; }
+.bo-raccourci strong { font-family: var(--font-titre); font-size: 17px; }
+.bo-raccourci small { color: var(--gris-texte); font-size: 13px; }
+.bo-recherche-rapide { margin-top: 20px; padding: 18px; border-radius: 14px; background: var(--noir); color: var(--blanc); display: grid; gap: 10px; }
+.bo-recherche-rapide label { font-family: var(--font-titre); font-weight: 900; font-size: 20px; }
+.bo-recherche-rapide input { min-height: 50px; border-radius: 10px; border: 0; padding: 0 16px; font-size: 16px; }
+.bo-recherche-rapide #bo-res { display: grid; gap: 6px; }
+.bo-recherche-rapide .bo-row { background: var(--blanc); color: var(--noir); }
+.bo-recherche-rapide .bo-hint { color: #C9CED4; }
+
+/* Fiche produit : sommaire collant, sections aérées */
+.bo-ancres { position: sticky; top: calc(var(--minibar-h) + 52px); z-index: 5; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 8px 0; background: var(--blanc); }
+.bo-ancres a { flex: none; padding: 8px 14px; border-radius: 999px; background: #F3F4F6; font-weight: 800; font-size: 13px; }
+.bo-ancres a:hover { background: var(--jaune); }
+.bo-main .bo-h2 { scroll-margin-top: calc(var(--minibar-h) + 110px); font-size: 20px; margin-top: 18px; display: flex; align-items: center; gap: 8px; }
+.bo-main .bo-h2::before { content: ""; width: 6px; height: 20px; border-radius: 3px; background: var(--jaune); }
+.bo-grid2 { display: grid; gap: 12px; }
+@media (min-width: 720px) { .bo-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.bo-field small { font-weight: 500; color: var(--gris-texte); }
+.bo-field select { min-height: 44px; border: 1.5px solid var(--bordure); border-radius: 8px; padding: 0 10px; font-size: 15px; background: var(--blanc); }
+.bo-field input:focus, .bo-field select:focus, .bo-field textarea:focus { outline: none; border-color: var(--noir); box-shadow: 0 0 0 3px rgba(240,192,48,.45); }
+.bo-check--rouge input { accent-color: var(--rouge); }
+.bo-bloc { border-color: #F2B8B0; background: #FFF8F6; }
+.bo-bloc summary { color: var(--rouge); }
+
+/* Photos */
+.bo-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.bo-photo { position: relative; margin: 0; border: 1.5px solid var(--bordure); border-radius: 12px; overflow: hidden; background: var(--blanc); display: grid; }
+.bo-photo img { width: 100%; aspect-ratio: 1; object-fit: contain; }
+.bo-photo.is-first { border: 3px solid var(--jaune); }
+.bo-photo__tag { position: absolute; top: 6px; left: 6px; background: var(--noir); color: var(--jaune); font-size: 11px; font-weight: 900; padding: 3px 7px; border-radius: 6px; }
+.bo-photo figcaption { display: flex; justify-content: center; gap: 4px; padding: 6px; border-top: 1px solid var(--bordure); }
+.bo-photo .bo-mini { min-width: 30px; min-height: 30px; font-size: 13px; }
+.bo-mini--del:hover:not([disabled]) { background: var(--rouge); color: var(--blanc); border-color: var(--rouge); }
+.bo-photos__add { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+.bo-file { position: relative; overflow: hidden; cursor: pointer; }
+.bo-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.bo-inline { display: flex; gap: 6px; flex: 1; min-width: 220px; }
+.bo-inline input { flex: 1; min-width: 0; min-height: 40px; border: 1.5px solid var(--bordure); border-radius: 8px; padding: 0 10px; }
+
+/* Photo du rayon */
+.bo-banniere { display: grid; gap: 12px; align-items: center; }
+@media (min-width: 720px) { .bo-banniere { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); } }
+.bo-banniere__img { position: relative; min-height: 120px; border-radius: 12px; background: var(--noir) center / cover no-repeat; display: flex; align-items: flex-end; padding: 14px; overflow: hidden; }
+.bo-banniere__img::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.7), rgba(0,0,0,0)); }
+.bo-banniere__img span { position: relative; color: var(--blanc); font-family: var(--font-titre); font-weight: 900; font-size: 26px; text-transform: uppercase; }
+.bo-banniere__act { display: grid; gap: 8px; justify-items: start; }
+
+/* Tableaux de prix */
+.bo-prix th small, .bo-prix td small { color: var(--gris-texte); font-weight: 600; }
+.bo-prix input { width: 96px; min-height: 36px; border: 1.5px solid var(--bordure); border-radius: 8px; padding: 0 8px; font-size: 15px; }
+.bo-prix tr.is-force { background: #FFF9E0; }
+.bo-prix .bo-ko { color: var(--rouge); font-weight: 900; }
+.bo-prix .bo-bas { color: #C26A00; font-weight: 800; }
+.bo-na { color: #B0B7BF; }
+.table-wrap { overflow-x: auto; }
+
+@media (max-width: 719px) {
+  .bo-top h1 { font-size: 26px; }
+  .bo-top__act .btn { font-size: 12.5px; }
+  .bo-tuile { min-height: 104px; }
+  .bo-tuile strong { font-size: 32px; }
+  .bo-ancres { top: calc(var(--minibar-h)); }
+}
+.badge--PROMO { background: var(--rouge); color: var(--blanc); }
+.badge--DESTOCK { background: #7A1630; color: var(--blanc); }
+.badge--EXCLU { background: linear-gradient(90deg, var(--noir), #3A3A3A); color: var(--jaune); }
+.bo-dash + .bo-h2 { margin-top: 26px; margin-bottom: 4px; font-size: 22px; }
