@@ -1326,3 +1326,30 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
   .grid > .card:not(:has(.card__photo--fob)) { grid-template-columns: 140px minmax(0, 1fr); }
   .grid > .card:not(:has(.card__photo--fob)) .card__photo { width: 140px; min-height: 140px; }
 }
+/* Téléphone : image encore plus large */
+@media (min-width: 390px) and (max-width: 639px) {
+  .grid > .card:not(:has(.card__photo--fob)) { grid-template-columns: 180px minmax(0, 1fr); column-gap: 8px; }
+  .grid > .card:not(:has(.card__photo--fob)) .card__photo { width: 180px; min-height: 180px; }
+  .grid .buy:not(.buy--single) .buy__block { padding: 6px; column-gap: 4px; }
+  .grid .buy:not(.buy--single) .buy__head { gap: 5px; }
+  .grid .buy:not(.buy--single) .buy__qty { font-size: 12px; }
+  .grid .buy:not(.buy--single) .buy__qty svg { display: none; }
+  .grid .buy:not(.buy--single) .marge--bloc { font-size: 9.5px; padding: 2px 5px; }
+  .grid .buy:not(.buy--single) .stepper { width: 78px; grid-template-columns: 26px 1fr 26px; }
+  .grid .buy:not(.buy--single) .stepper button { width: 26px; height: 26px; font-size: 15px; }
+}
+@media (min-width: 360px) and (max-width: 389px) {
+  .grid > .card:not(:has(.card__photo--fob)) { grid-template-columns: 150px minmax(0, 1fr); column-gap: 8px; }
+  .grid > .card:not(:has(.card__photo--fob)) .card__photo { width: 150px; min-height: 150px; }
+  .grid .buy:not(.buy--single) .buy__qty svg { display: none; }
+  .grid .buy:not(.buy--single) .buy__block { padding: 6px; column-gap: 4px; }
+  .grid .buy:not(.buy--single) .marge--bloc { font-size: 9.5px; padding: 2px 5px; }
+  .grid .buy:not(.buy--single) .stepper { width: 78px; grid-template-columns: 26px 1fr 26px; }
+  .grid .buy:not(.buy--single) .stepper button { width: 26px; height: 26px; font-size: 15px; }
+}
+@media (max-width: 639px) {
+  /* Prix long ou grand colisage : le prix passe sous le nombre de pièces plutôt que de déborder */
+  .grid .buy:not(.buy--single) .buy__head { flex-wrap: wrap; row-gap: 2px; min-width: 0; }
+  .grid .buy:not(.buy--single) .buy__price { white-space: nowrap; }
+  .grid .buy:not(.buy--single) .prix-na { font-size: 12px; white-space: normal; }
+}

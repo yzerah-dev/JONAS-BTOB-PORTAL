@@ -150,7 +150,8 @@
   /** Cartouche « Marge xx,x % » à placer dans le bloc colis, palette ou camion. */
   function pastilleMarge(p, prixPaye) {
     const m = marge(p, prixPaye);
-    return m == null ? '' : `<span class="marge marge--bloc">Marge ${m.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</span>`;
+    // Marge nulle ou négative = prix conseillé incohérent dans l'ERP : on n'affiche rien
+    return m == null || m <= 0 ? '' : `<span class="marge marge--bloc">Marge ${m.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</span>`;
   }
 
   /**
@@ -785,7 +786,7 @@
         <p class="card__brand">${esc(p.marque || '')}</p>
         <a href="#/produit/${encodeURIComponent(p.ref)}" class="mini__name">${esc(p.designation)}</a>
         <p class="mini__prix">${prixPce(p.prixUnitaire)}</p>
-        <p class="mini__colis">Colis de ${pieces(p.piecesColis)} pces${m != null ? ` <span class="marge">Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</span>` : ''}</p>
+        <p class="mini__colis">Colis de ${pieces(p.piecesColis)} pces${m != null && m > 0 ? ` <span class="marge">Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</span>` : ''}</p>
         <button type="button" class="btn btn--red btn--sm mini__add" data-step="1" data-ref="${esc(p.ref)}" data-type="colis" ${ok ? '' : 'disabled'}>+ 1 colis</button>
       </article>`;
   }
