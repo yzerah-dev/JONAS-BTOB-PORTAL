@@ -249,6 +249,8 @@
     return { designation: txt.charAt(0).toUpperCase() + txt.slice(1), marque: casse(marque, true) };
   }
 
+  const PORT_A_CONFIRMER = 'a-confirmer';
+
   function convertirCatalogueErp(cat, kit) {
     const familles = new Map(cat.familles.map(f => [f.id, f]));
     const kitParRef = new Map(kit.produits.filter(p => !p.exemple).map(p => [p.ref, p]));
@@ -299,7 +301,8 @@
       if (k.documents) p.documents = k.documents;
       if (k.videos) p.videos = k.videos;
       if (k.fob) p.fob = k.fob;
-      else if (fobSeul) p.fob = { port: null, prixFob: null, volumeCarton: a.volume || null };
+      // Article FOB de l'ERP : port et prix FOB pas encore fournis → port « à confirmer », prix à 0 (provisoire)
+      else if (fobSeul) p.fob = { port: PORT_A_CONFIRMER, prixFob: 0, prixConteneur20: 0, volumeCarton: a.volume || null, prixProvisoire: true };
       return p;
     });
 
@@ -1156,7 +1159,7 @@
   const typeConteneur = id => data.fob.conteneurs.find(c => c.id === id);
   const nomPort = id => id ? (data.fob.ports.find(x => x.id === id) || { nom: id }).nom : 'port à confirmer';
   /** Un produit FOB est commandable s'il a un port et un volume carton. */
-  const fobCommandable = p => !!(p.fob && p.fob.port && p.fob.volumeCarton);
+  const fobCommandable = p => !!(p.fob && p.fob.port && p.fob.prixFob != null);
 
   function conteneurDuPort(port) {
     if (!fob.conteneurs.has(port)) fob.conteneurs.set(port, { type: data.fob.conteneurs[data.fob.conteneurs.length - 1].id, lignes: new Map() });
@@ -1212,7 +1215,8 @@
     if (delta > 0) {
       // Premier ajout : on part directement du MOQ de la référence
       if (actuel + delta < moq) delta = moq - actuel;
-      const place = Math.floor((capacite - volume + 1e-9) / p.fob.volumeCarton);
+      if (!p.fob.volumeCarton && delta === Infinity) return; // volume inconnu : impossible de compléter le conteneur
+      const place = p.fob.volumeCarton ? Math.floor((capacite - volume + 1e-9) / p.fob.volumeCarton) : Infinity;
       if (place <= 0) { toast(`Conteneur ${nomPort(port)} plein`); return; }
       if (actuel + place < moq) { toast(`Place insuffisante pour le MOQ (${moq} cartons)`); return; }
       if (delta > place) { delta = place; message = `Conteneur ${nomPort(port)} complété : +${place} cartons`; }
@@ -1266,7 +1270,7 @@
               qte: `${ICONES.carton}<span>${pieces(p.piecesColis)} <small>pces/ctn</small></span>`,
               prixHtml: `<span class="buy__price">${prixUsd(p.fob.prixFob)}<small>/pce</small></span>`,
               sous: `<span class="buy__sub">MOQ ${moq ? `${moq.toLocaleString('fr-FR')} ctn` : 'sans minimum'}</span>`,
-              sr: `Carton de ${pieces(p.piecesColis)} pièces, ${p.fob.volumeCarton.toLocaleString('fr-FR')} m³`,
+              sr: `Carton de ${pieces(p.piecesColis)} pièces${p.fob.volumeCarton ? `, ${p.fob.volumeCarton.toLocaleString('fr-FR')} m³` : ''}`,
               selecteur: `<div class="stepper stepper--fob">
                 <button type="button" class="minus" data-fob-step="-${pas}" data-ref="${esc(p.ref)}" aria-label="Retirer ${pas} cartons (sous le MOQ, la référence est retirée) — ${esc(p.designation)}" ${n === 0 ? 'disabled' : ''}>−</button>
                 <output aria-live="polite">${n}<small> ctn</small></output>
@@ -1277,8 +1281,8 @@
               cls: 'info', titre: "Conteneur 20' complet",
               qte: `${ICONES.camion}<span>20' <small>complet</small></span>`,
               prixHtml: `<span class="buy__price">${prixUsd(p.fob.prixConteneur20)}<small>/pce</small></span>`,
-              sous: `<span class="buy__sub">${fmtNb(cartons20(p))} ctn · ${pieces(p.piecesColis == null ? null : cartons20(p) * p.piecesColis)} pces</span>`,
-              aside: `<button type="button" class="fob-fill" data-fob-fill="${esc(p.ref)}">Compléter le conteneur</button>`
+              sous: cartons20(p) ? `<span class="buy__sub">${fmtNb(cartons20(p))} ctn · ${pieces(p.piecesColis == null ? null : cartons20(p) * p.piecesColis)} pces</span>` : '<span class="buy__sub">Volume carton à compléter</span>',
+              aside: cartons20(p) ? `<button type="button" class="fob-fill" data-fob-fill="${esc(p.ref)}">Compléter le conteneur</button>` : ''
             })}
           </div>`;
   }
@@ -1328,7 +1332,7 @@
   function pastillesPorts() {
     return ['tous', ...data.fob.ports.map(p => p.id)].map(id => {
       const b = id !== 'tous' && fob.conteneurs.get(id)?.lignes.size ? bilanConteneur(id) : null;
-      return `<button type="button" class="chip" data-port="${id}" aria-pressed="${id === fob.portFiltre}">${id === 'tous' ? 'Tous les ports' : 'Port de ' + esc(nomPort(id))}${b ? ` · ${Math.min(100, Math.round(b.taux * 100))} %` : ''}</button>`;
+      return `<button type="button" class="chip" data-port="${id}" aria-pressed="${id === fob.portFiltre}">${id === 'tous' ? 'Tous les ports' : id === PORT_A_CONFIRMER ? 'Port à confirmer' : 'Port de ' + esc(nomPort(id))}${b ? ` · ${Math.min(100, Math.round(b.taux * 100))} %` : ''}</button>`;
     }).join('');
   }
 
@@ -2709,6 +2713,9 @@
         data.produits = erp.produits;
         data.rayons = erp.rayons;
         data.stockArreteAu = erp.stockArreteAu;
+        // Conteneur dédié aux articles FOB dont le port n'est pas encore connu
+        if (data.produits.some(p => p.fob?.port === PORT_A_CONFIRMER) && !data.fob.ports.some(x => x.id === PORT_A_CONFIRMER))
+          data.fob.ports.push({ id: PORT_A_CONFIRMER, nom: 'Port à confirmer', pays: '' });
         data.sourceCatalogue = erp.source;
       } catch (err) {
         console.warn('Catalogue ERP indisponible, catalogue de démonstration utilisé.', err);
