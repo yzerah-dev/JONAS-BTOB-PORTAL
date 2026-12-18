@@ -1066,3 +1066,9 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .card { transition: box-shadow .15s; }
 .card:hover { box-shadow: 0 10px 24px rgba(17,17,17,.08); }
 .card__pvc .marge, .pdp__info .marge { color: var(--jaune); font-weight: 800; }
+
+/* Cartouche marge dans chaque bloc d'achat (la marge dépend du prix colis / palette / camion) */
+.marge--bloc { align-self: flex-start; font-size: 11.5px; padding: 3px 8px; }
+.buy__block--colis .marge--bloc { background: var(--noir); color: var(--jaune); }
+.buy__block--palette .marge--bloc, .buy__block--camion .marge--bloc { background: var(--noir); color: var(--jaune); }
+.tiers .marge--bloc { margin: 2px 0 4px; }

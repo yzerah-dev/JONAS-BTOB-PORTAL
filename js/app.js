@@ -114,9 +114,8 @@
   const refEtEan = p => `Réf. ${esc(p.ref)}${p.ean ? ` · EAN ${esc(p.ean)}` : ''}`;
   /** PVC conseillé + badge de marge magasin (argument de vente) ; rien si le PVC est inconnu. */
   function lignePvc(p) {
-    const m = marge(p);
     if (p.pvc == null) return '';
-    return `<p class="card__pvc"><span>PVC conseillé <strong>${prix(p.pvc)}</strong></span>${m != null ? `<span class="marge">Marge ${m.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</span>` : ''}</p>`;
+    return `<p class="card__pvc"><span>PVC conseillé <strong>${prix(p.pvc)}</strong></span></p>`;
   }
 
   /** Prix palette = prix colis × 0,95, arrondi au centime (calcul en centimes pour éviter les erreurs d'arrondi). */
@@ -142,10 +141,16 @@
   }
 
   /** Marge magasin (%) = (PVC HT − prix d'achat) / PVC HT. */
-  function marge(p) {
-    if (p.pvc == null || p.prixUnitaire == null) return null;
+  /** Marge magasin (%) entre le PVC conseillé HT et le prix d'achat payé (colis par défaut, ou palette / camion). */
+  function marge(p, prixPaye = p.prixUnitaire) {
+    if (p.pvc == null || prixPaye == null) return null;
     const pvcHT = p.pvc / (1 + CONFIG.tva);
-    return ((pvcHT - p.prixUnitaire) / pvcHT) * 100;
+    return ((pvcHT - prixPaye) / pvcHT) * 100;
+  }
+  /** Cartouche « Marge xx,x % » à placer dans le bloc colis, palette ou camion. */
+  function pastilleMarge(p, prixPaye) {
+    const m = marge(p, prixPaye);
+    return m == null ? '' : `<span class="marge marge--bloc">Marge ${m.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</span>`;
   }
 
   /**
@@ -408,6 +413,7 @@
                 <span class="buy__qty" title="Colis">${ICONES.carton}<span>${pieces(p.piecesColis)} <small>pces</small></span></span>
                 <span class="buy__price">${prixPce(p.prixUnitaire)}</span>
               </div>
+              ${pastilleMarge(p, p.prixUnitaire)}
               <span class="sr-only">Colis de ${pieces(p.piecesColis)} pièces</span>
               ${stepper(p, 'colis')}
             </div>` : ''}
@@ -420,17 +426,20 @@
                   <span class="tier__label">${ICONES.palette}<span>À la palette<small>${pieces(p.piecesPalette)} pces</small></span></span>
                   <span class="buy__price">${prixPce(pPal)}</span>
                 </div>
+                ${pastilleMarge(p, pPal)}
                 <div class="tier tier--camion">
                   <span class="tier__label">${ICONES.camion}<span>Au camion<small>${palettesCamion(p)} pal. · ${pieces(piecesCamion(p))} pces</small></span></span>
                   <span class="buy__price">${prixPce(p.prixCamion)}</span>
                 </div>
+                ${pastilleMarge(p, p.prixCamion)}
               </div>` : `
               <div class="buy__head">
                 <span class="buy__qty" title="Palette">${ICONES.palette}<span>${pieces(p.piecesPalette)} <small>pces</small></span></span>
                 ${ruptPalette
                   ? '<span class="buy__note">Rupture</span>'
                   : `<span class="buy__price">${prixPce(pPal)}</span>`}
-              </div>`}
+              </div>
+              ${ruptPalette ? '' : pastilleMarge(p, pPal)}`}
               <span class="sr-only">Palette de ${pieces(p.piecesPalette)} pièces${ruptPalette ? ', en rupture' : ''}</span>
               ${stepper(p, 'palette')}
             </div>` : `
@@ -439,6 +448,7 @@
                 <span class="buy__qty" title="Trade Truck — camion complet">${ICONES.camion}<span>${palettesCamion(p)} <small>pal.</small> · ${pieces(piecesCamion(p))} <small>pces</small></span></span>
                 <span class="buy__price">${prixPce(p.prixCamion)}</span>
               </div>
+              ${pastilleMarge(p, p.prixCamion)}
               <span class="sr-only">Camion complet de ${palettesCamion(p)} palettes, ${pieces(piecesCamion(p))} pièces</span>
               ${stepper(p, 'camion')}
             </div>`}
