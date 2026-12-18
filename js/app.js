@@ -401,59 +401,60 @@
       </article>`;
   }
 
-  /** Blocs d'achat d'un produit selon le mode (colis / palette / camion), avec leurs sélecteurs. */
+  /** Une ligne d'achat : quantité + prix, marge (ou précision), sélecteur − / + éventuel. */
+  function ligneAchat({ cls, titre, qte, prixHtml, sous = '', aside = '', sr = '', selecteur = '' }) {
+    return `
+            <div class="buy__block buy__block--${cls}">
+              <div class="buy__head">
+                <span class="buy__qty" title="${esc(titre)}">${qte}</span>
+                ${prixHtml}
+              </div>
+              ${sous}
+              ${aside}
+              ${sr ? `<span class="sr-only">${sr}</span>` : ''}
+              ${selecteur}
+            </div>`;
+  }
+
+  /**
+   * Blocs d'achat d'un produit selon le mode. Même présentation dans tous les modes :
+   * deux lignes (Standard : colis + palette ; Trade Pal : palette + camion complet).
+   */
   function blocAchat(p) {
     const modeAchat = MODE_CARTE();
     const pPal = prixPalette(p);
     const ruptPalette = !p.paletteDisponible;
-    return `
-          <div class="buy ${modeAchat === 'standard' ? '' : 'buy--single'}">
-            ${modeAchat === 'standard' ? `
-            <div class="buy__block buy__block--colis">
-              <div class="buy__head">
-                <span class="buy__qty" title="Colis">${ICONES.carton}<span>${pieces(p.piecesColis)} <small>pces</small></span></span>
-                <span class="buy__price">${prixPce(p.prixUnitaire)}</span>
-              </div>
-              ${pastilleMarge(p, p.prixUnitaire)}
-              <span class="sr-only">Colis de ${pieces(p.piecesColis)} pièces</span>
-              ${stepper(p, 'colis')}
-            </div>` : ''}
-            ${modeAchat !== 'camion' ? `
-            <div class="buy__block buy__block--palette">
-              ${modeAchat === 'tradepal' && !ruptPalette ? `
-              <!-- Trade Pal : prix à la palette et prix au camion complet (${CONFIG.palettesParCamion} palettes) -->
-              <div class="tiers">
-                <div class="tier">
-                  <span class="tier__label">${ICONES.palette}<span>À la palette<small>${pieces(p.piecesPalette)} pces</small></span></span>
-                  <span class="buy__price">${prixPce(pPal)}</span>
-                </div>
-                ${pastilleMarge(p, pPal)}
-                <div class="tier tier--camion">
-                  <span class="tier__label">${ICONES.camion}<span>Au camion<small>${palettesCamion(p)} pal. · ${pieces(piecesCamion(p))} pces</small></span></span>
-                  <span class="buy__price">${prixPce(p.prixCamion)}</span>
-                </div>
-                ${pastilleMarge(p, p.prixCamion)}
-              </div>` : `
-              <div class="buy__head">
-                <span class="buy__qty" title="Palette">${ICONES.palette}<span>${pieces(p.piecesPalette)} <small>pces</small></span></span>
-                ${ruptPalette
-                  ? '<span class="buy__note">Rupture</span>'
-                  : `<span class="buy__price">${prixPce(pPal)}</span>`}
-              </div>
-              ${ruptPalette ? '' : pastilleMarge(p, pPal)}`}
-              <span class="sr-only">Palette de ${pieces(p.piecesPalette)} pièces${ruptPalette ? ', en rupture' : ''}</span>
-              ${stepper(p, 'palette')}
-            </div>` : `
-            <div class="buy__block buy__block--camion">
-              <div class="buy__head">
-                <span class="buy__qty" title="Trade Truck — camion complet">${ICONES.camion}<span>${palettesCamion(p)} <small>pal.</small> · ${pieces(piecesCamion(p))} <small>pces</small></span></span>
-                <span class="buy__price">${prixPce(p.prixCamion)}</span>
-              </div>
-              ${pastilleMarge(p, p.prixCamion)}
-              <span class="sr-only">Camion complet de ${palettesCamion(p)} palettes, ${pieces(piecesCamion(p))} pièces</span>
-              ${stepper(p, 'camion')}
-            </div>`}
-          </div>`;
+    const qtePces = (ico, n) => `${ico}<span>${pieces(n)} <small>pces</small></span>`;
+    const lignePalette = ligneAchat({
+      cls: 'palette', titre: 'Palette', qte: qtePces(ICONES.palette, p.piecesPalette),
+      prixHtml: ruptPalette ? '<span class="buy__note">Rupture</span>' : `<span class="buy__price">${prixPce(pPal)}</span>`,
+      sous: ruptPalette ? '' : pastilleMarge(p, pPal),
+      sr: `Palette de ${pieces(p.piecesPalette)} pièces${ruptPalette ? ', en rupture' : ''}`,
+      selecteur: stepper(p, 'palette')
+    });
+    if (modeAchat === 'camion') {
+      return `<div class="buy buy--single">${ligneAchat({
+        cls: 'camion', titre: 'Trade Truck — camion complet',
+        qte: `${ICONES.camion}<span>${palettesCamion(p)} <small>pal.</small> · ${pieces(piecesCamion(p))} <small>pces</small></span>`,
+        prixHtml: `<span class="buy__price">${prixPce(p.prixCamion)}</span>`, sous: pastilleMarge(p, p.prixCamion),
+        sr: `Camion complet de ${palettesCamion(p)} palettes, ${pieces(piecesCamion(p))} pièces`, selecteur: stepper(p, 'camion')
+      })}</div>`;
+    }
+    if (modeAchat === 'tradepal') {
+      // Trade Pal : ligne palette (avec − / +) puis ligne camion complet (prix indicatif, commande via le commercial)
+      return `<div class="buy">${lignePalette}${ligneAchat({
+        cls: 'info', titre: `Camion complet (${CONFIG.palettesParCamion} palettes)`,
+        qte: `${ICONES.camion}<span>${palettesCamion(p)} <small>pal.</small></span>`,
+        prixHtml: `<span class="buy__price">${prixPce(p.prixCamion)}</span>`,
+        sous: pastilleMarge(p, p.prixCamion),
+        aside: `<span class="buy__aside">Au camion<small>${pieces(piecesCamion(p))} pces</small></span>`
+      })}</div>`;
+    }
+    return `<div class="buy">${ligneAchat({
+      cls: 'colis', titre: 'Colis', qte: qtePces(ICONES.carton, p.piecesColis),
+      prixHtml: `<span class="buy__price">${prixPce(p.prixUnitaire)}</span>`,
+      sous: pastilleMarge(p, p.prixUnitaire), sr: `Colis de ${pieces(p.piecesColis)} pièces`, selecteur: stepper(p, 'colis')
+    })}${lignePalette}</div>`;
   }
 
   /* =========================================================
@@ -1251,33 +1252,34 @@
     if (!fobCommandable(p)) {
       return `
           <div class="buy buy--single">
-            <div class="buy__block buy__block--fob">
+            <div class="buy__block buy__block--fob buy__block--todo">
               <p class="fob-carton">${ICONES.carton}<span>Carton de <strong>${pieces(p.piecesColis)} pces</strong></span></p>
               <p class="fob-todo">Port de départ, prix FOB et volume carton à compléter. Votre commercial vous fait une offre.</p>
             </div>
           </div>`;
     }
+    const moq = moqCartons(p);
     return `
-          <div class="buy buy--single">
-            <div class="buy__block buy__block--fob">
-              <p class="fob-carton">${ICONES.carton}<span>Carton de <strong>${pieces(p.piecesColis)} pces</strong> · ${p.fob.volumeCarton.toLocaleString('fr-FR')} m³</span></p>
-              <div class="tiers">
-                <div class="tier">
-                  <span class="tier__label"><span>MOQ<small>${moqCartons(p) ? `${moqCartons(p).toLocaleString('fr-FR')} ctn · ${pieces(p.piecesColis == null ? null : moqCartons(p) * p.piecesColis)} pces` : 'Sans minimum'}</small></span></span>
-                  <span class="buy__price">${prixUsd(p.fob.prixFob)}<small>/pce</small></span>
-                </div>
-                <div class="tier tier--camion">
-                  <span class="tier__label"><span>Conteneur 20' complet<small>${fmtNb(cartons20(p))} ctn · ${pieces(p.piecesColis == null ? null : cartons20(p) * p.piecesColis)} pces</small></span></span>
-                  <span class="buy__price">${prixUsd(p.fob.prixConteneur20)}<small>/pce</small></span>
-                </div>
-              </div>
-              <div class="stepper">
+          <div class="buy">
+            ${ligneAchat({
+              cls: 'fob', titre: 'Prix FOB par pièce',
+              qte: `${ICONES.carton}<span>${pieces(p.piecesColis)} <small>pces/ctn</small></span>`,
+              prixHtml: `<span class="buy__price">${prixUsd(p.fob.prixFob)}<small>/pce</small></span>`,
+              sous: `<span class="buy__sub">MOQ ${moq ? `${moq.toLocaleString('fr-FR')} ctn` : 'sans minimum'}</span>`,
+              sr: `Carton de ${pieces(p.piecesColis)} pièces, ${p.fob.volumeCarton.toLocaleString('fr-FR')} m³`,
+              selecteur: `<div class="stepper stepper--fob">
                 <button type="button" class="minus" data-fob-step="-${pas}" data-ref="${esc(p.ref)}" aria-label="Retirer ${pas} cartons (sous le MOQ, la référence est retirée) — ${esc(p.designation)}" ${n === 0 ? 'disabled' : ''}>−</button>
                 <output aria-live="polite">${n}<small> ctn</small></output>
                 <button type="button" class="plus" data-fob-step="${pas}" data-ref="${esc(p.ref)}" aria-label="Ajouter ${pas} cartons — ${esc(p.designation)}">+</button>
-              </div>
-              <button type="button" class="fob-fill" data-fob-fill="${esc(p.ref)}">Compléter le conteneur</button>
-            </div>
+              </div>`
+            })}
+            ${ligneAchat({
+              cls: 'info', titre: "Conteneur 20' complet",
+              qte: `${ICONES.camion}<span>20' <small>complet</small></span>`,
+              prixHtml: `<span class="buy__price">${prixUsd(p.fob.prixConteneur20)}<small>/pce</small></span>`,
+              sous: `<span class="buy__sub">${fmtNb(cartons20(p))} ctn · ${pieces(p.piecesColis == null ? null : cartons20(p) * p.piecesColis)} pces</span>`,
+              aside: `<button type="button" class="fob-fill" data-fob-fill="${esc(p.ref)}">Compléter le conteneur</button>`
+            })}
           </div>`;
   }
 
