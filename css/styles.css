@@ -1499,3 +1499,20 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .icon-btn--admin { background: var(--jaune); border-color: var(--jaune); }
 .icon-btn--admin svg { width: 22px; height: 22px; fill: none; stroke: var(--noir); stroke-width: 1.8; }
 .icon-btn--admin:hover { border-color: var(--noir); }
+/* Arrivages */
+.arrivage { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 5px 8px; border-radius: 8px; background: #F3F4F6; font-size: 12px; font-weight: 700; color: var(--noir); width: fit-content; max-width: 100%; }
+.arrivage svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.arrivage--route { background: var(--jaune); }
+.rayons-nav__arrivages { color: var(--jaune) !important; }
+.arrivages__mois { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-top: 14px; }
+.arrivages__mois .chip { white-space: nowrap; text-transform: capitalize; }
+.arrivages__h2 { margin: 26px 0 12px; text-transform: capitalize; }
+.arrivages__h2 small { font-size: 16px; color: var(--gris-texte); }
+@media (max-width: 639px) {
+  .grid > .card { grid-template-areas: "photo brand" "photo name" "photo ref" "photo pvc" "photo arr" "photo buy"; grid-template-rows: auto auto auto auto auto 1fr; }
+  .grid > .card:has(.buy--single) { grid-template-areas: "photo brand" "photo name" "photo ref" "photo pvc" "photo arr" "buy buy"; grid-template-rows: auto auto auto auto 1fr auto; }
+  .grid > .card .arrivage { grid-area: arr; font-size: 11px; padding: 4px 7px; margin-top: 4px; align-self: start; }
+}
+@media (max-width: 359px) {
+  .grid > .card { grid-template-areas: "photo brand" "photo name" "photo ref" "photo pvc" "arr arr" "buy buy"; }
+}

@@ -39,6 +39,8 @@
     sourceCatalogue: 'data/catalogue-erp.json',
     // Prix de toutes les grilles tarifaires (contrôle dans le back-office uniquement) : voir tools/sync_erp.py --grilles
     sourceGrilles: 'data/grilles-erp.json',
+    // Arrivages prévus (base Supabase lea_arrivages, voir tools/arrivages.sql)
+    sourceArrivages: 'data/arrivages.json',
     // Produit hors stock affiché « Rupture » (permanent) ou masqué hors FOB (non permanent),
     // tant que l'ERP ne fournit pas l'information.
     permanentParDefaut: false,
@@ -118,6 +120,18 @@
   function lignePvc(p) {
     if (p.pvc == null) return '';
     return `<p class="card__pvc"><span>PVC conseillé <strong>${prix(p.pvc)}</strong></span></p>`;
+  }
+
+  /** Date d'arrivée lisible : « 3 févr. 2027 » ; null = à confirmer. */
+  const fmtDateArr = iso => iso ? new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
+  /** Date d'arrivée exploitable : une date passée (retard fournisseur) devient « à confirmer ». */
+  const arrivageDate = a => a?.date && a.date >= new Date().toISOString().slice(0, 10) ? a.date : null;
+  /** Ligne « Arrivage prévu » sur les cartes et la fiche. */
+  function ligneArrivage(p, court = false) {
+    const a = p.arrivage;
+    if (!a) return '';
+    const quand = arrivageDate(a) ? fmtDateArr(a.date) : null;
+    return `<p class="arrivage ${a.enRoute ? 'arrivage--route' : ''}">${ICONES.camion}<span>${a.enRoute ? 'En route' : 'Commandé'} · ${quand ? `arrivée ${quand}` : 'date à confirmer'}${court ? '' : ` · ${pieces(a.qte)} pces`}</span></p>`;
   }
 
   /** Prix palette = prix colis × 0,95, arrondi au centime (calcul en centimes pour éviter les erreurs d'arrondi). */
@@ -382,7 +396,7 @@
       </div>`;
   }
 
-  function carteProduit(p) {
+  function carteProduit(p, { arrivage = false } = {}) {
     if (enModeFob() && p.fob) return carteFob(p);
     const m = marge(p);
     const refEan = refEtEan(p);
@@ -400,6 +414,7 @@
           <h3 class="card__name"><a href="#/produit/${encodeURIComponent(p.ref)}">${esc(p.designation)}</a></h3>
           <p class="card__ref">${refEan}</p>
           ${lignePvc(p)}
+          ${arrivage ? ligneArrivage(p) : enRupture(p) ? ligneArrivage(p, true) : ''}
 
           ${blocAchat(p)}
         </div>
@@ -632,7 +647,7 @@
           return `<a href="#/rayon/${encodeURIComponent(o.id)}" class="sheet-rayon" ${img}><strong>${esc(o.nom)}</strong><small>${n} produit${n > 1 ? 's' : ''}</small></a>`;
         }).join('')}</div>
         <div class="sheet-liens">
-          <a href="#/selection/nouveautes">Nouveautés</a><a href="#/selection/top-ub">Meilleures ventes</a>
+          <a href="#/arrivages">🚚 Arrivages</a><a href="#/selection/nouveautes">Nouveautés</a><a href="#/selection/top-ub">Meilleures ventes</a>
           <a href="#/reassort">Réassort Express</a><a href="#/import">Import Excel</a><a href="#/stats">Mes statistiques</a>
         </div>`;
     } else if (type === 'recherche') {
@@ -768,7 +783,7 @@
    * - en stock : oui ;
    * - hors stock : oui s'il est permanent (affiché « Rupture »), sinon non (il ne reste visible qu'en FOB).
    */
-  const visibleHorsFob = p => visiblePourClient(p) && !p.fobSeulement && (p.enStock !== false || !!p.permanent || forceEnRupture(p));
+  const visibleHorsFob = p => visiblePourClient(p) && !p.fobSeulement && (p.enStock !== false || forceEnRupture(p));
   const enRupture = p => p.enStock === false;
 
   /** Produits visibles selon le mode d'achat. */
@@ -1539,6 +1554,7 @@
                 ${!p.fobSeulement ? ligneInfo('PVC conseillé', prix(p.pvc)) : ''}
                 ${!p.fobSeulement ? ligneInfo('Marge magasin', `${pct1(m)} %`) : ''}
                 ${ligneInfo('Stock disponible', stock ? `${stock}<small>Arrêté au ${esc(data.stockArreteAu || '')}</small>` : null)}
+                ${ligneInfo('Prochain arrivage', p.arrivage ? `${fmtDateArr(arrivageDate(p.arrivage)) || 'Date à confirmer'} · ${fmtNb(p.arrivage.qte)} pces<small>${p.arrivage.enRoute ? 'En route' : 'Commandé au fournisseur'}</small>` : null)}
                 ${ligneInfo('Produit permanent', p.permanent ? 'Oui' : 'Non')}
               </dl>
 
@@ -1898,7 +1914,7 @@
     if (r.masque || !autorise(r.visibilite) || bloque(r.bloques)) return false;
     return groupesDe(p).every(g => !g.masque && autorise(g.visibilite) && !bloque(g.bloques));
   }
-  const forceEnRupture = p => !!reglage(p.ref).forcer;
+  const forceEnRupture = p => reglage(p.ref).forcer ?? !!p.permanent; // réglé dans l'admin ; sinon produit permanent
 
   /** Produits d'un onglet (rayon ERP + produits ajoutés), dans l'ordre choisi. */
   function produitsOnglet(o) {
@@ -1913,7 +1929,8 @@
 
   function construireNavigation() {
     $('#rayons-nav').innerHTML = pres.onglets.filter(o => !o.masque)
-      .map(o => `<li><a href="#/rayon/${encodeURIComponent(o.id)}" data-rayon="${esc(o.id)}">${esc(o.nom)}</a></li>`).join('');
+      .map(o => `<li><a href="#/rayon/${encodeURIComponent(o.id)}" data-rayon="${esc(o.id)}">${esc(o.nom)}</a></li>`).join('')
+      + '<li><a href="#/arrivages" class="rayons-nav__arrivages" data-rayon="arrivages">Arrivages</a></li>';
   }
 
   /** Bandeau « Aperçu comme… » en haut de page. */
@@ -1935,7 +1952,7 @@
 
   const etatProduit = p => [
     reglage(p.ref).masque ? '<span class="tag tag--off">Non présenté</span>' : '',
-    enRupture(p) ? `<span class="tag ${forceEnRupture(p) || p.permanent ? 'tag--warn' : 'tag--off'}">${forceEnRupture(p) || p.permanent ? 'Rupture · présenté' : 'Rupture · masqué'}</span>` : '',
+    enRupture(p) ? `<span class="tag ${forceEnRupture(p) ? 'tag--warn' : 'tag--off'}">${forceEnRupture(p) ? 'Rupture · présenté' : 'Rupture · masqué'}</span>` : '',
     reglage(p.ref).visibilite?.restreint ? '<span class="tag tag--lock">Réservé</span>' : '',
     groupesDe(p).some(g => g.visibilite?.restreint || g.masque) ? '<span class="tag tag--lock">Groupe réservé</span>' : ''
   ].join('');
@@ -2169,7 +2186,7 @@
 
             <h2 class="bo-h2" id="bo-s-pres">Présentation</h2>
             <label class="bo-switch"><input type="checkbox" data-boc="p-masque" ${r.masque ? 'checked' : ''}> <span><strong>Ne pas présenter ce produit</strong><small>Masqué partout : onglets, recherche, sélections, FOB.</small></span></label>
-            <label class="bo-switch"><input type="checkbox" data-boc="p-forcer" ${r.forcer ? 'checked' : ''}> <span><strong>Présenter même en rupture</strong><small>Le produit reste affiché avec le badge « Rupture » quand il n'y a plus de stock.${enRupture(p) ? ' Actuellement en rupture.' : ''}</small></span></label>
+            <label class="bo-switch"><input type="checkbox" data-boc="p-forcer" ${forceEnRupture(p) ? 'checked' : ''}> <span><strong>Présenter même en rupture</strong><small>Le produit reste affiché avec le badge « Rupture » quand il n'y a plus de stock.${enRupture(p) ? ' Actuellement en rupture.' : ''}</small></span></label>
             <div class="bo-grid2">
               <label class="bo-field">Pastille
                 <select data-boc="p-badge">${Object.entries(PASTILLES).map(([k, l]) => `<option value="${k}" ${(r.badge || 'auto') === k ? 'selected' : ''}>${l}${k === 'auto' && p._erp?.badge ? ` (${p._erp.badge})` : ''}</option>`).join('')}</select>
@@ -2712,6 +2729,38 @@
     appliquerReglages(); construireNavigation(); rendreAdmin();
   }
 
+  /* ---------- Arrivages : produits attendus, avec leur date d'arrivée ---------- */
+  function pageArrivages(mois) {
+    const nomMois = k => k === 'sans' ? 'Date à confirmer' : new Date(k + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+    const liste = data.produits.filter(p => p.arrivage && !p.fobSeulement && visiblePourClient(p))
+      .sort((a, b) => (arrivageDate(a.arrivage) || '9999').localeCompare(arrivageDate(b.arrivage) || '9999'));
+    const cle = p => arrivageDate(p.arrivage) ? p.arrivage.date.slice(0, 7) : 'sans';
+    const tous = [...new Set(liste.map(cle))];
+    const choix = tous.includes(mois) ? mois : 'tout';
+    const affiches = choix === 'tout' ? liste : liste.filter(p => cle(p) === choix);
+    app.innerHTML = `
+      <div class="container">
+        <div class="page-head">
+          <h1>Arrivages</h1>
+          <p>${liste.length} produits attendus : en route ou commandés chez nos fournisseurs${data.arrivagesMaj ? ` · mis à jour le ${fmtDateArr(data.arrivagesMaj)}` : ''}. Réservez-les auprès de votre commercial.</p>
+        </div>
+        <div class="chips arrivages__mois">
+          <a class="chip" href="#/arrivages" aria-pressed="${choix === 'tout'}">Tout</a>
+          ${tous.map(k => `<a class="chip" href="#/arrivages?m=${k}" aria-pressed="${choix === k}">${esc(nomMois(k))}</a>`).join('')}
+        </div>
+        ${affiches.length ? (choix === 'tout' ? tous : [choix]).map(k => {
+          const groupe = affiches.filter(p => cle(p) === k);
+          return groupe.length ? `<h2 class="section__title arrivages__h2">${esc(nomMois(k))} <small>${groupe.length}</small></h2>
+            <div class="grid">${groupe.slice(0, 60).map(carteArrivage).join('')}</div>
+            ${groupe.length > 60 ? `<p class="bo-hint"><a href="#/arrivages?m=${k}">Voir les ${groupe.length} produits de ${esc(nomMois(k))}</a></p>` : ''}` : '';
+        }).join('') : '<div class="empty"><strong>Aucun arrivage prévu</strong>Votre commercial peut vous renseigner.</div>'}
+      </div>`;
+  }
+  /** Carte d'un produit attendu : la carte normale, avec la date d'arrivée bien visible. */
+  function carteArrivage(p) {
+    return carteProduit(p, { arrivage: true });
+  }
+
   /* ---------- Réassort Express ---------- */
   function pageReassort() {
     const lignes = CONFIG.historique.filter(h => produitsParRef.has(h.ref) && visiblePourClient(produitsParRef.get(h.ref)));
@@ -2896,6 +2945,7 @@
       case 'compte': pageCompte(); break;
       case 'admin': pageAdmin(); break;
       case 'stats': pageStats(); pageProduits = true; break;
+      case 'arrivages': pageArrivages(params.get('m')); pageProduits = true; break;
       case 'mentions': pageTexte('Mentions légales'); break;
       case 'cgv': pageTexte('Conditions générales de vente'); break;
       default: pageIntrouvable();
@@ -2903,7 +2953,7 @@
 
     // Rayon actif dans le menu
     document.querySelectorAll('#rayons-nav a').forEach(a => {
-      a.classList.toggle('is-active', seg[0] === 'rayon' && a.dataset.rayon === seg[1]);
+      a.classList.toggle('is-active', (seg[0] === 'rayon' && a.dataset.rayon === seg[1]) || (seg[0] === 'arrivages' && a.dataset.rayon === 'arrivages'));
     });
 
     // Onglet actif (téléphone)
@@ -3150,6 +3200,12 @@
       }
     }
     produitsParRef = new Map(data.produits.map(p => [p.ref, p]));
+    // Arrivages prévus : date et quantité attendue par référence (facultatif)
+    try {
+      const ar = await fetch(CONFIG.sourceArrivages, { cache: 'no-cache' });
+      if (ar.ok) { const j = await ar.json(); Object.entries(j.arrivages || {}).forEach(([ref, a]) => { const p = produitsParRef.get(ref); if (p) p.arrivage = a; }); data.arrivagesMaj = j.majLe; }
+    } catch { /* facultatif */ }
+
     // Historique de commandes du client (facultatif : la page statistiques s'en sert)
     try {
       const h = await fetch('historique.json', { cache: 'no-cache' });
