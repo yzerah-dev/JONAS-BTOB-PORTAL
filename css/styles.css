@@ -1072,3 +1072,114 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .buy__block--colis .marge--bloc { background: var(--noir); color: var(--jaune); }
 .buy__block--palette .marge--bloc, .buy__block--camion .marge--bloc { background: var(--noir); color: var(--jaune); }
 .tiers .marge--bloc { margin: 2px 0 4px; }
+
+/* =========================================================
+   Téléphone : navigation façon appli
+   - barre d'onglets en bas (Accueil, Rayons, Rechercher, Panier, Aide) ;
+   - panneaux qui montent du bas ; en-tête allégé ; plus de boutons flottants sur le contenu.
+   ========================================================= */
+.tabbar, .sheet, .sheet-overlay { display: none; }
+.line__qte { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.line__qte output { min-width: 26px; text-align: center; font-weight: 900; }
+.line__step { width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid var(--noir); background: var(--blanc); font-size: 20px; font-weight: 800; line-height: 1; display: grid; place-items: center; }
+.line__step[data-d="1"] { background: var(--rouge); border-color: var(--rouge); color: var(--blanc); }
+.line__step:disabled { opacity: .35; }
+.line__qte .line__remove { margin-left: 6px; }
+
+@media (max-width: 719px) {
+  :root { --tabbar-h: 62px; }
+  .topbar { display: none; }
+  .header .search { display: none; }                 /* recherche : onglet « Rechercher » */
+  .header__inner { grid-template-areas: "logo icons" "modes modes"; padding-top: 8px; padding-bottom: 10px; gap: 8px; }
+  .header .cart-btn, .minibar .cart-btn, #minibar-search { display: none; }   /* panier : onglet « Panier » */
+  .floating, #cart-bar { display: none !important; }
+  .mode { min-height: 38px; }
+
+  /* Menu des rayons : on devine qu'il défile */
+  .rayons-nav__list { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+
+  /* Barre d'onglets */
+  .tabbar {
+    display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 95;
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
+    background: var(--blanc); border-top: 1px solid var(--bordure); box-shadow: 0 -6px 20px rgba(17,17,17,.06);
+  }
+  .tab {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    border: 0; background: none; color: #6B7682; font: inherit; font-size: 11px; font-weight: 700; padding: 0; min-width: 0;
+  }
+  .tab svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .tab span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .tab.is-active, .tab.is-open { color: var(--noir); }
+  .tab.is-active svg, .tab.is-open svg { stroke-width: 2.4; }
+  .tab.is-active::before, .tab.is-open::before { content: ""; position: absolute; top: 0; width: 28px; height: 3px; border-radius: 0 0 3px 3px; background: var(--rouge); }
+  .tab { position: relative; }
+  .tab__icon { position: relative; display: grid; }
+  .tab__badge {
+    position: absolute; top: -6px; right: -10px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+    background: var(--rouge); color: var(--blanc); font-size: 11px; font-weight: 900; line-height: 18px; text-align: center;
+  }
+  .tab--panier #tab-total { font-weight: 900; color: var(--noir); }
+
+  /* Le contenu ne passe jamais sous la barre */
+  body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+  body.has-cart-bar main { padding-bottom: 16px; }
+  .fob-bar { bottom: calc(var(--tabbar-h) + 8px + env(safe-area-inset-bottom)); }
+  body.has-cart-bar:has(#fob-bar:not([hidden])) main { padding-bottom: 96px; }
+  .chat { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)) !important; }
+  .drawer { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); width: 100%; animation: monte .25s ease-out; box-shadow: none; }
+  .drawer-overlay { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+  @keyframes monte { from { transform: translateY(30px); opacity: 0; } }
+
+  /* Panneaux du bas */
+  .sheet-overlay { display: block; position: fixed; inset: 0; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); z-index: 91; background: rgba(17,17,17,.45); }
+  .sheet-overlay[hidden], .sheet[hidden] { display: none; }
+  .sheet {
+    display: flex; flex-direction: column; position: fixed; left: 0; right: 0; z-index: 92;
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); max-height: calc(100dvh - var(--tabbar-h) - 40px);
+    background: var(--blanc); border-radius: 16px 16px 0 0; animation: monte .22s ease-out;
+  }
+  .sheet__handle { border: 0; background: none; padding: 8px 0 0; display: grid; place-items: center; }
+  .sheet__handle i { width: 40px; height: 5px; border-radius: 3px; background: #D5D9DE; }
+  .sheet__head { display: flex; align-items: center; justify-content: space-between; padding: 6px 16px 10px 20px; }
+  .sheet__head h2 { font-size: 22px; }
+  .sheet__body { overflow-y: auto; padding: 0 16px 18px; overscroll-behavior: contain; }
+  body.sheet-open { overflow: hidden; }
+
+  .sheet-rayons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sheet-rayon {
+    position: relative; min-height: 92px; border-radius: 10px; overflow: hidden; padding: 12px; display: flex; flex-direction: column; justify-content: flex-end;
+    background: var(--noir) center / cover no-repeat; color: var(--blanc);
+  }
+  .sheet-rayon::before { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(0,0,0,.75), rgba(0,0,0,.1)); }
+  .sheet-rayon strong, .sheet-rayon small { position: relative; }
+  .sheet-rayon strong { font-family: var(--font-titre); font-size: 18px; text-transform: uppercase; line-height: 1.05; }
+  .sheet-rayon small { font-size: 12px; opacity: .85; }
+  .sheet-liens { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .sheet-liens a { padding: 10px 14px; border: 1px solid var(--bordure); border-radius: 999px; font-weight: 700; font-size: 14px; }
+
+  .search--sheet { display: block; margin-bottom: 12px; }
+  .sheet-res { display: grid; gap: 4px; min-height: 120px; }
+  .sheet-astuce { color: var(--gris-texte); font-size: 14px; padding: 8px 2px; }
+  .sheet-hit { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--bordure); }
+  .sheet-hit img { width: 52px; height: 52px; object-fit: contain; border: 1px solid var(--bordure); border-radius: 8px; }
+  .sheet-hit strong { display: block; font-size: 14px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-hit small { color: var(--gris-texte); font-size: 12px; }
+  .sheet-hit b { font-family: var(--font-titre); font-weight: 900; white-space: nowrap; }
+  .sheet-hit b small { font-size: 11px; }
+  .sheet-res .btn { margin-top: 10px; }
+
+  .sheet-aide { display: grid; gap: 10px; }
+  .sheet-action { display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px solid var(--bordure); border-radius: 12px; background: var(--blanc); text-align: left; font: inherit; color: inherit; width: 100%; }
+  .sheet-action strong { display: block; font-size: 16px; }
+  .sheet-action small { color: var(--gris-texte); font-size: 13px; }
+  .sheet-action .fab__badge, .sheet-action__wa, .sheet-action__ico { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; font-weight: 900; }
+  .sheet-action__wa { background: #25D366; color: var(--blanc); }
+  .sheet-action__wa svg { width: 24px; height: 24px; }
+  .sheet-action__ico { background: var(--jaune); color: var(--noir); }
+}
+@media (max-width: 719px) {
+  /* Un seul onglet marqué : celui du panneau ouvert, sinon celui de la page */
+  .tabbar:has(.is-open) .tab.is-active:not(.is-open) { color: #6B7682; }
+  .tabbar:has(.is-open) .tab.is-active:not(.is-open)::before { display: none; }
+}

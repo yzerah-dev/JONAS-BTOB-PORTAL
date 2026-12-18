@@ -485,6 +485,10 @@
 
     if (aConfirmer) parts.push(`${aConfirmer} prix à confirmer`);
     $('#cart-bar-count').textContent = parts.length ? parts.join(' · ') : 'Panier vide';
+    const nbLignes = panier.size;
+    $('#tab-badge').hidden = !nbLignes;
+    $('#tab-badge').textContent = nbLignes > 99 ? '99+' : nbLignes;
+    $('#tab-total').textContent = nbLignes ? prix(montant).replace(/\s?€/, ' €') : 'Panier';
     $('#drawer-note').hidden = !aConfirmer;
     $('#drawer-note').textContent = `+ ${aConfirmer} ligne${aConfirmer > 1 ? 's' : ''} au prix à confirmer par votre commercial`;
 
@@ -527,7 +531,12 @@
         <div>
           <p class="line__name"><a href="#/produit/${encodeURIComponent(ref)}">${esc(p.designation)}</a></p>
           <p class="line__detail">${detail}</p>
-          <button type="button" class="line__remove" data-remove="${esc(cle)}">Retirer</button>
+          <div class="line__qte">
+            <button type="button" class="line__step" data-dstep="${esc(cle)}" data-d="-1" aria-label="Retirer un ${type === 'palette' ? 'palette' : type}">−</button>
+            <output>${qte}</output>
+            <button type="button" class="line__step" data-dstep="${esc(cle)}" data-d="1" aria-label="Ajouter un ${type === 'palette' ? 'palette' : type}" ${peutAjouter(p, type) ? '' : 'disabled'}>+</button>
+            <button type="button" class="line__remove" data-remove="${esc(cle)}">Retirer</button>
+          </div>
         </div>
         <div class="line__total">${m == null ? '<span class="line__tbc">Prix à<br>confirmer</span>' : prix(m)}</div>
       </div>`;
@@ -588,13 +597,88 @@
     rendreTiroir();
     $('#drawer').hidden = false;
     $('#drawer-overlay').hidden = false;
+    $('#tab-panier').classList.add('is-open');
     document.body.style.overflow = 'hidden';
     $('#drawer-close').focus();
   }
   function fermerTiroir() {
     $('#drawer').hidden = true;
     $('#drawer-overlay').hidden = true;
+    $('#tab-panier').classList.remove('is-open');
     document.body.style.overflow = '';
+  }
+
+  /* ---------- Téléphone : panneaux du bas (rayons, recherche, aide) ---------- */
+  let panneauOuvert = null;
+  function ouvrirPanneau(type) {
+    if (panneauOuvert === type) { fermerPanneau(); return; }
+    fermerTiroir();
+    const corps = $('#sheet-body');
+    if (type === 'rayons') {
+      $('#sheet-title').textContent = 'Rayons';
+      const onglets = pres.onglets.filter(o => !o.masque);
+      corps.innerHTML = `
+        <div class="sheet-rayons">${onglets.map(o => {
+          const n = filtrerParMode(produitsOnglet(o)).length;
+          const img = CONFIG.bannieresRayons.includes(o.rayon) ? `style="background-image:url('images/rayons/${esc(o.rayon)}-telephone.jpg')"` : '';
+          return `<a href="#/rayon/${encodeURIComponent(o.id)}" class="sheet-rayon" ${img}><strong>${esc(o.nom)}</strong><small>${n} produit${n > 1 ? 's' : ''}</small></a>`;
+        }).join('')}</div>
+        <div class="sheet-liens">
+          <a href="#/selection/nouveautes">Nouveautés</a><a href="#/selection/top-ub">Meilleures ventes</a>
+          <a href="#/reassort">Réassort Express</a><a href="#/import">Import Excel</a><a href="#/stats">Mes statistiques</a>
+        </div>`;
+    } else if (type === 'recherche') {
+      $('#sheet-title').textContent = 'Rechercher';
+      corps.innerHTML = `
+        <form class="search search--sheet" id="sheet-search" role="search">
+          <input type="search" id="sheet-q" placeholder="Produit, référence, gencod…" aria-label="Rechercher" autocomplete="off" enterkeyhint="search">
+          <button type="submit" class="search__btn" aria-label="Rechercher"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+        </form>
+        <div id="sheet-res" class="sheet-res"><p class="sheet-astuce">Tapez un nom, une référence ou scannez un gencod (EAN).</p></div>`;
+      const champ = $('#sheet-q'), res = $('#sheet-res');
+      champ.addEventListener('input', () => {
+        const q = champ.value.trim();
+        if (q.length < 2) { res.innerHTML = '<p class="sheet-astuce">Tapez un nom, une référence ou scannez un gencod (EAN).</p>'; return; }
+        const liste = filtrerParMode(rechercher(q));
+        res.innerHTML = liste.length
+          ? liste.slice(0, 8).map(p => `
+              <a href="#/produit/${encodeURIComponent(p.ref)}" class="sheet-hit">
+                <img src="${esc(photoPrincipale(p))}" alt="" loading="lazy">
+                <span><strong>${esc(p.designation)}</strong><small>Réf. ${esc(p.ref)}${p.marque ? ' · ' + esc(p.marque) : ''}</small></span>
+                <b>${prixPce(p.prixUnitaire)}</b>
+              </a>`).join('') + (liste.length > 8 ? `<a class="btn btn--black btn--block" href="#/recherche?q=${encodeURIComponent(q)}">Voir les ${liste.length} résultats</a>` : '')
+          : '<p class="sheet-astuce">Aucun produit trouvé.</p>';
+      });
+      $('#sheet-search').addEventListener('submit', e => {
+        e.preventDefault();
+        const q = champ.value.trim();
+        if (q) location.hash = '#/recherche?q=' + encodeURIComponent(q);
+      });
+    } else if (type === 'aide') {
+      $('#sheet-title').textContent = 'Besoin d\'aide ?';
+      corps.innerHTML = `
+        <div class="sheet-aide">
+          <button type="button" class="sheet-action" data-act="ia"><span class="fab__badge">IA</span><span><strong>Assistant 24h/24</strong><small>Une question sur un produit, un stock, une commande</small></span></button>
+          <a class="sheet-action" href="https://wa.me/${esc(CONFIG.numeroWhatsApp)}" target="_blank" rel="noopener"><span class="sheet-action__wa">${$('#wa-link .fab__icon').innerHTML}</span><span><strong>Mon commercial</strong><small>Sur WhatsApp</small></span></a>
+          <a class="sheet-action" href="#/reassort"><span class="sheet-action__ico">↻</span><span><strong>Réassort Express</strong><small>Recommander depuis mon historique</small></span></a>
+          <a class="sheet-action" href="#/compte"><span class="sheet-action__ico">☺</span><span><strong>Mon espace client</strong><small>Commandes, statistiques, import Excel</small></span></a>
+        </div>`;
+      corps.querySelector('[data-act="ia"]').addEventListener('click', () => { fermerPanneau(); $('#ia-open').click(); });
+    }
+    panneauOuvert = type;
+    $('#sheet').hidden = false;
+    $('#sheet-overlay').hidden = false;
+    document.body.classList.add('sheet-open');
+    document.querySelectorAll('#tabbar [data-sheet]').forEach(t => t.classList.toggle('is-open', t.dataset.sheet === type));
+    if (type === 'recherche') setTimeout(() => $('#sheet-q').focus(), 50);
+  }
+  function fermerPanneau() {
+    if (!panneauOuvert) return;
+    panneauOuvert = null;
+    $('#sheet').hidden = true;
+    $('#sheet-overlay').hidden = true;
+    document.body.classList.remove('sheet-open');
+    document.querySelectorAll('#tabbar [data-sheet]').forEach(t => t.classList.remove('is-open'));
   }
 
   /* ---------- Toast ---------- */
@@ -2394,6 +2478,11 @@
       a.classList.toggle('is-active', seg[0] === 'rayon' && a.dataset.rayon === seg[1]);
     });
 
+    // Onglet actif (téléphone)
+    const onglet = seg[0] === undefined ? 'accueil' : ['rayon', 'selection', 'catalogue', 'marque'].includes(seg[0]) ? 'rayons' : seg[0] === 'recherche' ? 'recherche' : null;
+    document.querySelectorAll('#tabbar .tab').forEach(t => t.classList.toggle('is-active', t.dataset.tab === onglet));
+    fermerPanneau();
+
     // Barre panier fixe sur téléphone : uniquement sur les pages produits
     pageProduitsCourante = pageProduits;
     majBarres();
@@ -2533,9 +2622,17 @@
     $('#cart-bar-btn').addEventListener('click', ouvrirTiroir);
     $('#fob-bar-btn').addEventListener('click', ouvrirTiroir);
     $('#drawer-close').addEventListener('click', fermerTiroir);
+    // Barre d'onglets (téléphone)
+    document.querySelectorAll('#tabbar [data-sheet]').forEach(t => t.addEventListener('click', () => ouvrirPanneau(t.dataset.sheet)));
+    $('#tab-panier').addEventListener('click', () => { fermerPanneau(); $('#drawer').hidden ? ouvrirTiroir() : fermerTiroir(); });
+    $('#tabbar a[data-tab="accueil"]').addEventListener('click', () => { fermerPanneau(); fermerTiroir(); });
+    ['#sheet-close', '#sheet-overlay', '#sheet-handle'].forEach(s => $(s).addEventListener('click', fermerPanneau));
+    $('#sheet-body').addEventListener('click', e => { if (e.target.closest('a[href^="#"]')) fermerPanneau(); });
     $('#drawer-overlay').addEventListener('click', fermerTiroir);
     $('#drawer-body').addEventListener('click', e => {
       if (clicFob(e)) return;
+      const pas = e.target.closest('[data-dstep]');
+      if (pas) { const [r, t] = pas.dataset.dstep.split('|'); changerQuantite(r, t, +pas.dataset.d, { silencieux: true }); return; }
       const cle = e.target.dataset.remove;
       if (!cle) return;
       panier.delete(cle);
@@ -2550,7 +2647,8 @@
     });
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
-      if (!$('#drawer').hidden) fermerTiroir();
+      if (panneauOuvert) fermerPanneau();
+      else if (!$('#drawer').hidden) fermerTiroir();
       else if (!$('#chat').hidden) $('#chat-close').click();
     });
 
