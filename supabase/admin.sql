@@ -127,3 +127,38 @@ end;
 $$;
 revoke all on function public.admin_grilles() from public;
 grant execute on function public.admin_grilles() to authenticated;
+
+-- 7. « Piloter mon activité » : référencement déclaré par chaque client
+--    (permanent, alerte retour en stock, quantité par commande, forecast annuel, fréquence)
+create table if not exists public.site_referencement (
+  num_client  text not null,
+  reference   text not null,
+  permanent   boolean not null default false,
+  alerte      boolean not null default false,
+  qte_commande numeric,
+  unite       text check (unite in ('colis', 'palette')),
+  forecast_annuel numeric,          -- en pièces
+  frequence_jours integer,
+  maj_le      timestamptz not null default now(),
+  primary key (num_client, reference)
+);
+alter table public.site_referencement enable row level security;
+-- Les administrateurs voient tout ; chaque client ne verra que ses lignes quand les comptes clients existeront
+drop policy if exists site_referencement_admin on public.site_referencement;
+create policy site_referencement_admin on public.site_referencement
+  for all to authenticated using (public.est_admin()) with check (public.est_admin());
+
+-- Besoins agrégés pour les achats
+create or replace function public.admin_besoins()
+returns table (reference text, clients bigint, permanents bigint, alertes bigint, forecast_annuel numeric)
+language plpgsql stable security definer set search_path = public
+as $$
+begin
+  if not public.est_admin() then raise exception 'acces refuse'; end if;
+  return query
+  select r.reference, count(*), count(*) filter (where r.permanent), count(*) filter (where r.alerte), coalesce(sum(r.forecast_annuel), 0)
+  from public.site_referencement r group by r.reference;
+end;
+$$;
+revoke all on function public.admin_besoins() from public;
+grant execute on function public.admin_besoins() to authenticated;

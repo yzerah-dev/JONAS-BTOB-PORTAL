@@ -1572,3 +1572,50 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .adm-act .btn { margin-bottom: 4px; }
 .adm-info { position: relative; background: #FFFBEA; border-color: var(--jaune); }
 .adm-info__ico { position: absolute; right: 16px; top: 14px; font-size: 34px; }
+/* Piloter mon activité */
+.pil-head h1 { font-size: 34px; }
+.pil-head h1::after { content: ""; display: block; width: 56px; height: 6px; border-radius: 3px; background: var(--jaune); margin-top: 8px; }
+.pil-bandeau { margin-top: 14px; padding: 12px 16px; border-radius: 12px; background: #E9F9EE; border: 1.5px solid #34A853; font-weight: 700; }
+.pil-bandeau a { text-decoration: underline; }
+.pil-barre { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center; margin-top: 18px; }
+.pil-barre__act { display: flex; flex-wrap: wrap; gap: 8px; }
+.pil-ajout { margin-top: 12px; }
+.pil-ajout input { width: 100%; min-height: 48px; border: 2px solid var(--noir); border-radius: 10px; padding: 0 14px; font-size: 16px; }
+#pil-res { display: grid; gap: 4px; margin-top: 6px; }
+.pil-hit { width: 100%; background: var(--blanc); border: 1px solid var(--bordure); border-radius: 10px; padding: 8px; text-align: left; font: inherit; color: inherit; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.pil-hit img { width: 48px; height: 48px; object-fit: contain; }
+.pil-hit strong { display: block; font-size: 14px; }
+.pil-hit small { color: var(--gris-texte); font-size: 12px; }
+.pil-hit b { color: var(--rouge); white-space: nowrap; }
+.pil-liste { display: grid; gap: 12px; margin-top: 14px; }
+.pil-carte { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 12px; border: 1.5px solid var(--bordure); border-radius: 14px; background: var(--blanc); }
+.pil-carte.is-due { border-color: var(--rouge); box-shadow: inset 4px 0 0 var(--rouge); }
+.pil-carte.is-revenu { border-color: #34A853; box-shadow: inset 4px 0 0 #34A853; }
+.pil-carte__photo img { width: 96px; height: 96px; object-fit: contain; border-radius: 8px; }
+.pil-carte__nom { font-family: var(--font-titre); font-weight: 800; font-size: 16px; line-height: 1.2; display: block; }
+.pil-habitude, .pil-prochaine { font-size: 13px; margin-top: 4px; }
+.pil-habitude { color: var(--gris-texte); }
+.pil-prochaine { font-weight: 700; }
+.pil-retard { color: var(--rouge); }
+.pil-bientot { color: #C26A00; }
+.pil-cover { display: block; margin-top: 4px; font-size: 12px; color: var(--gris-texte); }
+.pil-cover--ko { color: var(--rouge); font-weight: 700; }
+.pil-carte__champs { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; align-items: end; padding-top: 10px; border-top: 1px dashed var(--bordure); }
+@media (min-width: 900px) {
+  .pil-carte { grid-template-columns: 110px minmax(0, 1.1fr) minmax(0, 1.6fr); align-items: start; }
+  .pil-carte__photo img { width: 110px; height: 110px; }
+  .pil-carte__champs { grid-column: auto; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 0; padding-top: 0; }
+}
+.pil-switch { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; border-radius: 10px; background: #F3F4F6; font-weight: 800; font-size: 13px; cursor: pointer; }
+.pil-switch input { width: 20px; height: 20px; accent-color: var(--noir); }
+.pil-switch--alerte { background: #FFF6D6; }
+.pil-switch--alerte input { accent-color: var(--rouge); }
+.pil-champ { display: grid; gap: 4px; font-size: 12px; font-weight: 800; color: var(--gris-texte); }
+.pil-champ input, .pil-champ select { min-height: 40px; border: 1.5px solid var(--bordure); border-radius: 8px; padding: 0 10px; font-size: 16px; font-weight: 700; color: var(--noir); background: var(--blanc); width: 100%; min-width: 0; }
+.pil-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pil-retirer { justify-self: start; font-size: 12px; color: var(--gris-texte); }
+.pil-rappel { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: var(--rouge); color: var(--blanc); font-size: 15px; }
+.pil-rappel svg { margin-left: auto; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
+.action--pilotage { background: var(--jaune); }
+.action--pilotage .action__icon { font-size: 26px; }
+.pdp-pil { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }

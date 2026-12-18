@@ -649,7 +649,7 @@
           return `<a href="#/rayon/${encodeURIComponent(o.id)}" class="sheet-rayon" ${img}><strong>${esc(o.nom)}</strong><small>${n} produit${n > 1 ? 's' : ''}</small></a>`;
         }).join('')}</div>
         <div class="sheet-liens">
-          <a href="#/arrivages">🚚 Arrivages</a><a href="#/selection/nouveautes">Nouveautés</a><a href="#/selection/top-ub">Meilleures ventes</a>
+          <a href="#/pilotage">🎯 Piloter mon activité</a><a href="#/arrivages">🚚 Arrivages</a><a href="#/selection/nouveautes">Nouveautés</a><a href="#/selection/top-ub">Meilleures ventes</a>
           <a href="#/reassort">Réassort Express</a><a href="#/import">Import / export Excel</a><a href="#/stats">Mes statistiques</a>
         </div>`;
     } else if (type === 'recherche') {
@@ -879,8 +879,15 @@
           </div>
         </section>
 
+        ${(() => { const r = resumePilotage(); return r.aRecommander.length || r.revenus.length ? `
+        <a href="#/pilotage" class="pil-rappel">⏰ <strong>Piloter mon activité</strong> · ${[r.aRecommander.length ? `${r.aRecommander.length} produit${r.aRecommander.length > 1 ? 's' : ''} à recommander` : '', r.revenus.length ? `${r.revenus.length} de retour en stock` : ''].filter(Boolean).join(' · ')} ${ICONES.chevron}</a>` : ''; })()}
         <!-- Cartes d'action -->
         <div class="actions">
+          <a href="#/pilotage" class="action action--wide action--pilotage">
+            <span class="action__icon">🎯</span>
+            <span><span class="action__title">Piloter mon activité</span><br><span class="action__sub">Permanents, alertes de retour en stock, forecast, rappels de commande</span></span>
+            <span class="action__chev">${ICONES.chevron}</span>
+          </a>
           <a href="#/stats" class="action action--wide action--stats">
             <span class="action__icon">${ICONES.graph}</span>
             <span><span class="action__title">Mes statistiques</span><br><span class="action__sub">Mes commandes et conseil de réassort</span></span>
@@ -1530,8 +1537,15 @@
               <div class="pdp__buy">
                 ${enFob ? blocAchatFob(p)
                   : visibleHorsFob(p) ? blocAchat(p)
+                  : !p.fobSeulement && enRupture(p) ? `<div class="empty"><strong>En rupture de stock</strong>${p.arrivage ? ligneArrivage(p) : 'Activez l\'alerte : nous vous prévenons dès son retour.'}</div>`
                   : `<div class="empty">Ce produit se commande en FOB.<br><button type="button" class="btn btn--black" data-mode="fob" style="margin-top:12px">Passer en mode FOB</button></div>`}
               </div>
+              ${!p.fobSeulement ? (() => { const r = chargerPilotage().refs[p.ref]; return `
+              <div class="pdp-pil">
+                <button type="button" class="btn btn--sm ${r?.alerte ? 'btn--black' : 'btn--outline'}" data-pdp-pil="alerte">🔔 ${r?.alerte ? 'Alerte retour en stock activée' : 'M\'alerter du retour en stock'}</button>
+                <button type="button" class="btn btn--sm ${r ? 'btn--black' : 'btn--outline'}" data-pdp-pil="suivre">🎯 ${r ? 'Dans mon référencement' : 'Ajouter à mon référencement'}</button>
+                ${r ? '<a href="#/pilotage" class="bo-link">Piloter</a>' : ''}
+              </div>`; })() : ''}
 
               ${p.description ? `<h2 class="pdp__h2">Description</h2><p class="pdp__desc">${esc(p.description)}</p>` : ''}
 
@@ -2223,6 +2237,43 @@
     } catch (e) { toast('Référencement indisponible : ' + (e.message || 'erreur')); }
   }
 
+  /** Besoins exprimés par les clients dans « Piloter mon activité » (démo : ce navigateur ; production : site_referencement). */
+  function besoinsClients() {
+    const parRef = {};
+    const ajouter = (num, refs) => Object.entries(refs || {}).forEach(([ref, x]) => {
+      const b = (parRef[ref] = parRef[ref] || { ref, clients: new Set(), permanents: 0, alertes: 0, forecast: 0 });
+      b.clients.add(num); if (x.permanent) b.permanents++; if (x.alerte) b.alertes++; b.forecast += +x.forecast || 0;
+    });
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('jonas-pilotage-')) ajouter(k.slice(15), JSON.parse(localStorage.getItem(k)).refs); } } catch { /* ignoré */ }
+    return Object.values(parRef).filter(b => produitsParRef.has(b.ref)).map(b => {
+      const p = produitsParRef.get(b.ref), dispo = (p.stockDispo || 0) + (p.arrivage?.qte || 0);
+      return { ...b, p, nbClients: b.clients.size, couverture: b.forecast ? dispo / (b.forecast / 12) : null };
+    }).sort((a, b) => (a.couverture ?? 999) - (b.couverture ?? 999) || b.forecast - a.forecast);
+  }
+  function vueBesoins() {
+    const l = besoinsClients();
+    const tot = l.reduce((t, b) => t + b.forecast * (b.p.prixUnitaire || 0), 0);
+    return `
+      <div class="bo-dash">
+        <div class="bo-tuile bo-tuile--noir"><span class="bo-tuile__ico">📦</span><strong>${l.length}</strong><span>produits suivis par les clients</span></div>
+        <div class="bo-tuile bo-tuile--jaune"><span class="bo-tuile__ico">📈</span><strong>${eurK(tot)}</strong><span>forecast annuel cumulé</span></div>
+        <div class="bo-tuile bo-tuile--rouge"><span class="bo-tuile__ico">⚠️</span><strong>${l.filter(b => b.couverture != null && b.couverture < 2).length}</strong><span>stock + arrivages &lt; 2 mois de forecast</span></div>
+        <div class="bo-tuile"><span class="bo-tuile__ico">🔔</span><strong>${l.reduce((t, b) => t + b.alertes, 0)}</strong><span>alertes retour en stock</span></div>
+      </div>
+      <p class="bo-hint" style="margin-top:12px">Ce que les clients ont déclaré dans « Piloter mon activité » : à prendre en compte dans les achats. Démo : clients de ce navigateur ; en ligne : tous les clients (table Supabase site_referencement).</p>
+      <div class="table-wrap"><table class="table bo-prix">
+        <thead><tr><th>Produit</th><th>Clients</th><th>Permanent chez</th><th>Alertes</th><th>Forecast annuel</th><th>Stock + arrivages</th><th>Couverture</th></tr></thead>
+        <tbody>${l.slice(0, 200).map(b => `<tr>
+          <td><strong>${esc(b.p.designation)}</strong><br><small>${esc(b.ref)}${enRupture(b.p) ? ' · <b class="bo-ko">en rupture</b>' : ''}</small></td>
+          <td>${b.nbClients}</td><td>${b.permanents}</td><td>${b.alertes ? `🔔 ${b.alertes}` : '—'}</td>
+          <td>${b.forecast ? fmtNb(b.forecast) + ' pces' : '—'}</td>
+          <td>${fmtNb((b.p.stockDispo || 0))}${b.p.arrivage ? ` + ${fmtNb(b.p.arrivage.qte)}` : ''}</td>
+          <td class="${b.couverture != null && b.couverture < 2 ? 'bo-ko' : ''}">${b.couverture == null ? '—' : `${Math.min(99, b.couverture).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} mois`}</td>
+        </tr>`).join('') || '<tr><td colspan="7">Aucun besoin déclaré pour le moment.</td></tr>'}</tbody>
+      </table></div>
+      <button type="button" class="btn btn--sm btn--black" data-bo="besoins-export" style="margin-top:12px">⬇ Exporter pour les achats</button>`;
+  }
+
   /** Listes du tableau de bord. */
   const LISTES_ADMIN = {
     enligne: { titre: 'Produits en ligne', aide: 'Visibles par le client connecté (hors FOB).', filtre: p => visibleHorsFob(p) },
@@ -2285,7 +2336,7 @@
   }
 
   function rendreAdmin() {
-    const vues = { accueil: 'Tableau de bord', clients: 'Clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', reglages: 'Ports & clients', apercu: 'Aperçu client' };
+    const vues = { accueil: 'Tableau de bord', clients: 'Clients', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', reglages: 'Ports & clients', apercu: 'Aperçu client' };
     if (['produits', 'prix'].includes(bo.vue)) chargerGrilles();
     let contenu = '';
 
@@ -2481,6 +2532,7 @@
       ];
       const raccourcis = [
         ['clients', '🧑‍💼', 'Clients', 'Groupes, e-mails, connexions, CA, objectifs, référencement'],
+        ['besoins', '📦', 'Besoins clients', 'Forecasts, permanents, alertes : pour les achats'],
         ['onglets', '🗂️', 'Rayons & emplacements', 'Créer un rayon, changer sa photo, glisser les produits'],
         ['produits', '✏️', 'Fiche produit', 'Photos, pastille, PVC, prix, clients, FOB'],
         ['groupes', '👥', 'Groupes de produits', 'Réserver une gamme à certains clients'],
@@ -2507,6 +2559,7 @@
     }
 
     if (bo.vue === 'clients') contenu = vueClients();
+    if (bo.vue === 'besoins') contenu = vueBesoins();
 
     if (bo.vue === 'liste') {
       const L = LISTES_ADMIN[bo.liste] || LISTES_ADMIN.enligne;
@@ -2812,6 +2865,12 @@
         telechargerFichier('presentation.json', new Blob([JSON.stringify(pres, null, 2)], { type: 'application/json' })); return;
       case 'xl-export': exporterAdminExcel(); return;
       case 'c-export': exporterClients(); return;
+      case 'besoins-export': {
+        const l = besoinsClients();
+        exporterExcel(`besoins-clients-${dateFichier()}.xlsx`, [{ nom: 'Besoins clients', lignes: [['Référence', 'Désignation', 'Clients', 'Permanent chez', 'Alertes retour en stock', 'Forecast annuel (pces)', 'Stock dispo', 'Arrivage (pces)', 'Couverture (mois)'],
+          ...l.map(b => [b.ref, b.p.designation, b.nbClients, b.permanents, b.alertes, b.forecast, b.p.stockDispo ?? '', b.p.arrivage?.qte ?? '', b.couverture == null ? '' : Math.round(b.couverture * 10) / 10])], largeurs: [14, 44, 8, 10, 10, 12, 10, 10, 10] }]);
+        return;
+      }
       case 'c-emails': exporterClients(true); return;
       case 'c-ref': exporterReferencement(arg); return;
       case 'c-apercu': {
@@ -3056,6 +3115,192 @@
     try { sauverPresentation(); localStorage.getItem(CLE_PRESENTATION); } catch { toast('Mémoire du navigateur pleine : téléchargez les réglages'); }
     appliquerReglages(); construireNavigation(); rendreAdmin();
   }
+
+  /* =========================================================
+     Piloter mon activité (#/pilotage) — le référencement du client :
+     produits permanents, alertes de retour en stock, quantité par commande,
+     forecast annuel, fréquence de commande → rappels, et prévisions pour les achats Jonas.
+     Démo : enregistré dans ce navigateur. Production : table Supabase site_referencement.
+     ========================================================= */
+  const FREQUENCES = { 7: 'Chaque semaine', 14: 'Toutes les 2 semaines', 30: 'Chaque mois', 60: 'Tous les 2 mois', 90: 'Chaque trimestre', 180: 'Chaque semestre', 365: 'Une fois par an' };
+  const clePilotage = () => 'jonas-pilotage-' + (data.client.numClient || 'client');
+  let pilotage = null;
+  function chargerPilotage() {
+    if (pilotage) return pilotage;
+    try { pilotage = JSON.parse(localStorage.getItem(clePilotage()) || 'null'); } catch { pilotage = null; }
+    if (!pilotage) {
+      // Première visite : le référencement part de l'historique de commandes
+      pilotage = { refs: {} };
+      historique.forEach(c => c.lignes.forEach(l => { if (produitsParRef.has(l.ref)) pilotage.refs[l.ref] = pilotage.refs[l.ref] || {}; }));
+    }
+    return pilotage;
+  }
+  function sauverPilotage() { try { localStorage.setItem(clePilotage(), JSON.stringify(pilotage)); } catch { /* ignoré */ } }
+
+  /** Ce que dit l'historique d'un produit : dernière commande, quantité habituelle, fréquence constatée, volume annuel. */
+  function habitudes(ref) {
+    const cdes = historique.filter(c => c.lignes.some(l => l.ref === ref)).sort((a, b) => a.date.localeCompare(b.date));
+    if (!cdes.length) return null;
+    const lignes = cdes.map(c => c.lignes.find(l => l.ref === ref));
+    const unite = lignes[lignes.length - 1].type;
+    const qtes = lignes.filter(l => l.type === unite).map(l => l.qte).sort((a, b) => a - b);
+    const ecarts = cdes.slice(1).map((c, i) => (new Date(c.date) - new Date(cdes[i].date)) / 864e5);
+    const freq = ecarts.length ? Math.round(ecarts.reduce((a, b) => a + b, 0) / ecarts.length) : null;
+    const p = produitsParRef.get(ref);
+    const pcs = lignes.reduce((t, l) => t + l.qte * ((l.type === 'palette' ? p?.piecesPalette : p?.piecesColis) || 0), 0);
+    const jours = Math.max(30, (Date.now() - new Date(cdes[0].date)) / 864e5);
+    return { derniere: cdes[cdes.length - 1].date, nb: cdes.length, unite, qte: qtes[Math.floor(qtes.length / 2)], freq, piecesAn: Math.round(pcs / jours * 365) };
+  }
+  const freqProche = j => j == null ? null : +Object.keys(FREQUENCES).reduce((a, b) => Math.abs(b - j) < Math.abs(a - j) ? b : a);
+
+  /** État d'une ligne du référencement : prochaine commande, retard, alerte de retour en stock. */
+  function etatPilotage(ref) {
+    const p = produitsParRef.get(ref), r = chargerPilotage().refs[ref] || {}, h = habitudes(ref);
+    const freq = r.frequence || freqProche(h?.freq);
+    const derniere = r.derniereCommande || h?.derniere;
+    const prochaine = freq && derniere ? new Date(new Date(derniere).getTime() + freq * 864e5) : null;
+    const jours = prochaine ? Math.round((prochaine - Date.now()) / 864e5) : null;
+    const dispo = p && !enRupture(p);
+    return { p, r, h, freq, prochaine, jours, aRecommander: jours != null && jours <= 7 && dispo,
+      revenu: !!r.alerte && dispo && r.ruptureVue, enAttente: !!r.alerte && !dispo };
+  }
+  function resumePilotage() {
+    const refs = Object.keys(chargerPilotage().refs).filter(x => produitsParRef.has(x));
+    const etats = refs.map(etatPilotage);
+    return { refs, etats, aRecommander: etats.filter(e => e.aRecommander), revenus: etats.filter(e => e.revenu), alertes: etats.filter(e => e.r.alerte) };
+  }
+
+  function pagePilotage() {
+    const pil = chargerPilotage();
+    // Une alerte posée sur un produit en rupture se souvient de la rupture (pour savoir quand il revient)
+    Object.entries(pil.refs).forEach(([ref, r]) => { const p = produitsParRef.get(ref); if (r.alerte && p && enRupture(p)) r.ruptureVue = true; });
+    sauverPilotage();
+    const res = resumePilotage();
+    const filtre = bo.pfiltre || 'tous';
+    const lignes = res.etats.filter(e => filtre === 'tous' || (filtre === 'permanents' && e.r.permanent) || (filtre === 'recommander' && e.aRecommander) || (filtre === 'alertes' && e.r.alerte))
+      .sort((a, b) => (b.aRecommander - a.aRecommander) || (b.revenu - a.revenu) || ((a.jours ?? 9999) - (b.jours ?? 9999)));
+    const forecastEur = res.etats.reduce((t, e) => t + (e.r.forecast || 0) * (e.p.prixUnitaire || 0), 0);
+    const fmtJ = e => e.jours == null ? '—' : e.jours < 0 ? `<b class="pil-retard">en retard de ${-e.jours} j</b>` : e.jours <= 7 ? `<b class="pil-bientot">dans ${e.jours} j</b>` : `le ${e.prochaine.toLocaleDateString('fr-FR')}`;
+    const couverture = e => {
+      if (!e.r.forecast) return '';
+      const mois = ((e.p.stockDispo || 0) + (e.p.arrivage?.qte || 0)) / (e.r.forecast / 12);
+      return mois < 2 ? `<small class="pil-cover pil-cover--ko">Stock Jonas : ${mois < .1 ? 'aucune couverture' : `${mois.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} mois`} de votre forecast — signalé aux achats</small>` : `<small class="pil-cover">Stock Jonas : ${Math.min(24, Math.round(mois))}${mois > 24 ? '+' : ''} mois de votre forecast</small>`;
+    };
+    app.innerHTML = `
+      <div class="container">
+        <div class="page-head pil-head">
+          <div><h1>Piloter mon activité</h1>
+          <p>Votre référencement : dites-nous ce qui est permanent chez vous, vos quantités, votre forecast et votre rythme de commande.
+          Nous vous rappelons quand recommander, nous vous prévenons quand un produit revient, et Jonas en tient compte dans ses achats.</p></div>
+        </div>
+        <div class="bo-dash">
+          <button type="button" class="bo-tuile bo-tuile--noir" data-pf="tous"><span class="bo-tuile__ico">📋</span><strong>${res.refs.length}</strong><span>produits suivis</span></button>
+          <button type="button" class="bo-tuile bo-tuile--rouge" data-pf="recommander"><span class="bo-tuile__ico">⏰</span><strong>${res.aRecommander.length}</strong><span>à recommander</span></button>
+          <button type="button" class="bo-tuile bo-tuile--jaune" data-pf="alertes"><span class="bo-tuile__ico">🔔</span><strong>${res.alertes.length}</strong><span>alertes retour en stock${res.revenus.length ? ` · ${res.revenus.length} revenu${res.revenus.length > 1 ? 's' : ''}` : ''}</span></button>
+          <div class="bo-tuile"><span class="bo-tuile__ico">📈</span><strong>${eurK(forecastEur)}</strong><span>forecast annuel HT</span></div>
+        </div>
+        ${res.revenus.length ? `<div class="pil-bandeau">🔔 De retour en stock : ${res.revenus.map(e => `<a href="#/produit/${encodeURIComponent(e.p.ref)}">${esc(e.p.designation)}</a>`).join(', ')}</div>` : ''}
+        <div class="pil-barre">
+          <div class="chips">${[['tous', 'Tous'], ['permanents', 'Permanents'], ['recommander', 'À recommander'], ['alertes', 'Alertes']].map(([k, l]) => `<button type="button" class="chip" data-pf="${k}" aria-pressed="${k === filtre}">${l}</button>`).join('')}</div>
+          <div class="pil-barre__act">
+            ${res.aRecommander.length ? `<button type="button" class="btn btn--sm btn--red" id="pil-panier">🛒 Mettre au panier ce qui est à recommander</button>` : ''}
+            <button type="button" class="btn btn--sm btn--black" id="pil-export">⬇ Excel</button>
+            <label class="btn btn--sm btn--outline bo-file">⬆ Importer<input type="file" accept=".xlsx,.xls,.csv" id="pil-import"></label>
+          </div>
+        </div>
+        <div class="pil-ajout">
+          <input type="search" id="pil-q" placeholder="Ajouter un produit à mon référencement : nom, référence, EAN…" autocomplete="off">
+          <div id="pil-res"></div>
+        </div>
+        <div class="pil-liste">
+          ${lignes.map(e => {
+            const { p, r, h } = e;
+            const unite = r.unite || h?.unite || 'colis';
+            return `
+            <article class="pil-carte ${e.aRecommander ? 'is-due' : ''} ${e.revenu ? 'is-revenu' : ''}" data-ref="${esc(p.ref)}">
+              <a href="#/produit/${encodeURIComponent(p.ref)}" class="pil-carte__photo"><img src="${esc(photoPrincipale(p))}" alt="" loading="lazy"></a>
+              <div class="pil-carte__info">
+                <p class="card__brand">${esc(p.marque || '')}</p>
+                <a href="#/produit/${encodeURIComponent(p.ref)}" class="pil-carte__nom">${esc(p.designation)}</a>
+                <p class="card__ref">Réf. ${esc(p.ref)} · ${enRupture(p) ? '<b class="pil-retard">en rupture</b>' : `${fmtNb(p.stockDispo)} pces en stock`}${p.arrivage ? ' · ' + ligneArrivage(p, true).replace(/<\/?p[^>]*>/g, '') : ''}</p>
+                ${h ? `<p class="pil-habitude">Votre habitude : ${h.qte} ${unite}${h.qte > 1 && unite === 'colis' ? '' : h.qte > 1 ? 's' : ''} ${h.freq ? `tous les ${h.freq} jours` : ''} · ${h.nb} commande${h.nb > 1 ? 's' : ''} · dernière le ${new Date(h.derniere).toLocaleDateString('fr-FR')}</p>` : '<p class="pil-habitude">Pas encore commandé : renseignez votre besoin.</p>'}
+                <p class="pil-prochaine">Prochaine commande : ${fmtJ(e)}</p>
+                ${couverture(e)}
+              </div>
+              <div class="pil-carte__champs">
+                <label class="pil-switch"><input type="checkbox" data-pil="permanent" ${r.permanent ? 'checked' : ''}><span>Permanent</span></label>
+                <label class="pil-switch pil-switch--alerte"><input type="checkbox" data-pil="alerte" ${r.alerte ? 'checked' : ''}><span>🔔 M'alerter du retour en stock</span></label>
+                <label class="pil-champ">Qté par commande
+                  <span class="pil-duo"><input type="number" min="0" inputmode="numeric" data-pil="qte" value="${r.qte ?? ''}" placeholder="${h?.qte ?? ''}">
+                  <select data-pil="unite"><option ${unite === 'colis' ? 'selected' : ''}>colis</option><option value="palette" ${unite === 'palette' ? 'selected' : ''}>palette</option></select></span>
+                </label>
+                <label class="pil-champ">Forecast annuel (pièces)
+                  <input type="number" min="0" inputmode="numeric" data-pil="forecast" value="${r.forecast ?? ''}" placeholder="${h?.piecesAn ?? ''}">
+                </label>
+                <label class="pil-champ">Fréquence de commande
+                  <select data-pil="frequence"><option value="">${h?.freq ? `Auto (${FREQUENCES[freqProche(h.freq)].toLowerCase()})` : '—'}</option>${Object.entries(FREQUENCES).map(([j, l]) => `<option value="${j}" ${+r.frequence === +j ? 'selected' : ''}>${l}</option>`).join('')}</select>
+                </label>
+                <button type="button" class="bo-link pil-retirer" data-pil-retirer>Retirer de mon référencement</button>
+              </div>
+            </article>`; }).join('') || '<div class="empty"><strong>Rien ici pour le moment</strong>Ajoutez des produits avec la recherche ci-dessus, ou depuis une fiche produit.</div>'}
+        </div>
+        <p class="demo-note">Démo : vos réglages sont enregistrés dans ce navigateur. En production, ils seront transmis à Jonas (prévisions d'achat) et vous recevrez les rappels et alertes par notification ou e-mail.</p>
+      </div>`;
+
+    const maj = (ref, k, v) => { const r = (pil.refs[ref] = pil.refs[ref] || {}); if (v === '' || v == null || v === false) delete r[k]; else r[k] = v; if (k === 'alerte' && v && enRupture(produitsParRef.get(ref))) r.ruptureVue = true; sauverPilotage(); };
+    app.querySelectorAll('[data-pf]').forEach(b => b.addEventListener('click', () => { bo.pfiltre = b.dataset.pf; pagePilotage(); }));
+    app.querySelector('.pil-liste').addEventListener('change', e => {
+      const t = e.target.closest('[data-pil]'); if (!t) return;
+      const ref = t.closest('[data-ref]').dataset.ref, k = t.dataset.pil;
+      maj(ref, k, t.type === 'checkbox' ? t.checked : ['qte', 'forecast', 'frequence'].includes(k) ? (t.value === '' ? '' : +t.value) : t.value);
+      toast(k === 'alerte' && t.checked ? 'Alerte activée : vous serez prévenu du retour en stock' : 'Enregistré');
+      if (['frequence', 'forecast', 'permanent', 'alerte'].includes(k)) pagePilotage();
+    });
+    app.querySelector('.pil-liste').addEventListener('click', e => {
+      if (!e.target.closest('[data-pil-retirer]')) return;
+      delete pil.refs[e.target.closest('[data-ref]').dataset.ref]; sauverPilotage(); pagePilotage();
+    });
+    const champ = $('#pil-q'), zone = $('#pil-res');
+    champ.addEventListener('input', () => {
+      const q = champ.value.trim();
+      zone.innerHTML = q.length < 2 ? '' : rechercher(q).filter(p => visiblePourClient(p) && !p.fobSeulement).slice(0, 6).map(p => `
+        <button type="button" class="sheet-hit pil-hit" data-add="${esc(p.ref)}"><img src="${esc(photoPrincipale(p))}" alt=""><span><strong>${esc(p.designation)}</strong><small>Réf. ${esc(p.ref)}${enRupture(p) ? ' · en rupture' : ''}</small></span><b>${pil.refs[p.ref] ? '✓' : '+ Ajouter'}</b></button>`).join('');
+    });
+    zone.addEventListener('click', e => { const b = e.target.closest('[data-add]'); if (!b) return; pil.refs[b.dataset.add] = pil.refs[b.dataset.add] || {}; sauverPilotage(); toast('Ajouté à mon référencement'); pagePilotage(); });
+    $('#pil-panier')?.addEventListener('click', () => {
+      let n = 0;
+      res.aRecommander.forEach(e => { const unite = e.r.unite || e.h?.unite || 'colis'; const q = e.r.qte || e.h?.qte || 1; if (peutAjouter(e.p, unite)) { changerQuantite(e.p.ref, unite, q, { silencieux: true }); n++; } });
+      toast(`${n} produit${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} au panier`);
+    });
+    $('#pil-export').addEventListener('click', () => {
+      const t = [['Référence', 'Désignation', 'Permanent', 'Alerte retour en stock', 'Qté par commande', 'Unité', 'Forecast annuel (pièces)', 'Fréquence (jours)', 'Prochaine commande', 'Stock Jonas (pces)', 'Arrivage']];
+      res.etats.forEach(e => t.push([e.p.ref, e.p.designation, e.r.permanent ? 'oui' : '', e.r.alerte ? 'oui' : '', e.r.qte ?? e.h?.qte ?? '', e.r.unite || e.h?.unite || 'colis', e.r.forecast ?? '', e.r.frequence || freqProche(e.h?.freq) || '',
+        e.prochaine ? e.prochaine.toLocaleDateString('fr-FR') : '', e.p.stockDispo ?? '', e.p.arrivage ? (arrivageDate(e.p.arrivage) ? fmtDateArr(e.p.arrivage.date) : 'à confirmer') : '']));
+      exporterExcel(`mon-referencement-${dateFichier()}.xlsx`, [{ nom: 'Mon référencement', lignes: t, largeurs: [14, 44, 10, 12, 10, 9, 14, 12, 14, 12, 14] }]);
+    });
+    $('#pil-import').addEventListener('change', async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        const l = await lireTableur(f), tete = (l[0] || []).map(x => normaliser(String(x)));
+        const c = n => tete.findIndex(h => h.startsWith(n));
+        let n = 0;
+        l.slice(1).forEach(x => {
+          const ref = String(x[c('reference')] ?? '').trim(); if (!produitsParRef.has(ref)) return;
+          const r = (pil.refs[ref] = pil.refs[ref] || {});
+          const v = k => (k >= 0 ? String(x[k] ?? '').trim() : '');
+          if (v(c('permanent'))) r.permanent = OUI(v(c('permanent')));
+          if (v(c('alerte'))) r.alerte = OUI(v(c('alerte')));
+          if (v(c('qte par'))) r.qte = +v(c('qte par')) || undefined;
+          if (v(c('unite'))) r.unite = /pal/i.test(v(c('unite'))) ? 'palette' : 'colis';
+          if (v(c('forecast'))) r.forecast = +v(c('forecast')) || undefined;
+          if (v(c('frequence'))) r.frequence = freqProche(+v(c('frequence'))) || undefined;
+          n++;
+        });
+        sauverPilotage(); toast(`${n} produit${n > 1 ? 's' : ''} mis à jour`); pagePilotage();
+      } catch { toast('Fichier illisible'); }
+    });
+  }
+  const eurK = n => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n || 0);
 
   /* ---------- Arrivages : produits attendus, avec leur date d'arrivée ---------- */
   function pageArrivages(mois) {
@@ -3328,6 +3573,7 @@
             <div><span>Mise à jour du stock</span><strong>Chaque soir à 20 h</strong></div>
           </div>
           <div class="panel__row">
+            <a href="#/pilotage" class="btn btn--red">Piloter mon activité</a>
             <a href="#/stats" class="btn btn--black">Mes statistiques</a>
             <a href="#/reassort" class="btn btn--red">Réassort Express</a>
           </div>
@@ -3373,6 +3619,7 @@
       case 'admin': pageAdmin(); break;
       case 'stats': pageStats(); pageProduits = true; break;
       case 'arrivages': pageArrivages(params.get('m')); pageProduits = true; break;
+      case 'pilotage': pagePilotage(); break;
       case 'mentions': pageTexte('Mentions légales'); break;
       case 'cgv': pageTexte('Conditions générales de vente'); break;
       default: pageIntrouvable();
@@ -3597,6 +3844,15 @@
     $('#wa-link').href = `https://wa.me/${CONFIG.numeroWhatsApp}`;
     $('#wa-link').setAttribute('aria-label', 'Contacter mon commercial sur WhatsApp');
 
+    // Fiche produit : alerte de retour en stock / ajout au référencement
+    app.addEventListener('click', e => {
+      const b = e.target.closest('[data-pdp-pil]'); if (!b) return;
+      const ref = decodeURIComponent(location.hash.split('/')[2] || ''); const pil = chargerPilotage();
+      const r = (pil.refs[ref] = pil.refs[ref] || {});
+      if (b.dataset.pdpPil === 'alerte') { r.alerte = !r.alerte; if (r.alerte && enRupture(produitsParRef.get(ref))) r.ruptureVue = true; toast(r.alerte ? 'Alerte activée : vous serez prévenu du retour en stock' : 'Alerte désactivée'); }
+      else toast('Ajouté à mon référencement');
+      sauverPilotage(); router();
+    });
     window.addEventListener('hashchange', router);
     // Retour de la connexion Google : ?admin=1&code=… → échange du code puis espace administrateur
     if (new URLSearchParams(location.search).has('admin')) {
