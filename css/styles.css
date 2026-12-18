@@ -1227,3 +1227,19 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
   .rayon-banner__kicker { font-size: 10px; }
   .toolbar { margin-top: 10px; gap: 8px; }
 }
+/* Téléphone : photo plus grande, boutons − / + plus discrets */
+@media (max-width: 639px) {
+  .grid > .card:not(:has(.card__photo--fob)) { grid-template-columns: 140px minmax(0, 1fr); }
+  .grid > .card:not(:has(.card__photo--fob)) .card__photo { width: 140px; }
+  .grid .stepper, .grid .buy--single .stepper { height: 30px; grid-template-columns: 30px 1fr 30px; }
+  .grid .stepper button, .grid .buy--single .stepper button { width: 30px; height: 30px; font-size: 17px; }
+  .grid .stepper output { font-size: 15px; }
+  .grid .buy__block { padding: 7px 8px; gap: 4px; }
+  .grid .buy__block--colis .buy__price, .grid .buy__block--palette .buy__price, .grid .tier .buy__price { font-size: 17px; }
+  .grid .buy__qty { font-size: 13px; }
+  .grid .buy__qty svg { font-size: 16px; }
+}
+@media (max-width: 359px) {
+  .grid > .card:not(:has(.card__photo--fob)) { grid-template-columns: 112px minmax(0, 1fr); }
+  .grid > .card:not(:has(.card__photo--fob)) .card__photo { width: 112px; }
+}
