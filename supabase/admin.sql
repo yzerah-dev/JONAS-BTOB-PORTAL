@@ -299,3 +299,10 @@ begin
 end; $$;
 revoke all on function public.admin_caisse_statut(bigint, text) from public;
 grant execute on function public.admin_caisse_statut(bigint, text) to authenticated;
+
+-- 10. Activité des clients et archivage des inactifs (36 mois sans commande)
+--     Données initiales : historique ERP complet (tools/activite_clients.py) ; ensuite mises à jour
+--     chaque nuit à partir de lea_commandes (tâche pg_cron « archiver-clients-inactifs », 3 h 47).
+--     Voir la migration « site_archivage_clients » : table site_activite_clients, fonctions
+--     archiver_clients_inactifs(mois), admin_archiver_client(num, 'archive' | 'actif' | 'auto'),
+--     et admin_clients() qui renvoie derniere_commande, archive, archive_force, nb_commandes_total.

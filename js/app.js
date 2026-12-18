@@ -2151,7 +2151,8 @@
   }
   function clientsFiltres() {
     const q = normaliser(bo.cq || ''), cat = bo.ccat || '';
-    let l = (admin.clients || []).filter(c => (!cat || c.categorie === cat) && (!q || normaliser([c.num_client, c.societe, c.ville, c.email, c.identifiant, c.commercial].join(' ')).includes(q)));
+    const arch = bo.carch || 'actifs';
+    let l = (admin.clients || []).filter(c => (arch === 'tous' || (arch === 'archives') === !!c.archive) && (!cat || c.categorie === cat) && (!q || normaliser([c.num_client, c.societe, c.ville, c.email, c.identifiant, c.commercial].join(' ')).includes(q)));
     if (bo.cact === 'actifs') l = l.filter(c => +c.ca_12_mois > 0);
     if (bo.cact === 'connectes') l = l.filter(c => c.derniere_connexion);
     if (bo.cact === 'sansmail') l = l.filter(c => !c.email);
@@ -2177,17 +2178,18 @@
       <div class="bo-dash bo-dash--3">
         <div class="bo-tuile bo-tuile--noir"><span class="bo-tuile__ico">🧑‍💼</span><strong>${l.length.toLocaleString('fr-FR')}</strong><span>clients</span></div>
         <div class="bo-tuile bo-tuile--jaune"><span class="bo-tuile__ico">💶</span><strong>${eur0(caTot)}</strong><span>CA 12 mois</span></div>
-        <div class="bo-tuile"><span class="bo-tuile__ico">📧</span><strong>${l.filter(c => c.email).length.toLocaleString('fr-FR')}</strong><span>avec e-mail</span></div>
+        <button type="button" class="bo-tuile" data-bo="c-arch" data-arg="${(bo.carch || 'actifs') === 'archives' ? 'actifs' : 'archives'}"><span class="bo-tuile__ico">🗄️</span><strong>${(admin.clients || []).filter(c => c.archive).length.toLocaleString('fr-FR')}</strong><span>${(bo.carch || 'actifs') === 'archives' ? 'archivés · voir les actifs' : 'archivés (sans commande depuis 36 mois)'}</span></button>
       </div>
       <div class="adm-filtres">
         <input type="search" data-boc="c-q" value="${esc(bo.cq || '')}" placeholder="Nom, code, ville, e-mail…">
         <select data-boc="c-cat"><option value="">Tous les groupes</option>${cats.map(c => `<option ${c === bo.ccat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+        <select data-boc="c-archsel">${[['actifs', 'Clients actifs'], ['archives', 'Archivés'], ['tous', 'Actifs + archivés']].map(([k, t]) => `<option value="${k}" ${k === (bo.carch || 'actifs') ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <select data-boc="c-act">${[['', 'Tous'], ['actifs', 'Avec CA'], ['connectes', 'Déjà connectés'], ['sansmail', 'Sans e-mail']].map(([k, t]) => `<option value="${k}" ${k === (bo.cact || '') ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <button type="button" class="btn btn--sm btn--black" data-bo="c-export">⬇ Exporter la liste</button>
         <button type="button" class="btn btn--sm btn--red" data-bo="c-emails">📣 E-mails pour une campagne</button>
       </div>
       <div class="table-wrap"><table class="table adm-clients">
-        <thead><tr><th>Client</th><th>Groupe</th><th>Identifiant / e-mail</th><th>Dernière connexion</th><th>CA 12 mois</th><th>Objectif annuel</th><th></th></tr></thead>
+        <thead><tr><th>Client</th><th>Groupe</th><th>Identifiant / e-mail</th><th>Dernière connexion</th><th>CA 12 mois · dernière commande</th><th>Objectif annuel</th><th></th></tr></thead>
         <tbody>${l.slice(0, 150).map(c => {
           const obj = +c.objectif_annuel || 0, pct = obj ? Math.min(100, Math.round((+c.ca_12_mois || 0) / obj * 100)) : null;
           return `<tr>
@@ -2195,9 +2197,10 @@
             <td><span class="tag">${esc(c.categorie || '—')}</span></td>
             <td><input type="text" class="adm-in" data-boc="c-ident" data-arg="${esc(c.num_client)}" value="${esc(c.identifiant || '')}" placeholder="identifiant"><input type="email" class="adm-in" data-boc="c-mail" data-arg="${esc(c.num_client)}" value="${esc(c.email || '')}" placeholder="e-mail"></td>
             <td>${c.derniere_connexion ? new Date(c.derniere_connexion).toLocaleDateString('fr-FR') : '<span class="bo-na">jamais</span>'}</td>
-            <td><strong>${eur0(+c.ca_12_mois)}</strong><small>${c.nb_commandes} cde${c.nb_commandes > 1 ? 's' : ''}${c.derniere_commande ? ' · ' + new Date(c.derniere_commande).toLocaleDateString('fr-FR') : ''}</small></td>
+            <td><strong>${eur0(+c.ca_12_mois)}</strong><small>${c.nb_commandes} cde${c.nb_commandes > 1 ? 's' : ''} sur 12 mois · ${c.derniere_commande ? 'dernière le ' + new Date(c.derniere_commande).toLocaleDateString('fr-FR') : 'jamais commandé'}${c.nb_commandes_total ? ` · ${c.nb_commandes_total} au total` : ''}</small>${c.archive ? `<span class="tag tag--off">Archivé${c.archive_force === 'archive' ? ' (manuel)' : ''}</span>` : c.archive_force === 'actif' ? '<span class="tag tag--ok">Gardé actif</span>' : ''}</td>
             <td><input type="number" class="adm-in adm-in--num" data-boc="c-obj" data-arg="${esc(c.num_client)}" value="${c.objectif_annuel ?? ''}" placeholder="€">${pct != null ? `<span class="adm-jauge"><i style="width:${pct}%"></i></span><small>${pct} %</small>` : ''}</td>
-            <td class="adm-act"><button type="button" class="btn btn--sm btn--black" data-bo="c-ref" data-arg="${esc(c.num_client)}">⬇ Référencement</button><button type="button" class="bo-link" data-bo="c-apercu" data-arg="${esc(c.num_client)}">voir son site</button></td>
+            <td class="adm-act"><button type="button" class="btn btn--sm btn--black" data-bo="c-ref" data-arg="${esc(c.num_client)}">⬇ Référencement</button><button type="button" class="bo-link" data-bo="c-apercu" data-arg="${esc(c.num_client)}">voir son site</button>
+              <button type="button" class="bo-link" data-bo="c-archiver" data-arg="${esc(c.num_client)}:${c.archive ? 'actif' : 'archive'}">${c.archive ? 'réactiver' : 'archiver'}</button>${c.archive_force ? `<button type="button" class="bo-link" data-bo="c-archiver" data-arg="${esc(c.num_client)}:auto">règle 36 mois</button>` : ''}</td>
           </tr>`; }).join('')}</tbody>
       </table></div>
       ${l.length > 150 ? `<p class="bo-hint">150 premiers affichés sur ${l.length.toLocaleString('fr-FR')} : affinez la recherche, ou exportez la liste complète.</p>` : ''}`;
@@ -2216,9 +2219,9 @@
       const avec = l.filter(c => c.email);
       return exporterExcel(`campagne-clients-${dateFichier()}.xlsx`, [{ nom: 'Destinataires', lignes: [['E-mail', 'Société', 'Code client', 'Groupe', 'Commercial', 'Accepte les notifications'], ...avec.map(c => [c.email, c.societe, c.num_client, c.categorie, c.commercial || '', c.push_accepte ? 'oui' : 'non'])], largeurs: [32, 32, 12, 10, 16, 12] }]);
     }
-    exporterExcel(`clients-jonas-${dateFichier()}.xlsx`, [{ nom: 'Clients', lignes: [['Code client', 'Société', 'Groupe (catégorie)', 'Ville', 'Commercial', 'Identifiant', 'E-mail', 'Dernière connexion', 'CA 12 mois (€ HT)', 'Nb commandes', 'Dernière commande', 'Objectif annuel (€)', 'Atteinte (%)', 'Bloqué'],
+    exporterExcel(`clients-jonas-${dateFichier()}.xlsx`, [{ nom: 'Clients', lignes: [['Code client', 'Société', 'Groupe (catégorie)', 'Ville', 'Commercial', 'Identifiant', 'E-mail', 'Dernière connexion', 'CA 12 mois (€ HT)', 'Nb commandes', 'Dernière commande', 'Objectif annuel (€)', 'Atteinte (%)', 'Bloqué', 'Archivé'],
       ...l.map(c => [c.num_client, c.societe, c.categorie, c.ville || '', c.commercial || '', c.identifiant || '', c.email || '', c.derniere_connexion ? new Date(c.derniere_connexion).toLocaleDateString('fr-FR') : '',
-        +c.ca_12_mois || 0, +c.nb_commandes || 0, c.derniere_commande || '', c.objectif_annuel ?? '', c.objectif_annuel ? Math.round((+c.ca_12_mois || 0) / c.objectif_annuel * 100) : '', c.bloque ? 'oui' : ''])], largeurs: [12, 32, 10, 18, 16, 14, 30, 12, 12, 9, 12, 12, 9, 7] }]);
+        +c.ca_12_mois || 0, +c.nb_commandes || 0, c.derniere_commande || '', c.objectif_annuel ?? '', c.objectif_annuel ? Math.round((+c.ca_12_mois || 0) / c.objectif_annuel * 100) : '', c.bloque ? 'oui' : '', c.archive ? 'oui' : ''])], largeurs: [12, 32, 10, 18, 16, 14, 30, 12, 12, 9, 12, 12, 9, 7, 8] }]);
   }
   async function exporterReferencement(num) {
     const c = (admin.clients || []).find(x => x.num_client === num);
@@ -2906,6 +2909,15 @@
         telechargerFichier('presentation.json', new Blob([JSON.stringify(pres, null, 2)], { type: 'application/json' })); return;
       case 'xl-export': exporterAdminExcel(); return;
       case 'c-export': exporterClients(); return;
+      case 'c-arch': bo.carch = arg; rendreAdmin(); return;
+      case 'c-archiver': {
+        const [num, choix] = arg.split(':');
+        supabaseAdmin().then(sb => sb.rpc('admin_archiver_client', { p_num_client: num, p_choix: choix })).then(({ error }) => {
+          toast(error ? 'Impossible' : choix === 'actif' ? 'Client réactivé' : choix === 'archive' ? 'Client archivé' : 'Règle des 36 mois rétablie');
+          chargerClients(true);
+        });
+        return;
+      }
       case 'caisse-statut': {
         const [id, statut] = arg.split(':');
         supabaseAdmin().then(sb => sb.rpc('admin_caisse_statut', { p_id: +id, p_statut: statut })).then(({ error }) => {
@@ -3021,6 +3033,7 @@
       case 'c-q': bo.cq = el.value; rendreAdmin(); return;
       case 'c-cat': bo.ccat = el.value; rendreAdmin(); return;
       case 'c-act': bo.cact = el.value; rendreAdmin(); return;
+      case 'c-archsel': bo.carch = el.value; rendreAdmin(); return;
       case 'c-obj': majCompteClient(arg, 'objectif_annuel', el.value === '' ? null : +el.value); return;
       case 'c-ident': majCompteClient(arg, 'identifiant', el.value.trim()); return;
       case 'c-mail': majCompteClient(arg, 'email', el.value.trim()); return;
