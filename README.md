@@ -172,10 +172,10 @@ python3 -I tools/photos_supabase.py data/catalogue-erp.json photos.csv      # re
 python3 tools/sync_erp.py --erp <dossier XML> --sortie data/catalogue-erp.json --categorie MAA26 --photos photos.csv
 ```
 
-Le site affiche des images redimensionnées (700 px) via l'URL de rendu Supabase.
+Le site affiche des images redimensionnées (1000 px, HD) via l'URL de rendu Supabase.
 Les e-mails du pied de page se règlent dans `CONFIG.contacts` (js/app.js) ; laissés vides, ils ne s'affichent pas.
 
-## Bannières des rayons et vignettes de l'aperçu
+## Bannières des rayons et photos de l'aperçu
 
 - `python3 -I tools/bannieres_rayons.py data/catalogue-erp.json images/rayons` compose une bannière pleine largeur par rayon (photos d'ambiance des produits en stock, sans fond blanc). Liste des rayons concernés : `CONFIG.bannieresRayons`.
-- `python3 -I tools/vignettes_apercu.py data/catalogue-erp.json data/vignettes` crée des vignettes (1re photo, 300 px) rangées par rayon. Elles ne servent que si les photos Supabase sont bloquées (aperçu claude.ai) ; le vrai site affiche les photos Supabase.
+- `python3 -I tools/photos_apercu.py data/catalogue-erp.json data/hd` embarque toutes les photos en HD (720 px pour la principale, 600 px pour les suivantes), en paquets chargés à la demande. Elles ne servent que si les photos Supabase sont bloquées (aperçu claude.ai) ; le vrai site affiche directement les photos Supabase.

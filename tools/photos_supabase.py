@@ -13,7 +13,7 @@ def photos(ref):
     for n in range(1, 9):
         chemin = urllib.parse.quote(ref, safe='') + f'/{n}.jpg'
         if not existe(chemin): break
-        res.append((n, RENDU + chemin + '?width=700&resize=contain'))
+        res.append((n, RENDU + chemin + '?width=1000&resize=contain'))
     return ref, res
 refs = [a['ref'] for a in cat['articles']]
 with cf.ThreadPoolExecutor(32) as ex, open(sortie, 'w', newline='') as f:
