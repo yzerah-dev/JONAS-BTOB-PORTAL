@@ -3258,7 +3258,8 @@
     const iQte = trouve(['quantite', 'qte', 'qty', 'nb vendu', 'vendu', 'ventes', 'unites']);
     const iDate = trouve(['date', 'jour']);
     const iCa = trouve(['montant', 'ca ', 'chiffre', 'total ttc', 'ttc', 'total']);
-    const avecTete = iQte >= 0 && (iCode >= 0 || iRef >= 0);
+    const iStock = trouve(['stock', 'inventaire', 'qte en stock', 'quantite en stock']);
+    const avecTete = (iQte >= 0 || trouve(['stock', 'inventaire']) >= 0) && (iCode >= 0 || iRef >= 0);
     const corps = avecTete ? lignes.slice(1) : lignes;
     const c = chargerCaisse();
     let ok = 0, inconnus = new Set(), total = 0;
@@ -3268,12 +3269,16 @@
       // Sans en-tête : 1re colonne = code (EAN ou référence), 2e = quantité, 3e = date
       const code = avecTete ? (iCode >= 0 && l[iCode] !== '' ? l[iCode] : l[iRef]) : l[0];
       const qte = nombreFr(avecTete ? l[iQte] : l[1]);
-      if (!code || !qte) return;
+      if (!code || (!qte && !(avecTete && iStock >= 0))) return;
       total++;
       const p = produitParCode(code) || (avecTete && iRef >= 0 ? produitParCode(l[iRef]) : null);
       if (!p) { inconnus.add(String(code).trim()); return; }
       const jour = dateCaisse(avecTete ? (iDate >= 0 ? l[iDate] : null) : l[2]) || aujourdhui;
       const ca = avecTete && iCa >= 0 ? nombreFr(l[iCa]) : null;
+      // Stock du magasin donné par la caisse : on garde la valeur la plus récente
+      const st = avecTete && iStock >= 0 && iStock !== iQte ? nombreFr(l[iStock]) : null;
+      if (st != null) { c.stock = c.stock || {}; const v = c.stock[p.ref]; if (!v || jour >= v.jour) c.stock[p.ref] = { qte: st, jour, source: 'caisse' }; }
+      if (!qte) { ok++; return; }
       const x = (c.refs[p.ref] = c.refs[p.ref] || {});
       const j = (x[jour] = x[jour] || [0, 0]);
       j[0] += qte; j[1] += ca || 0;
@@ -3285,6 +3290,20 @@
     sauverCaisse();
     return { ok, total, inconnus: [...inconnus] };
   }
+  /**
+   * Stock du magasin (en pièces) : dernier stock connu (colonne stock de la caisse ou comptage du client),
+   * + livraisons Jonas depuis cette date, − ventes en caisse depuis cette date.
+   */
+  function stockMagasin(ref) {
+    const c = chargerCaisse(), base = c.stock?.[ref];
+    if (!base) return null;
+    const p = produitsParRef.get(ref);
+    const recu = historique.filter(cd => cd.date > base.jour).reduce((t, cd) => t + cd.lignes.filter(l => l.ref === ref)
+      .reduce((u, l) => u + l.qte * ((l.type === 'palette' ? p?.piecesPalette : p?.piecesColis) || 0), 0), 0);
+    const vendu = Object.entries(c.refs[ref] || {}).filter(([j]) => j > base.jour).reduce((t, [, [q]]) => t + q, 0);
+    return { qte: Math.max(0, Math.round(base.qte + recu - vendu)), depuis: base.jour, source: base.source, recu, vendu, exact: !recu && !vendu };
+  }
+
   /** Ventes en caisse d'un produit : pièces par semaine sur les 8 dernières semaines disponibles. */
   function ventesCaisse(ref) {
     const c = chargerCaisse(), x = c.refs[ref];
@@ -3305,7 +3324,11 @@
     const jours = prochaine ? Math.round((prochaine - Date.now()) / 864e5) : null;
     const dispo = p && !enRupture(p);
     const v = ventesCaisse(ref);
-    return { p, r, h, v, freq, prochaine, jours, aRecommander: jours != null && jours <= 7 && dispo,
+    const sm = stockMagasin(ref);
+    const semStock = sm && v?.parSemaine > 0 ? sm.qte / v.parSemaine : null;
+    // Stock magasin qui ne tient pas jusqu'à la prochaine livraison (fréquence + 1 semaine de délai) → à recommander
+    const stockCourt = semStock != null && semStock < ((freq || 14) / 7 + 1);
+    return { p, r, h, v, sm, semStock, stockCourt, freq, prochaine, jours, aRecommander: ((jours != null && jours <= 7) || stockCourt) && dispo,
       revenu: !!r.alerte && dispo && r.ruptureVue, enAttente: !!r.alerte && !dispo };
   }
   function resumePilotage() {
@@ -3346,6 +3369,7 @@
           <button type="button" class="bo-tuile bo-tuile--jaune" data-pf="alertes"><span class="bo-tuile__ico">🔔</span><strong>${res.alertes.length}</strong><span>alertes retour en stock${res.revenus.length ? ` · ${res.revenus.length} revenu${res.revenus.length > 1 ? 's' : ''}` : ''}</span></button>
           <div class="bo-tuile"><span class="bo-tuile__ico">📈</span><strong>${eurK(forecastEur)}</strong><span>forecast annuel HT</span></div>
         </div>
+        ${(() => { const courts = res.etats.filter(e => e.stockCourt); return courts.length ? `<div class="pil-bandeau pil-bandeau--rouge">🏪 Stock magasin bas sur ${courts.length} produit${courts.length > 1 ? 's' : ''} : ${courts.slice(0, 4).map(e => esc(e.p.designation)).join(', ')}${courts.length > 4 ? '…' : ''}</div>` : ''; })()}
         ${res.revenus.length ? `<div class="pil-bandeau">🔔 De retour en stock : ${res.revenus.map(e => `<a href="#/produit/${encodeURIComponent(e.p.ref)}">${esc(e.p.designation)}</a>`).join(', ')}</div>` : ''}
         <div class="pil-barre">
           <div class="chips">${[['tous', 'Tous'], ['permanents', 'Permanents'], ['recommander', 'À recommander'], ['alertes', 'Alertes']].map(([k, l]) => `<button type="button" class="chip" data-pf="${k}" aria-pressed="${k === filtre}">${l}</button>`).join('')}</div>
@@ -3400,6 +3424,8 @@
                 <p class="card__brand">${esc(p.marque || '')}</p>
                 <a href="#/produit/${encodeURIComponent(p.ref)}" class="pil-carte__nom">${esc(p.designation)}</a>
                 <p class="card__ref">Réf. ${esc(p.ref)} · ${enRupture(p) ? '<b class="pil-retard">en rupture</b>' : `${fmtNb(p.stockDispo)} pces en stock`}${p.arrivage ? ' · ' + ligneArrivage(p, true).replace(/<\/?p[^>]*>/g, '') : ''}</p>
+                ${e.sm ? `<p class="pil-stockmag ${e.stockCourt ? 'is-court' : ''}">🏪 Stock magasin : <strong>${fmtNb(e.sm.qte)} pces</strong>${e.semStock != null ? ` · ${e.semStock < 1 ? 'moins d\'une semaine' : `${Math.floor(e.semStock)} semaine${e.semStock >= 2 ? 's' : ''}`} de ventes` : ''}${e.stockCourt ? ' — <b>à recommander</b>' : ''}<small>${e.sm.source === 'caisse' ? 'Stock de votre caisse' : 'Votre comptage'} du ${new Date(e.sm.depuis).toLocaleDateString('fr-FR')}${e.sm.recu || e.sm.vendu ? ` · + ${fmtNb(e.sm.recu)} reçues Jonas − ${fmtNb(e.sm.vendu)} vendues depuis` : ''}</small></p>`
+                  : e.v ? '<p class="pil-stockmag pil-stockmag--vide">🏪 Stock magasin inconnu : indiquez-le une fois ci-dessous, nous le tenons à jour avec vos ventes.</p>' : ''}
                 ${e.v ? `<p class="pil-caisse">🧾 Ventes en caisse : <strong>${fmtNb(Math.round(e.v.parSemaine))} pces / semaine</strong> (${e.v.semaines} sem.)${e.p.piecesColis ? ` · soit ${(e.v.parSemaine * (e.freq || 14) / 7 / e.p.piecesColis).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} colis par commande à votre rythme` : ''}</p>` : ''}
                 ${h ? `<p class="pil-habitude">Votre habitude : ${h.qte} ${unite}${h.qte > 1 && unite === 'colis' ? '' : h.qte > 1 ? 's' : ''} ${h.freq ? `tous les ${h.freq} jours` : ''} · ${h.nb} commande${h.nb > 1 ? 's' : ''} · dernière le ${new Date(h.derniere).toLocaleDateString('fr-FR')}</p>` : '<p class="pil-habitude">Pas encore commandé : renseignez votre besoin.</p>'}
                 <p class="pil-prochaine">Prochaine commande : ${fmtJ(e)}</p>
@@ -3412,6 +3438,9 @@
                   <span class="pil-duo"><input type="number" min="0" inputmode="numeric" data-pil="qte" value="${r.qte ?? ''}" placeholder="${h?.qte ?? ''}">
                   <select data-pil="unite"><option ${unite === 'colis' ? 'selected' : ''}>colis</option><option value="palette" ${unite === 'palette' ? 'selected' : ''}>palette</option></select></span>
                 </label>
+                ${e.v || e.sm ? `<label class="pil-champ">Stock magasin compté (pièces)
+                  <input type="number" min="0" inputmode="numeric" data-pil-stock value="" placeholder="${e.sm ? fmtNb(e.sm.qte) : 'ex. 48'}">
+                </label>` : ''}
                 <label class="pil-champ">Forecast annuel (pièces)
                   <input type="number" min="0" inputmode="numeric" data-pil="forecast" value="${r.forecast ?? ''}" placeholder="${e.v?.parAn ?? h?.piecesAn ?? ''}">
                 </label>
@@ -3428,6 +3457,13 @@
     const maj = (ref, k, v) => { const r = (pil.refs[ref] = pil.refs[ref] || {}); if (v === '' || v == null || v === false) delete r[k]; else r[k] = v; if (k === 'alerte' && v && enRupture(produitsParRef.get(ref))) r.ruptureVue = true; sauverPilotage(); };
     app.querySelectorAll('[data-pf]').forEach(b => b.addEventListener('click', () => { bo.pfiltre = b.dataset.pf; pagePilotage(); }));
     app.querySelector('.pil-liste').addEventListener('change', e => {
+      const sc = e.target.closest('[data-pil-stock]');
+      if (sc) {
+        if (sc.value === '') return;
+        const c = chargerCaisse(); c.stock = c.stock || {};
+        c.stock[sc.closest('[data-ref]').dataset.ref] = { qte: +sc.value, jour: new Date().toISOString().slice(0, 10), source: 'comptage' };
+        sauverCaisse(); toast('Stock magasin enregistré : nous le tenons à jour avec vos ventes'); pagePilotage(); return;
+      }
       const t = e.target.closest('[data-pil]'); if (!t) return;
       const ref = t.closest('[data-ref]').dataset.ref, k = t.dataset.pil;
       maj(ref, k, t.type === 'checkbox' ? t.checked : ['qte', 'forecast', 'frequence'].includes(k) ? (t.value === '' ? '' : +t.value) : t.value);
@@ -3479,9 +3515,10 @@
       toast(`${n} produit${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} au panier`);
     });
     $('#pil-export').addEventListener('click', () => {
-      const t = [['Référence', 'Désignation', 'Permanent', 'Alerte retour en stock', 'Qté par commande', 'Unité', 'Forecast annuel (pièces)', 'Fréquence (jours)', 'Prochaine commande', 'Stock Jonas (pces)', 'Arrivage']];
+      const t = [['Référence', 'Désignation', 'Permanent', 'Alerte retour en stock', 'Qté par commande', 'Unité', 'Forecast annuel (pièces)', 'Fréquence (jours)', 'Prochaine commande', 'Stock Jonas (pces)', 'Arrivage', 'Ventes caisse / semaine', 'Stock magasin (pces)', 'Semaines de stock']];
       res.etats.forEach(e => t.push([e.p.ref, e.p.designation, e.r.permanent ? 'oui' : '', e.r.alerte ? 'oui' : '', e.r.qte ?? e.h?.qte ?? '', e.r.unite || e.h?.unite || 'colis', e.r.forecast ?? '', e.r.frequence || freqProche(e.h?.freq) || '',
-        e.prochaine ? e.prochaine.toLocaleDateString('fr-FR') : '', e.p.stockDispo ?? '', e.p.arrivage ? (arrivageDate(e.p.arrivage) ? fmtDateArr(e.p.arrivage.date) : 'à confirmer') : '']));
+        e.prochaine ? e.prochaine.toLocaleDateString('fr-FR') : '', e.p.stockDispo ?? '', e.p.arrivage ? (arrivageDate(e.p.arrivage) ? fmtDateArr(e.p.arrivage.date) : 'à confirmer') : '',
+        e.v ? Math.round(e.v.parSemaine) : '', e.sm ? e.sm.qte : '', e.semStock != null ? Math.round(e.semStock * 10) / 10 : '']));
       exporterExcel(`mon-referencement-${dateFichier()}.xlsx`, [{ nom: 'Mon référencement', lignes: t, largeurs: [14, 44, 10, 12, 10, 9, 14, 12, 14, 12, 14] }]);
     });
     $('#pil-import').addEventListener('change', async e => {

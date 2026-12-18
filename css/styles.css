@@ -1642,3 +1642,9 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .caisse__note { font-size: 12px; opacity: .75; }
 .caisse__ok { background: #1E3A28; color: #9FE3B4; padding: 10px 12px; border-radius: 8px; margin-top: 8px; }
 .tag--ok { background: #E9F9EE; color: #1E7A3C; }
+.pil-stockmag { font-size: 13px; margin-top: 4px; padding: 5px 8px; border-radius: 6px; background: #EAF7EE; width: fit-content; max-width: 100%; }
+.pil-stockmag small { display: block; font-size: 11px; color: var(--gris-texte); margin-top: 1px; }
+.pil-stockmag.is-court { background: #FFECE9; }
+.pil-stockmag.is-court b { color: var(--rouge); }
+.pil-stockmag--vide { background: #F3F4F6; color: var(--gris-texte); }
+.pil-bandeau--rouge { background: #FFECE9; border-color: var(--rouge); }
