@@ -41,6 +41,8 @@
     sourceGrilles: 'data/grilles-erp.json',
     // Arrivages prévus (base Supabase lea_arrivages, voir tools/arrivages.sql)
     sourceArrivages: 'data/arrivages.json',
+    // Adresse qui reçoit les exports de caisse envoyés automatiquement par les clients (à créer, voir docs/SORTIES-CAISSE.md)
+    emailSortiesCaisse: 'caisse@jonas-france.com',
     // Connexion administrateur : Supabase Auth (Google) + fonctions réservées (supabase/admin.sql)
     supabase: { url: 'https://rozamuriipitypwykvxv.supabase.co', cle: 'sb_publishable_cGrLJNSWNGdHvFD4Hq-Kyw_v0u5klOa' },
     // Produit hors stock affiché « Rupture » (permanent) ou masqué hors FOB (non permanent),
@@ -3153,6 +3155,84 @@
   }
   const freqProche = j => j == null ? null : +Object.keys(FREQUENCES).reduce((a, b) => Math.abs(b - j) < Math.abs(a - j) ? b : a);
 
+  /* ---------- Sorties de caisse (sell-out) ----------
+     Le client dépose l'export de sa caisse (CSV / Excel) ; en production, envoi automatique
+     par e-mail ou par API vers Supabase (table site_sorties_caisse, voir docs/SORTIES-CAISSE.md). */
+  const cleCaisse = () => 'jonas-caisse-' + (data.client.numClient || 'client');
+  let caisse = null;
+  function chargerCaisse() {
+    if (caisse) return caisse;
+    try { caisse = JSON.parse(localStorage.getItem(cleCaisse()) || 'null'); } catch { caisse = null; }
+    return (caisse = caisse || { refs: {}, debut: null, fin: null, fichiers: [] });
+  }
+  function sauverCaisse() { try { localStorage.setItem(cleCaisse(), JSON.stringify(caisse)); } catch { toast('Mémoire du navigateur pleine'); } }
+  const chiffres = v => String(v ?? '').replace(/\D/g, '');
+  let indexEan = null;
+  function produitParCode(code) {
+    const c = String(code ?? '').trim(); if (!c) return null;
+    if (produitsParRef.has(c)) return produitsParRef.get(c);
+    if (!indexEan) { indexEan = new Map(); data.produits.forEach(p => { const e = chiffres(p.ean); if (e) indexEan.set(e.replace(/^0+/, ''), p); }); }
+    const d = chiffres(c).replace(/^0+/, '');
+    return d.length >= 8 ? indexEan.get(d) || null : produitsParRef.get(c.toUpperCase()) || null;
+  }
+  /** Lit une date de caisse : 18/12/2026, 2026-12-18, 18-12-26, nombre Excel… */
+  function dateCaisse(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + v * 864e5).toISOString().slice(0, 10);
+    const t = String(v).trim();
+    let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/.exec(t);
+    if (m) { const a = m[3].length === 2 ? '20' + m[3] : m[3]; return `${a}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+    return null;
+  }
+  const nombreFr = v => { if (typeof v === 'number') return v; const x = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return Number.isFinite(x) ? x : null; };
+  /** Importe un export de caisse : repère les colonnes (EAN / code, quantité, date, montant), cumule par produit et par jour. */
+  function importerCaisse(lignes, nomFichier) {
+    const tete = (lignes[0] || []).map(h => normaliser(String(h)));
+    const trouve = motifs => tete.findIndex(h => motifs.some(m => h.includes(m)));
+    let iCode = trouve(['ean', 'gencod', 'code barre', 'codebarre', 'ean13']);
+    const iRef = trouve(['reference', 'ref', 'code article', 'article', 'sku', 'plu']);
+    const iQte = trouve(['quantite', 'qte', 'qty', 'nb vendu', 'vendu', 'ventes', 'unites']);
+    const iDate = trouve(['date', 'jour']);
+    const iCa = trouve(['montant', 'ca ', 'chiffre', 'total ttc', 'ttc', 'total']);
+    const avecTete = iQte >= 0 && (iCode >= 0 || iRef >= 0);
+    const corps = avecTete ? lignes.slice(1) : lignes;
+    const c = chargerCaisse();
+    let ok = 0, inconnus = new Set(), total = 0;
+    const aujourdhui = new Date().toISOString().slice(0, 10);
+    corps.forEach(l => {
+      if (!l || !l.length) return;
+      // Sans en-tête : 1re colonne = code (EAN ou référence), 2e = quantité, 3e = date
+      const code = avecTete ? (iCode >= 0 && l[iCode] !== '' ? l[iCode] : l[iRef]) : l[0];
+      const qte = nombreFr(avecTete ? l[iQte] : l[1]);
+      if (!code || !qte) return;
+      total++;
+      const p = produitParCode(code) || (avecTete && iRef >= 0 ? produitParCode(l[iRef]) : null);
+      if (!p) { inconnus.add(String(code).trim()); return; }
+      const jour = dateCaisse(avecTete ? (iDate >= 0 ? l[iDate] : null) : l[2]) || aujourdhui;
+      const ca = avecTete && iCa >= 0 ? nombreFr(l[iCa]) : null;
+      const x = (c.refs[p.ref] = c.refs[p.ref] || {});
+      const j = (x[jour] = x[jour] || [0, 0]);
+      j[0] += qte; j[1] += ca || 0;
+      c.debut = !c.debut || jour < c.debut ? jour : c.debut;
+      c.fin = !c.fin || jour > c.fin ? jour : c.fin;
+      ok++;
+    });
+    c.fichiers = [...(c.fichiers || []), { nom: nomFichier, le: new Date().toISOString(), lignes: ok }].slice(-10);
+    sauverCaisse();
+    return { ok, total, inconnus: [...inconnus] };
+  }
+  /** Ventes en caisse d'un produit : pièces par semaine sur les 8 dernières semaines disponibles. */
+  function ventesCaisse(ref) {
+    const c = chargerCaisse(), x = c.refs[ref];
+    if (!x || !c.fin) return null;
+    const fin = new Date(c.fin), debut = new Date(Math.max(new Date(c.debut), fin - 56 * 864e5));
+    let qte = 0, ca = 0;
+    Object.entries(x).forEach(([j, [q, m]]) => { const d = new Date(j); if (d >= debut && d <= fin) { qte += q; ca += m; } });
+    const semaines = Math.max(1, ((fin - debut) / 864e5 + 1) / 7);
+    return { parSemaine: qte / semaines, qte, ca, semaines: Math.round(semaines * 10) / 10, parAn: Math.round(qte / semaines * 52) };
+  }
+
   /** État d'une ligne du référencement : prochaine commande, retard, alerte de retour en stock. */
   function etatPilotage(ref) {
     const p = produitsParRef.get(ref), r = chargerPilotage().refs[ref] || {}, h = habitudes(ref);
@@ -3161,7 +3241,8 @@
     const prochaine = freq && derniere ? new Date(new Date(derniere).getTime() + freq * 864e5) : null;
     const jours = prochaine ? Math.round((prochaine - Date.now()) / 864e5) : null;
     const dispo = p && !enRupture(p);
-    return { p, r, h, freq, prochaine, jours, aRecommander: jours != null && jours <= 7 && dispo,
+    const v = ventesCaisse(ref);
+    return { p, r, h, v, freq, prochaine, jours, aRecommander: jours != null && jours <= 7 && dispo,
       revenu: !!r.alerte && dispo && r.ruptureVue, enAttente: !!r.alerte && !dispo };
   }
   function resumePilotage() {
@@ -3179,11 +3260,14 @@
     const filtre = bo.pfiltre || 'tous';
     const lignes = res.etats.filter(e => filtre === 'tous' || (filtre === 'permanents' && e.r.permanent) || (filtre === 'recommander' && e.aRecommander) || (filtre === 'alertes' && e.r.alerte))
       .sort((a, b) => (b.aRecommander - a.aRecommander) || (b.revenu - a.revenu) || ((a.jours ?? 9999) - (b.jours ?? 9999)));
-    const forecastEur = res.etats.reduce((t, e) => t + (e.r.forecast || 0) * (e.p.prixUnitaire || 0), 0);
+    const forecastDe = e => e.r.forecast || e.v?.parAn || 0;
+    const forecastEur = res.etats.reduce((t, e) => t + forecastDe(e) * (e.p.prixUnitaire || 0), 0);
+    const cs = chargerCaisse(), refsCaisse = Object.keys(cs.refs);
+    const vendusNonSuivis = refsCaisse.filter(x => !pil.refs[x] && produitsParRef.has(x));
     const fmtJ = e => e.jours == null ? '—' : e.jours < 0 ? `<b class="pil-retard">en retard de ${-e.jours} j</b>` : e.jours <= 7 ? `<b class="pil-bientot">dans ${e.jours} j</b>` : `le ${e.prochaine.toLocaleDateString('fr-FR')}`;
     const couverture = e => {
-      if (!e.r.forecast) return '';
-      const mois = ((e.p.stockDispo || 0) + (e.p.arrivage?.qte || 0)) / (e.r.forecast / 12);
+      const f = forecastDe(e); if (!f) return '';
+      const mois = ((e.p.stockDispo || 0) + (e.p.arrivage?.qte || 0)) / (f / 12);
       return mois < 2 ? `<small class="pil-cover pil-cover--ko">Stock Jonas : ${mois < .1 ? 'aucune couverture' : `${mois.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} mois`} de votre forecast — signalé aux achats</small>` : `<small class="pil-cover">Stock Jonas : ${Math.min(24, Math.round(mois))}${mois > 24 ? '+' : ''} mois de votre forecast</small>`;
     };
     app.innerHTML = `
@@ -3208,6 +3292,22 @@
             <label class="btn btn--sm btn--outline bo-file">⬆ Importer<input type="file" accept=".xlsx,.xls,.csv" id="pil-import"></label>
           </div>
         </div>
+        <section class="caisse">
+          <div class="caisse__txt">
+            <strong>🧾 Mes sorties de caisse</strong>
+            ${cs.fin ? `<small>${refsCaisse.length} produits Jonas vendus du ${new Date(cs.debut).toLocaleDateString('fr-FR')} au ${new Date(cs.fin).toLocaleDateString('fr-FR')} · dernier fichier : ${esc(cs.fichiers?.[cs.fichiers.length - 1]?.nom || '')}</small>`
+              : '<small>Déposez l\'export de ventes de votre caisse (CSV ou Excel : code-barres ou référence, quantité, date). Nous en tirons votre rythme de vente, votre forecast et les quantités à recommander.</small>'}
+          </div>
+          <div class="caisse__act">
+            <label class="btn btn--red bo-file">⬆ Déposer un export de caisse<input type="file" accept=".csv,.txt,.xlsx,.xls" multiple id="caisse-file"></label>
+            ${vendusNonSuivis.length ? `<button type="button" class="btn btn--black" id="caisse-suivre">+ Suivre les ${vendusNonSuivis.length} produits vendus</button>` : ''}
+            ${cs.fin ? '<button type="button" class="bo-link" id="caisse-vider">Effacer les ventes</button>' : ''}
+          </div>
+          <details class="caisse__auto"><summary>Envoi automatique chaque jour (sans rien faire)</summary>
+            <p><strong>Par e-mail</strong> : programmez votre caisse (ou votre logiciel de gestion) pour envoyer l'export des ventes chaque soir à <b>${esc(CONFIG.emailSortiesCaisse)}</b>, depuis l'adresse e-mail de votre compte. Il est lu automatiquement et vos chiffres sont à jour le lendemain matin.</p>
+            <p><strong>Par API</strong> : votre éditeur de caisse peut envoyer les ventes directement à Jonas. Demandez la clé et la documentation à votre commercial.</p>
+          </details>
+        </section>
         <div class="pil-ajout">
           <input type="search" id="pil-q" placeholder="Ajouter un produit à mon référencement : nom, référence, EAN…" autocomplete="off">
           <div id="pil-res"></div>
@@ -3223,6 +3323,7 @@
                 <p class="card__brand">${esc(p.marque || '')}</p>
                 <a href="#/produit/${encodeURIComponent(p.ref)}" class="pil-carte__nom">${esc(p.designation)}</a>
                 <p class="card__ref">Réf. ${esc(p.ref)} · ${enRupture(p) ? '<b class="pil-retard">en rupture</b>' : `${fmtNb(p.stockDispo)} pces en stock`}${p.arrivage ? ' · ' + ligneArrivage(p, true).replace(/<\/?p[^>]*>/g, '') : ''}</p>
+                ${e.v ? `<p class="pil-caisse">🧾 Ventes en caisse : <strong>${fmtNb(Math.round(e.v.parSemaine))} pces / semaine</strong> (${e.v.semaines} sem.)${e.p.piecesColis ? ` · soit ${(e.v.parSemaine * (e.freq || 14) / 7 / e.p.piecesColis).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} colis par commande à votre rythme` : ''}</p>` : ''}
                 ${h ? `<p class="pil-habitude">Votre habitude : ${h.qte} ${unite}${h.qte > 1 && unite === 'colis' ? '' : h.qte > 1 ? 's' : ''} ${h.freq ? `tous les ${h.freq} jours` : ''} · ${h.nb} commande${h.nb > 1 ? 's' : ''} · dernière le ${new Date(h.derniere).toLocaleDateString('fr-FR')}</p>` : '<p class="pil-habitude">Pas encore commandé : renseignez votre besoin.</p>'}
                 <p class="pil-prochaine">Prochaine commande : ${fmtJ(e)}</p>
                 ${couverture(e)}
@@ -3235,7 +3336,7 @@
                   <select data-pil="unite"><option ${unite === 'colis' ? 'selected' : ''}>colis</option><option value="palette" ${unite === 'palette' ? 'selected' : ''}>palette</option></select></span>
                 </label>
                 <label class="pil-champ">Forecast annuel (pièces)
-                  <input type="number" min="0" inputmode="numeric" data-pil="forecast" value="${r.forecast ?? ''}" placeholder="${h?.piecesAn ?? ''}">
+                  <input type="number" min="0" inputmode="numeric" data-pil="forecast" value="${r.forecast ?? ''}" placeholder="${e.v?.parAn ?? h?.piecesAn ?? ''}">
                 </label>
                 <label class="pil-champ">Fréquence de commande
                   <select data-pil="frequence"><option value="">${h?.freq ? `Auto (${FREQUENCES[freqProche(h.freq)].toLowerCase()})` : '—'}</option>${Object.entries(FREQUENCES).map(([j, l]) => `<option value="${j}" ${+r.frequence === +j ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -3260,6 +3361,18 @@
       if (!e.target.closest('[data-pil-retirer]')) return;
       delete pil.refs[e.target.closest('[data-ref]').dataset.ref]; sauverPilotage(); pagePilotage();
     });
+    $('#caisse-file').addEventListener('change', async e => {
+      const fichiers = [...e.target.files]; if (!fichiers.length) return;
+      let bilan = { ok: 0, total: 0, inconnus: [] };
+      for (const f of fichiers) {
+        try { const b = importerCaisse(await lireTableur(f), f.name); bilan.ok += b.ok; bilan.total += b.total; bilan.inconnus.push(...b.inconnus); }
+        catch { toast(`${f.name} : fichier illisible`); }
+      }
+      toast(`${bilan.ok} ligne${bilan.ok > 1 ? 's' : ''} de vente Jonas reconnue${bilan.ok > 1 ? 's' : ''}${bilan.inconnus.length ? ` · ${new Set(bilan.inconnus).size} code${bilan.inconnus.length > 1 ? 's' : ''} hors Jonas ignoré${bilan.inconnus.length > 1 ? 's' : ''}` : ''}`);
+      pagePilotage();
+    });
+    $('#caisse-suivre')?.addEventListener('click', () => { vendusNonSuivis.forEach(x => { pil.refs[x] = pil.refs[x] || {}; }); sauverPilotage(); toast(`${vendusNonSuivis.length} produits ajoutés à mon référencement`); pagePilotage(); });
+    $('#caisse-vider')?.addEventListener('click', () => { caisse = { refs: {}, debut: null, fin: null, fichiers: [] }; sauverCaisse(); pagePilotage(); });
     const champ = $('#pil-q'), zone = $('#pil-res');
     champ.addEventListener('input', () => {
       const q = champ.value.trim();

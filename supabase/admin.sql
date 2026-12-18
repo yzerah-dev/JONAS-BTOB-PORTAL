@@ -162,3 +162,57 @@ end;
 $$;
 revoke all on function public.admin_besoins() from public;
 grant execute on function public.admin_besoins() to authenticated;
+
+-- 8. Sorties de caisse des clients (sell-out), reçues par e-mail (Apps Script) ou par API (Edge Function)
+create table if not exists public.site_sorties_caisse (
+  id          bigint generated always as identity primary key,
+  num_client  text not null,
+  jour        date not null,
+  code        text not null,          -- EAN ou référence telle qu'envoyée par la caisse
+  reference   text,                   -- référence Jonas retrouvée (EAN → lea_articles)
+  quantite    numeric not null,
+  montant_ttc numeric,
+  source      text not null default 'email',   -- email | api | site
+  fichier     text,
+  recu_le     timestamptz not null default now()
+);
+create index if not exists site_sorties_caisse_client_jour on public.site_sorties_caisse (num_client, jour);
+alter table public.site_sorties_caisse enable row level security;
+drop policy if exists site_sorties_caisse_admin on public.site_sorties_caisse;
+create policy site_sorties_caisse_admin on public.site_sorties_caisse
+  for all to authenticated using (public.est_admin()) with check (public.est_admin());
+
+-- Retrouve la référence Jonas à partir d'un EAN ou d'une référence
+create or replace function public.reference_jonas(p_code text)
+returns text language sql stable security definer set search_path = public as $$
+  select a.reference from public.lea_articles a
+  where a.reference = p_code
+     or ltrim(regexp_replace(coalesce(a.ean, ''), '\D', '', 'g'), '0') = ltrim(regexp_replace(p_code, '\D', '', 'g'), '0')
+  limit 1;
+$$;
+create or replace function public.sorties_caisse_reference() returns trigger language plpgsql as $$
+begin
+  if new.reference is null then new.reference := public.reference_jonas(new.code); end if;
+  return new;
+end; $$;
+drop trigger if exists sorties_caisse_reference on public.site_sorties_caisse;
+create trigger sorties_caisse_reference before insert on public.site_sorties_caisse
+  for each row execute function public.sorties_caisse_reference();
+
+-- Clé d'API par client (envoi direct par l'éditeur de caisse) : seule l'empreinte est stockée
+alter table public.site_comptes add column if not exists api_cle_sha256 text;
+
+-- Ventes en caisse par produit, 8 dernières semaines (pour l'admin et les besoins d'achat)
+create or replace function public.admin_sorties_caisse(p_num_client text default null)
+returns table (num_client text, reference text, quantite numeric, montant_ttc numeric, premier_jour date, dernier_jour date)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.est_admin() then raise exception 'acces refuse'; end if;
+  return query
+  select s.num_client, s.reference, sum(s.quantite), sum(s.montant_ttc), min(s.jour), max(s.jour)
+  from public.site_sorties_caisse s
+  where s.reference is not null and s.jour >= current_date - 56 and (p_num_client is null or s.num_client = p_num_client)
+  group by s.num_client, s.reference;
+end; $$;
+revoke all on function public.admin_sorties_caisse(text) from public;
+grant execute on function public.admin_sorties_caisse(text) to authenticated;

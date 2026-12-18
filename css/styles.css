@@ -1619,3 +1619,15 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .action--pilotage { background: var(--jaune); }
 .action--pilotage .action__icon { font-size: 26px; }
 .pdp-pil { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+/* Sorties de caisse */
+.caisse { margin-top: 16px; padding: 16px; border-radius: 14px; background: var(--noir); color: var(--blanc); display: grid; gap: 12px; }
+.caisse__txt strong { font-family: var(--font-titre); font-size: 20px; display: block; }
+.caisse__txt small { opacity: .85; font-size: 14px; }
+.caisse__act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.caisse__act .btn--black { background: var(--jaune); color: var(--noir); }
+.caisse__act .bo-link { color: #C9CED4; }
+.caisse__auto { border-top: 1px solid rgba(255,255,255,.15); padding-top: 10px; font-size: 14px; }
+.caisse__auto summary { cursor: pointer; font-weight: 800; color: var(--jaune); }
+.caisse__auto p { margin-top: 8px; opacity: .9; }
+@media (min-width: 900px) { .caisse { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .caisse__auto { grid-column: 1 / -1; } }
+.pil-caisse { font-size: 13px; margin-top: 4px; padding: 4px 8px; border-radius: 6px; background: #EEF6FF; width: fit-content; max-width: 100%; }
