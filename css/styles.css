@@ -2117,3 +2117,25 @@ body.is-public main { padding-bottom: 32px; }
 /* Appli native : marge haute de l'encoche gérée par le système */
 body.is-natif { padding-top: env(safe-area-inset-top); }
 .pil-puce.is-rouge { background: #FDF0EF; color: var(--rouge); }
+/* Offres par e-mail : page de l'offre et admin */
+.offre { max-width: 1100px; padding-top: 16px; padding-bottom: 40px; }
+.offre__tete { padding: 22px; border-radius: 16px; background: #111; color: #fff; margin-bottom: 18px; display: grid; gap: 10px; }
+.offre__kicker { margin: 0; font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--jaune); }
+.offre__tete h1 { margin: 0; font-size: clamp(26px, 4vw, 40px); }
+.offre__intro { margin: 0; color: rgba(255,255,255,.85); }
+.offre__cta { display: flex; flex-wrap: wrap; gap: 10px; }
+.offre__note { margin: 0; font-size: 13px; color: rgba(255,255,255,.7); }
+.offre__liste { display: grid; gap: 10px; }
+.offre__produit { display: grid; grid-template-columns: 72px 1fr auto; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--bordure); border-radius: 12px; background: var(--blanc); }
+.offre__produit img { width: 72px; height: 72px; object-fit: contain; border-radius: 8px; background: #fff; }
+.offre__produit small { display: block; color: var(--gris-texte); font-size: 12px; }
+.offre__produit b { font-size: 18px; white-space: nowrap; }
+.offre-admin__lignes { display: grid; gap: 8px; margin: 8px 0; }
+.offre-admin__ligne { display: grid; grid-template-columns: 44px 1fr auto auto auto; gap: 8px; align-items: center; padding: 6px; border: 1px solid var(--bordure); border-radius: 10px; }
+.offre-admin__ligne img { width: 44px; height: 44px; object-fit: contain; }
+.offre-admin__ligne small { display: block; color: var(--gris-texte); font-size: 11px; }
+.offre-admin__ligne input { width: 64px; }
+.offre-admin__apercu { width: 100%; height: 640px; border: 1px solid var(--bordure); border-radius: 12px; margin-top: 12px; background: #fff; }
+.bo-h3 { font-weight: 800; margin: 12px 0 6px; }
+@media (max-width: 639px) { .offre__produit { grid-template-columns: 56px 1fr; } .offre__produit b { grid-column: 2; } .offre-admin__ligne { grid-template-columns: 44px 1fr; } }
+.offre__produit b small { display: inline; }

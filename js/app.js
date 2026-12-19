@@ -3348,7 +3348,7 @@
   }
 
   function rendreAdmin() {
-    const vues = { accueil: 'Tableau de bord', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', fob: 'Direct Usine (FOB)', reglages: 'Ports & clients', apercu: 'Aperçu client' };
+    const vues = { accueil: 'Tableau de bord', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', fob: 'Direct Usine (FOB)', offres: 'Offres par e-mail', reglages: 'Ports & clients', apercu: 'Aperçu client' };
     if (['produits', 'prix'].includes(bo.vue)) chargerGrilles();
     let contenu = '';
 
@@ -3630,6 +3630,7 @@
     }
 
     if (bo.vue === 'fob') contenu = vueFobAdmin();
+    if (bo.vue === 'offres') { contenu = vueOffresAdmin(); if (!admin.offresChargees) chargerOffresAdmin(); }
 
     if (bo.vue === 'reglages') {
       contenu = `
@@ -3905,6 +3906,22 @@
       case 'mv-modele': modeleMinimums(bo.mvGrille); return;
       case 'cif-modele': modeleCif(); return;
       case 'fob-nouveau': bo.fobForm = fobVide(); break;
+      case 'of-nouvelle': bo.offre = offreVide(); admin.offreApercu = null; admin.offreDest = null; break;
+      case 'of-ouvrir': { const x = (admin.offres || []).find(y => y.id === arg); if (x) { bo.offre = { ...offreVide(), ...x, lignes: [...(x.lignes || [])], categories: [...(x.categories || [])] }; admin.offreApercu = null; compterDestinataires(); } bo.hautPage = true; break; }
+      case 'of-ajouter': {
+        const v = $('#of-ajout')?.value.trim(); if (!v) return;
+        const p = produitsParRef.get(v) || produitsParRef.get(v.toUpperCase()) || data.produits.find(x => chiffres(x.ean) === chiffres(v) && chiffres(v));
+        if (!p) return toast('Produit introuvable : ' + v);
+        if (bo.offre.lignes.some(l => l.ref === p.ref)) return toast('Déjà dans l\'offre');
+        bo.offre.lignes.push(ligneOffre(p)); break;
+      }
+      case 'of-retirer': bo.offre.lignes.splice(+arg, 1); break;
+      case 'of-enregistrer': enregistrerOffre().then(() => { toast(admin.session ? 'Offre enregistrée' : 'Offre gardée dans ce navigateur (aperçu)'); sauverPresentation(); rendreAdmin(); }).catch(e => toast(e.message)); return;
+      case 'of-apercu': if (!admin.session) return toast('Aperçu disponible une fois connecté sur le site en ligne');
+        enregistrerOffre().then(() => appelOffre('apercu', { categorie: bo.offre.categories[0] })).then(j => { admin.offreApercu = j.html; rendreAdmin(); }).catch(e => toast(e.message)); return;
+      case 'of-test': { const em = $('#of-test')?.value.trim(); if (!admin.session) return toast('Test possible une fois connecté sur le site en ligne');
+        enregistrerOffre().then(() => appelOffre('test', { email: em, categorie: bo.offre.categories[0] })).then(() => toast('E-mail de test envoyé à ' + em)).catch(e => toast(e.message)); return; }
+      case 'of-envoyer': envoyerOffre(); return;
       case 'fob-editer': { const p = produitsParRef.get(arg); bo.fobForm = p ? fobDepuisProduit(p) : { ...fobVide(), ...(pres.fobProduits?.[arg] || {}) }; bo.hautPage = true; break; }
       case 'fob-modele': modeleFob(); return;
       case 'fob-enregistrer': {
@@ -4081,6 +4098,116 @@
       ${admin.mvRapport ? `<div class="report">${admin.mvRapport}</div>` : ''}
     </div>`;
   }
+  /* ---------- Admin : offres par e-mail (campagnes vers les groupes de clients) ---------- */
+  const offreVide = () => ({ id: null, titre: '', intro: '', categories: [], lignes: [], valide_jusqu: '' });
+  async function chargerOffresAdmin() {
+    admin.offresChargees = true;
+    if (!admin.session) { admin.offres = Object.values(pres.offresLocales || {}); return rendreAdmin(); }
+    const sb = await supabaseAdmin();
+    const { data } = await sb.from('site_offres').select('*').order('cree_le', { ascending: false }).limit(50);
+    admin.offres = data || [];
+    const ids = admin.offres.map(o => o.id);
+    if (ids.length) {
+      const { data: e } = await sb.from('site_offres_envois').select('offre_id, statut, clique_le').in('offre_id', ids);
+      admin.offresStats = {}; (e || []).forEach(x => { const st = (admin.offresStats[x.offre_id] = admin.offresStats[x.offre_id] || { envoye: 0, erreur: 0, attente: 0, clics: 0 });
+        st[x.statut === 'envoye' ? 'envoye' : x.statut === 'erreur' ? 'erreur' : 'attente']++; if (x.clique_le) st.clics++; });
+    }
+    rendreAdmin();
+  }
+  function ligneOffre(p) {
+    const photo = photoPrincipale(p);
+    return { ref: p.ref, type: 'colis', qte: 1, designation: p.designationFr || p.designation, photo: /^https?:/.test(photo) ? photo : new URL(photo, location.href).href, pieces: p.piecesColis || null, pvc: p.pvc || null };
+  }
+  function vueOffresAdmin() {
+    const o = bo.offre || (bo.offre = offreVide());
+    const st = o.id && admin.offresStats?.[o.id];
+    const nb = admin.offreDest;
+    return `
+      <div class="fob-admin">
+        <div class="panel">
+          <h2 class="bo-h2">${o.id ? 'Offre' : 'Nouvelle offre'}${o.statut ? ` <small class="tag">${{ brouillon: 'Brouillon', envoi: 'Envoi en cours', envoyee: 'Envoyée' }[o.statut] || ''}</small>` : ''}</h2>
+          <p class="bo-hint">L'e-mail part de votre Gmail. Chaque client y voit <strong>les prix de son groupe</strong> ; « Ajouter au panier » ouvre le site avec le produit au panier, prêt à valider. Sans connexion, la page de l'offre montre les prix et garde les produits jusqu'à la connexion.</p>
+          <div class="bo-grid2">
+            <label class="bo-field bo-field--large">Titre (objet de l'e-mail)<input type="text" data-boc="of" data-arg="titre" value="${esc(o.titre)}" placeholder="ex. Arrivage Noël : -20 % sur la déco"></label>
+            <label class="bo-field bo-field--large">Message<textarea rows="3" data-boc="of" data-arg="intro" placeholder="Quelques lignes pour présenter l'offre">${esc(o.intro || '')}</textarea></label>
+            <label class="bo-field">Valable jusqu'au<input type="date" data-boc="of" data-arg="valide_jusqu" value="${esc(o.valide_jusqu || '')}"></label>
+          </div>
+          <p class="bo-h3">Groupes de clients</p>
+          <div class="bo-cats">${pres.categoriesClients.map(c => `<label class="bo-check"><input type="checkbox" data-boc="of-cat" value="${esc(c)}" ${o.categories.includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
+          <p class="bo-hint">${o.categories.length ? (nb ? `<strong>${fmtNb(nb.total)}</strong> client${nb.total > 1 ? 's' : ''} avec e-mail (désinscrits et comptes bloqués exclus).` : admin.session ? 'Calcul des destinataires…' : 'Destinataires calculés une fois connecté.') : 'Cochez au moins un groupe.'}</p>
+          <p class="bo-h3">Produits · ${o.lignes.length}</p>
+          <div class="offre-admin__lignes">${o.lignes.map((l, i) => `
+            <div class="offre-admin__ligne"><img src="${esc(l.photo)}" alt=""><span><strong>${esc(l.designation)}</strong><small>Réf. ${esc(l.ref)}</small></span>
+              <label>Qté<input type="number" min="1" data-boc="of-qte" data-arg="${i}" value="${l.qte || 1}"></label>
+              <select data-boc="of-type" data-arg="${i}"><option value="colis" ${l.type !== 'palette' ? 'selected' : ''}>colis</option><option value="palette" ${l.type === 'palette' ? 'selected' : ''}>palette</option></select>
+              <button type="button" class="bo-link" data-bo="of-retirer" data-arg="${i}">Retirer</button></div>`).join('')}</div>
+          <div class="bo-inline"><input type="text" id="of-ajout" placeholder="Référence ou EAN à ajouter" autocomplete="off"><button type="button" class="btn btn--sm btn--outline" data-bo="of-ajouter">+ Ajouter</button></div>
+          <div class="panel__row">
+            <button type="button" class="btn btn--black" data-bo="of-enregistrer">💾 Enregistrer</button>
+            <button type="button" class="btn btn--outline" data-bo="of-apercu" ${o.id ? '' : 'disabled'}>👁 Aperçu de l'e-mail</button>
+            <button type="button" class="btn btn--outline" data-bo="of-nouvelle">+ Nouvelle offre</button>
+          </div>
+          <div class="bo-inline"><input type="email" id="of-test" placeholder="Adresse de test" value="${esc(admin.email && /@/.test(admin.email) ? admin.email : '')}"><button type="button" class="btn btn--sm btn--outline" data-bo="of-test" ${o.id ? '' : 'disabled'}>✉️ Envoyer un test</button></div>
+          <button type="button" class="btn btn--red btn--block src__gros" data-bo="of-envoyer" ${o.id && o.lignes.length && o.categories.length && !admin.offreEnvoi ? '' : 'disabled'}>${admin.offreEnvoi ? `⏳ Envoi en cours… ${admin.offreEnvoi.faits} / ${admin.offreEnvoi.total}` : `🚀 Envoyer à ${nb ? fmtNb(nb.total) + ' client' + (nb.total > 1 ? 's' : '') : 'tous les clients des groupes'}`}</button>
+          ${st ? `<p class="bo-hint">Envoyés : <strong>${st.envoye}</strong> · erreurs : ${st.erreur} · en attente : ${st.attente} · clics : <strong>${st.clics}</strong></p>` : ''}
+          ${admin.offreApercu ? `<iframe class="offre-admin__apercu" title="Aperçu de l'e-mail" srcdoc="${esc(admin.offreApercu)}"></iframe>` : ''}
+        </div>
+        <div class="panel">
+          <h2 class="bo-h2">Offres envoyées et brouillons</h2>
+          ${(admin.offres || []).length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Offre</th><th>Groupes</th><th>État</th><th>Suivi</th><th></th></tr></thead><tbody>
+            ${admin.offres.map(x => { const t = admin.offresStats?.[x.id]; return `<tr><td><strong>${esc(x.titre)}</strong><br><small>${new Date(x.cree_le || Date.now()).toLocaleDateString('fr-FR')} · ${(x.lignes || []).length} produits</small></td>
+              <td><small>${esc((x.categories || []).join(', '))}</small></td><td>${{ brouillon: 'Brouillon', envoi: 'En cours', envoyee: 'Envoyée' }[x.statut] || ''}</td>
+              <td><small>${t ? `${t.envoye} envoyés · ${t.clics} clics` : '—'}</small></td><td><button type="button" class="bo-link" data-bo="of-ouvrir" data-arg="${esc(x.id)}">Ouvrir</button></td></tr>`; }).join('')}
+          </tbody></table></div>` : '<p class="bo-hint">Aucune offre pour l\'instant.</p>'}
+        </div>
+      </div>`;
+  }
+  async function compterDestinataires() {
+    const o = bo.offre; admin.offreDest = null;
+    if (!admin.session || !o?.categories.length) return;
+    const { data } = await (await supabaseAdmin()).rpc('admin_destinataires_offre', { p_categories: o.categories });
+    admin.offreDest = data || { total: 0 }; if (bo.vue === 'offres') rendreAdmin();
+  }
+  async function appelOffre(action, extra = {}) {
+    const { data: { session } } = await (await supabaseAdmin()).auth.getSession();
+    const r = await fetch(CONFIG.supabase.url + '/functions/v1/envoyer-offre', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: CONFIG.supabase.cle, Authorization: 'Bearer ' + session?.access_token },
+      body: JSON.stringify({ action, offre_id: bo.offre.id, ...extra }) });
+    const j = await r.json().catch(() => ({}));
+    if (!j.ok) throw new Error(j.message || 'Erreur ' + r.status);
+    return j;
+  }
+  async function enregistrerOffre() {
+    const o = bo.offre;
+    if (!o.titre.trim()) throw new Error('Titre obligatoire');
+    const ligne = { titre: o.titre.trim(), intro: o.intro || null, categories: o.categories, lignes: o.lignes, valide_jusqu: o.valide_jusqu || null,
+      site_url: location.origin + location.pathname.replace(/[^/]*$/, ''), cree_par: admin.email || null };
+    if (!admin.session) { o.id = o.id || crypto.randomUUID(); pres.offresLocales = { ...(pres.offresLocales || {}), [o.id]: { ...o, ...ligne, id: o.id, statut: 'brouillon', cree_le: new Date().toISOString() } }; admin.offres = Object.values(pres.offresLocales); return; }
+    const sb = await supabaseAdmin();
+    const { data, error } = o.id ? await sb.from('site_offres').update(ligne).eq('id', o.id).select().single() : await sb.from('site_offres').insert(ligne).select().single();
+    if (error) throw new Error(error.message);
+    Object.assign(o, data); admin.offresChargees = false;
+  }
+  async function envoyerOffre() {
+    const o = bo.offre;
+    if (!admin.session) return toast('Envoi possible une fois connecté avec Google sur le site en ligne');
+    if (!confirm(`Envoyer « ${o.titre} » à ${admin.offreDest?.total ?? '?'} clients des groupes ${o.categories.join(', ')} ?`)) return;
+    try {
+      await enregistrerOffre();
+      const p = await appelOffre('preparer');
+      admin.offreEnvoi = { faits: 0, total: p.destinataires }; rendreAdmin();
+      let restants = p.destinataires, erreurs = 0;
+      while (restants > 0) {
+        const r = await appelOffre('envoyer', { lot: 25 });
+        admin.offreEnvoi.faits += r.envoyes + r.erreurs; erreurs += r.erreurs; restants = r.restants;
+        rendreAdmin();
+        if (!r.envoyes && !r.erreurs) break;
+      }
+      toast(`Offre envoyée : ${admin.offreEnvoi.faits - erreurs} e-mails${erreurs ? `, ${erreurs} erreurs` : ''}`);
+    } catch (e) { toast('Envoi interrompu : ' + e.message); }
+    admin.offreEnvoi = null; admin.offresChargees = false; rendreAdmin();
+  }
+
   /* ---------- Admin : Direct Usine (FOB) — création de produits à l'unité ou par Excel ---------- */
   const CHAMPS_FOB = [
     ['reference', 'Référence', 'text'], ['designation', 'Désignation', 'text'], ['marque', 'Marque', 'text'],
@@ -4662,6 +4789,10 @@
       case 'mv-grille': bo.mvGrille = el.value; admin.mvRapport = ''; break;
       case 'mv-remplacer': bo.mvRemplacer = el.checked; return;
       case 'cpt-remplacer': bo.cptRemplacer = el.checked; return;
+      case 'of': bo.offre[arg] = el.value; return;
+      case 'of-cat': { const l = new Set(bo.offre.categories); el.checked ? l.add(el.value) : l.delete(el.value); bo.offre.categories = [...l]; compterDestinataires(); break; }
+      case 'of-qte': bo.offre.lignes[+arg].qte = Math.max(1, +el.value || 1); return;
+      case 'of-type': bo.offre.lignes[+arg].type = el.value; return;
       case 'fobf': {
         const f = bo.fobForm || (bo.fobForm = fobVide());
         const v = el.value;
@@ -6077,6 +6208,86 @@
   }
   window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/scanner')) arreterScanner(); });
 
+  /* =========================================================
+     Offres envoyées par e-mail : #/offre/<id>?g=<groupe>&c=<client>&add=<réf>|&tout=1
+     Client connecté : produits ajoutés au panier, prêt à valider. Sans connexion : offre et prix visibles,
+     les produits demandés sont gardés et ajoutés au panier dès la connexion.
+     ========================================================= */
+  const CLE_OFFRE_ATTENTE = 'jonas-offre-attente';
+  const rpcPublic = (nom, corps) => fetch(CONFIG.supabase.url + '/rest/v1/rpc/' + nom, { method: 'POST',
+    headers: { apikey: CONFIG.supabase.cle, 'Content-Type': 'application/json', ...(compte.jeton ? { Authorization: 'Bearer ' + compte.jeton } : {}) },
+    body: JSON.stringify(corps) }).then(r => r.ok ? r.json() : null).catch(() => null);
+  /** Ajoute au panier les lignes d'une offre (une réf. ou toutes) ; renvoie le nombre de produits ajoutés. */
+  function ajouterOffreAuPanier(o, refs) {
+    let n = 0;
+    (o.lignes || []).filter(l => !refs || refs.includes(l.ref)).forEach(l => {
+      const p = produitsParRef.get(l.ref); if (!p) return;
+      const type = ['palette', 'truck'].includes(l.type) && p.paletteDisponible ? l.type : 'colis';
+      if (!peutAjouter(p, type)) return;
+      const avant = panier.get(p.ref + '|' + type) || 0;
+      changerQuantite(p.ref, type, Math.max(1, +l.qte || 1), { silencieux: true });
+      if ((panier.get(p.ref + '|' + type) || 0) > avant) n++;
+    });
+    return n;
+  }
+  async function pageOffre(id, params) {
+    if (!/^[0-9a-f-]{36}$/i.test(id || '')) return pageIntrouvable();
+    app.innerHTML = '<div class="container"><div class="empty"><strong>Chargement de l\'offre…</strong></div></div>';
+    const g = params.get('g'), c = params.get('c'), add = params.get('add'), tout = params.get('tout') === '1';
+    const o = await rpcPublic('offre_publique', { p_id: id, p_groupe: g });
+    if (c) rpcPublic('offre_clic', { p_id: id, p_client: c });
+    if (!o) return pageIntrouvable();
+    if (o.expiree) { app.innerHTML = `<div class="container offre"><div class="empty"><strong>Cette offre est terminée</strong>« ${esc(o.titre)} » n'est plus valable. Découvrez nos nouveautés sur le site.</div></div>`; return; }
+    const connecte = !prixMasques();
+    if ((add || tout) && connecte) {
+      const n = ajouterOffreAuPanier(o, tout ? null : [add]);
+      history.replaceState(null, '', location.pathname + location.search + '#/offre/' + id);
+      if (n) { toast(`${n} produit${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} au panier`); setTimeout(ouvrirTiroir, 400); }
+      else toast('Produit indisponible ou déjà au maximum du stock');
+    } else if ((add || tout) && !connecte) {
+      try { localStorage.setItem(CLE_OFFRE_ATTENTE, JSON.stringify({ id, refs: tout ? null : [add], le: Date.now() })); } catch { /* facultatif */ }
+    }
+    const validite = o.valide_jusqu ? new Date(o.valide_jusqu + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) : '';
+    const lignes = o.lignes || [];
+    const prixDe = l => connecte ? produitsParRef.get(l.ref)?.prixUnitaire : o.prix?.[l.ref];
+    app.innerHTML = `
+      <div class="container offre">
+        <div class="offre__tete">
+          <p class="offre__kicker">Offre Jonas${validite ? ` · jusqu'au ${validite}` : ''}</p>
+          <h1>${esc(o.titre)}</h1>
+          ${o.intro ? `<p class="offre__intro">${esc(o.intro).replace(/\n/g, '<br>')}</p>` : ''}
+          ${connecte
+            ? `<button type="button" class="btn btn--red src__gros" id="offre-tout">🛒 Tout ajouter au panier</button>`
+            : `<div class="offre__cta"><a href="#/compte" class="btn btn--red">Se connecter pour commander</a><a href="#/adhesion" class="btn btn--outline">Devenir client Jonas</a></div>
+               <p class="offre__note">${add || tout ? 'Les produits choisis seront ajoutés à votre panier dès votre connexion.' : 'Prix réservés aux professionnels, hors taxes.'}</p>`}
+        </div>
+        ${connecte ? `<div class="grid">${lignes.map(l => produitsParRef.get(l.ref)).filter(Boolean).map(p => carteProduit(p)).join('')}</div>`
+          : `<div class="offre__liste">${lignes.map(l => `
+            <article class="offre__produit">
+              <img src="${esc(l.photo || IMAGE_VIDE)}" alt="" loading="lazy">
+              <div><strong>${esc(l.designation || l.ref)}</strong><small>Réf. ${esc(l.ref)}${l.pieces ? ` · colis de ${l.pieces} pcs` : ''}${l.pvc ? ` · PVC ${prix(l.pvc)}` : ''}</small></div>
+              <b>${prixDe(l) != null ? prixPce(prixDe(l)) : '<span class="prix-na">Prix sur demande</span>'}</b>
+            </article>`).join('')}</div>`}
+      </div>`;
+    $('#offre-tout')?.addEventListener('click', () => { const n = ajouterOffreAuPanier(o, null); toast(n ? `${n} produit${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} au panier` : 'Déjà au panier ou indisponible'); if (n) ouvrirTiroir(); });
+  }
+  /** Après connexion : produits d'offre en attente → panier. */
+  async function appliquerOffreEnAttente() {
+    let a = null; try { a = JSON.parse(localStorage.getItem(CLE_OFFRE_ATTENTE) || 'null'); } catch { a = null; }
+    if (!a || prixMasques() || Date.now() - a.le > 7 * 864e5) return;
+    localStorage.removeItem(CLE_OFFRE_ATTENTE);
+    const o = await rpcPublic('offre_publique', { p_id: a.id, p_groupe: null });
+    if (!o || o.expiree) return;
+    const n = ajouterOffreAuPanier(o, a.refs);
+    if (n) { toast(`Offre « ${o.titre} » : ${n} produit${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} au panier`); setTimeout(ouvrirTiroir, 600); }
+  }
+  async function pageDesinscription(params) {
+    app.innerHTML = '<div class="container"><div class="empty"><strong>Désinscription…</strong></div></div>';
+    const r = await fetch(CONFIG.supabase.url + '/functions/v1/envoyer-offre', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CONFIG.supabase.cle },
+      body: JSON.stringify({ action: 'desinscrire', o: params.get('o'), c: params.get('c'), k: params.get('k') }) }).then(x => x.json()).catch(() => ({}));
+    app.innerHTML = `<div class="container"><div class="empty"><strong>${r.ok ? 'C\'est noté' : 'Lien invalide'}</strong>${r.ok ? 'Vous ne recevrez plus nos offres par e-mail. Votre compte et vos commandes ne changent pas.' : 'Ce lien de désinscription n\'est pas valable. Contactez votre commercial Jonas.'}</div></div>`;
+  }
+
   /* ---------- Espace client ---------- */
   function pageCompte() {
     if (compte.etat !== 'connecte' && !apercuClient()) return pageConnexionClient();
@@ -6377,6 +6588,9 @@
     const seg = chemin.split('/').filter(Boolean).map(decodeURIComponent);
     let pageProduits = false;
 
+    // Liens des e-mails d'offres : ouverts même sans connexion (prix visibles, commande après connexion)
+    if (seg[0] === 'offre') { pageOffre(seg[1], params); window.scrollTo(0, 0); return; }
+    if (seg[0] === 'desinscription') { pageDesinscription(params); return; }
     if (accesFerme() && seg[0] !== 'admin') {
       if (seg[0] === 'adhesion') pageAdhesion(); else if (seg[0] === 'showroom') pageShowroom(); else if (seg[0] === 'compte' || compte.etat !== 'anonyme') pageConnexionClient(); else pageVitrine();
       window.scrollTo(0, 0);
@@ -6758,6 +6972,7 @@
     construireNavigation();
 
     if (!chargerPanier() && compte.etat !== 'connecte' && !prixMasques()) CONFIG.panierInitial.forEach(l => { if (produitsParRef.has(l.ref)) panier.set(`${l.ref}|${l.type}`, l.qte); });
+    if (!prixMasques()) setTimeout(() => appliquerOffreEnAttente().catch(() => {}), 1200); // produits d'une offre cliqués avant la connexion
     // Panier modifié dans un autre onglet : on suit
     window.addEventListener('storage', e => { if (e.key === clePanier()) { chargerPanier(); majPanier(); } });
 

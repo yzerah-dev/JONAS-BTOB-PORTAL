@@ -457,3 +457,12 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     5 essais faux au plus par compte et par quart d'heure (site_comptes.otp_essais, otp_essai_le).
 --     Le modèle d'e-mail « Magic Link » de Supabase doit contenir {{ .Token }} pour afficher le code.
 -- =========================================================
+
+-- =========================================================
+-- 30. Offres par e-mail (migrations « offres_campagnes », « offres_destinataires_liste », « offre_publique_brouillon »)
+--     site_offres (titre, intro, groupes, produits, validité, adresse du site) ; site_offres_envois (suivi : envoyé, erreur, clic) ;
+--     site_comptes.offres_refusees (désinscription). offre_publique(id, groupe) : page de l'offre, prix du groupe ciblé ;
+--     offre_clic ; admin_destinataires_offre ; offre_destinataires (clé de service seulement).
+--     Fonction Edge envoyer-offre : apercu | test | preparer | envoyer (par lots de 25) | desinscrire (lien signé HMAC).
+--     Secrets à ajouter : GMAIL_USER, GMAIL_APP_PASSWORD (mot de passe d'application Google), GMAIL_NOM (facultatif).
+-- =========================================================
