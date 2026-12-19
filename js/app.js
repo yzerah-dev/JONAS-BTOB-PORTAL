@@ -21,7 +21,7 @@
     // Arrivages : réservés à ces groupes de clients (réglage dans l'admin › Ports & clients ; enregistré aussi dans Supabase)
     arrivagesCategories: ['2CGSA'],
     // Franco par livraison (€ HT) : montant par défaut si le groupe du client n'en a pas (admin › Ports & clients ; enregistré dans Supabase)
-    francoDefaut: 1500,
+    francoDefaut: 2500,
     // Délai de livraison : au plus tôt J+5 jours ouvrés après la validation du panier (ou après l'arrivée pour un panier arrivage)
     delaiLivraisonOuvres: 5,
     // Créneau de livraison proposé au client (heure minimale et maximale, par pas de 30 min)

@@ -399,7 +399,7 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 
 -- =========================================================
 -- 21. Franco par livraison (migration « franco_par_groupe »)
---     site_reglages (clé franco_par_groupe = {"defaut":1500,"groupes":{"2CGSA":2500}}) : réglée depuis l'admin › Ports & clients.
+--     site_reglages (clé franco_par_groupe = {"defaut":2500,"groupes":{}}) : réglée depuis l'admin › Ports & clients.
 --     mon_compte() renvoie en plus « franco » : montant du groupe du client, sinon montant par défaut.
 --     Le panier regroupe les lignes par date de livraison ; chaque livraison doit atteindre ce franco (commande bloquée sinon).
 -- =========================================================
