@@ -661,8 +661,8 @@
     const qtePces = (ico, n) => `${ico}<span>${pieces(n)} <small>pcs</small></span>`;
     const lignePalette = ligneAchat({
       cls: 'palette', titre: 'Palette', qte: qtePces(ICONES.palette, p.piecesPalette),
-      prixHtml: ruptPalette ? '<span class="buy__note">Rupture</span>' : `<span class="buy__price">${prixPce(pPal)}</span>`,
-      sous: ruptPalette ? '' : pastilleMarge(p, pPal),
+      prixHtml: ruptPalette ? '<span class="buy__note">Rupture</span>' : `<span class="buy__prix-truck">${p.prixUnitaire != null && pPal != null && pPal < p.prixUnitaire ? `<s class="buy__barre" title="Prix au colis">${fmtEuro.format(p.prixUnitaire)}</s>` : ''}<span class="buy__price">${prixPce(pPal)}</span></span>`,
+      sous: ruptPalette ? '' : (p.prixUnitaire && pPal && pPal < p.prixUnitaire ? `<span class="buy__eco">−${Math.round((1 - pPal / p.prixUnitaire) * 100)} %<span class="buy__eco-txt"> vs colis</span></span>` : '') + pastilleMarge(p, pPal),
       sr: `Palette de ${pieces(p.piecesPalette)} pièces${ruptPalette ? ', en rupture' : ''}`,
       selecteur: stepper(p, 'palette')
     });
