@@ -1548,6 +1548,7 @@
                 <button type="button" class="btn btn--sm ${r ? 'btn--black' : 'btn--outline'}" data-pdp-pil="suivre">🎯 ${r ? 'Dans mon référencement' : 'Ajouter à mon référencement'}</button>
                 ${r ? '<a href="#/pilotage" class="bo-link">Piloter</a>' : ''}
               </div>`; })() : ''}
+              ${(p.photos || []).length ? `<button type="button" class="btn btn--sm btn--outline pdp-photos" data-dl-photos>⬇ Télécharger ${p.photos.length > 1 ? `les ${p.photos.length} photos` : 'la photo'}</button>` : ''}
 
               ${p.description ? `<h2 class="pdp__h2">Description</h2><p class="pdp__desc">${esc(p.description)}</p>` : ''}
 
@@ -2706,7 +2707,7 @@
         <div class="page-head bo-top">
           <div><h1>Espace administrateur</h1><p>Produits, photos, prix, clients, rayons et FOB.${admin.email && !apercuSansConnexion() ? ` · Connecté : ${esc(admin.email)} <button type="button" class="bo-link" data-bo="deconnexion">se déconnecter</button>` : ''}</p></div>
           <div class="bo-top__act">
-            <button type="button" class="btn btn--sm btn--black" data-bo="xl-export">⬇ Exporter en Excel</button>
+            <button type="button" class="btn btn--sm btn--black" data-bo="xl-export">⬇ Exporter (Excel / PDF)</button>
             <label class="btn btn--sm btn--black bo-file">⬆ Importer un Excel<input type="file" accept=".xlsx,.xls,.csv" data-bofile="excel"></label>
             <button type="button" class="btn btn--sm btn--outline" data-bo="telecharger">Télécharger les réglages</button>
             <label class="btn btn--sm btn--outline bo-file">Importer des réglages<input type="file" accept="application/json,.json" data-bofile="import"></label>
@@ -3394,7 +3395,8 @@
           <div class="chips">${[['tous', `Tous · ${res.refs.length}`], ['permanents', `📌 Permanents · ${res.etats.filter(x => x.r.permanent).length}`], ['recommander', `À recommander · ${res.aRecommander.length}`], ['alertes', `🔔 Alertes · ${res.alertes.length}`]].map(([k, l]) => `<button type="button" class="chip" data-pf="${k}" aria-pressed="${k === filtre}">${l}</button>`).join('')}</div>
           <div class="pil-barre__act">
             ${res.aRecommander.length ? `<button type="button" class="btn btn--sm btn--red" id="pil-panier">🛒 Mettre au panier ce qui est à recommander</button>` : ''}
-            <button type="button" class="btn btn--sm btn--black" id="pil-export">⬇ Excel</button>
+            <button type="button" class="btn btn--sm btn--black" id="pil-export">⬇ Excel / PDF</button>
+            <button type="button" class="btn btn--sm btn--outline" id="pil-photos">⬇ Photos</button>
             <label class="btn btn--sm btn--outline bo-file">⬆ Importer<input type="file" accept=".xlsx,.xls,.csv" id="pil-import"></label>
           </div>
         </div>
@@ -3562,6 +3564,7 @@
       res.aRecommander.forEach(e => { const unite = e.r.unite || e.h?.unite || 'colis'; const q = e.r.qte || e.h?.qte || 1; if (peutAjouter(e.p, unite)) { changerQuantite(e.p.ref, unite, q, { silencieux: true }); n++; } });
       toast(`${n} produit${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} au panier`);
     });
+    $('#pil-photos').addEventListener('click', () => telechargerPhotos(res.etats.map(x => x.p), `Photos_mon_referencement_-_${dateFichier()}.zip`));
     $('#pil-export').addEventListener('click', () => {
       const t = [['Référence', 'Désignation', 'Permanent', 'Alerte retour en stock', 'Qté par commande', 'Unité', 'Forecast annuel (pièces)', 'Fréquence (jours)', 'Prochaine commande', 'Stock Jonas (pces)', 'Arrivage', 'Ventes caisse / semaine', 'Stock magasin (pces)', 'Semaines de stock']];
       res.etats.forEach(e => t.push([e.p.ref, e.p.designation, e.r.permanent ? 'oui' : '', e.r.alerte ? 'oui' : '', e.r.qte ?? e.h?.qte ?? '', e.r.unite || e.h?.unite || 'colis', e.r.forecast ?? '', e.r.frequence || freqProche(e.h?.freq) || '',
@@ -3697,7 +3700,7 @@
               ${pres.onglets.filter(o => !o.masque).map(o => `<option value="${esc(o.id)}">Rayon ${esc(o.nom)}</option>`).join('')}
               <option value="arrivages">Les arrivages</option>
             </select>
-            <button type="button" class="btn btn--red" id="xl-catalogue">Télécharger en Excel</button>
+            <button type="button" class="btn btn--red" id="xl-catalogue">Télécharger (Excel ou PDF)</button>
           </div>
           <div class="xl-carte xl-carte--jaune">
             <span class="xl-carte__ico" aria-hidden="true">🛒</span>
@@ -3789,7 +3792,37 @@
     return logoExcel;
   }
 
-  async function exporterExcel(nomFichier, feuilles, opts = {}) {
+  /** Tous les exports passent par ici : le client choisit Excel ou PDF. */
+  function exporterExcel(nomFichier, feuilles, opts = {}) {
+    let fen = $('#format-export');
+    if (!fen) {
+      document.body.insertAdjacentHTML('beforeend', `
+        <div class="fmt-fond" id="format-export" hidden>
+          <div class="fmt" role="dialog" aria-modal="true" aria-labelledby="fmt-titre">
+            <h2 id="fmt-titre">Télécharger</h2>
+            <p id="fmt-nom"></p>
+            <div class="fmt__choix">
+              <button type="button" class="fmt__btn fmt__btn--xl" data-fmt="xlsx"><span>📊</span><strong>Excel</strong><small>Modifiable, avec formules</small></button>
+              <button type="button" class="fmt__btn fmt__btn--pdf" data-fmt="pdf"><span>📄</span><strong>PDF</strong><small>À imprimer ou envoyer</small></button>
+            </div>
+            <button type="button" class="bo-link" data-fmt="annuler">Annuler</button>
+          </div>
+        </div>`);
+      fen = $('#format-export');
+    }
+    $('#fmt-nom').textContent = nomFichier.replace(/\.xlsx$/, '').replace(/[_-]+/g, ' ');
+    fen.hidden = false;
+    fen.onclick = e => {
+      const b = e.target.closest('[data-fmt]');
+      if (!b && e.target !== fen) return;
+      fen.hidden = true;
+      if (!b || b.dataset.fmt === 'annuler') return;
+      if (b.dataset.fmt === 'pdf') exporterPdf(nomFichier.replace(/\.xlsx$/, '.pdf'), feuilles, opts);
+      else exporterExcelFichier(nomFichier, feuilles, opts);
+    };
+  }
+
+  async function exporterExcelFichier(nomFichier, feuilles, opts = {}) {
     try { await chargerScript(URL_EXCELJS); } catch { return toast('Bibliothèque Excel indisponible'); }
     toast('Préparation du fichier Excel…');
     const wb = new window.ExcelJS.Workbook();
@@ -3927,6 +3960,146 @@
     await telechargerFichier(nomFichier, new Blob([tab], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   }
 
+  /* ---------- PDF à la DA Jonas (mêmes feuilles que l'Excel) ---------- */
+  const URL_JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+  const URL_AUTOTABLE = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js';
+  async function exporterPdf(nomFichier, feuilles, opts = {}) {
+    try { await chargerScript(URL_JSPDF); await chargerScript(URL_AUTOTABLE); } catch { return toast('Bibliothèque PDF indisponible'); }
+    toast('Préparation du PDF…');
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const W = 297, H = 210, M = 10;
+    const NOIR = [0, 0, 0], OR = [184, 151, 90], CREME = [247, 245, 240], ZEBRE = [242, 242, 242], GRIS = [127, 127, 127], GRIS2 = [89, 89, 89], BLEU = [0, 0, 255], BORD = [191, 191, 191];
+    const logo = await logoPourExcel();
+    const k = contactExcel();
+    const piedDePage = () => {
+      doc.setFillColor(...NOIR); doc.rect(0, H - 8, W, 8, 'F');
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...OR);
+      doc.text(`JONAS FRANCE  ·  Siège : ${JONAS_SOCIETE.siege.replace(' — ', ', ')}  ·  Entrepôt : ${JONAS_SOCIETE.entrepot.replace(' — ', ', ')}  ·  ${JONAS_SOCIETE.site}`, W / 2, H - 3.2, { align: 'center' });
+    };
+    const valeur = v => (v && typeof v === 'object' ? (v.v ?? '') : v ?? '');
+    // La police du PDF ne connaît pas les espaces insécables (séparateur de milliers français) : espace normal
+    const net = x => String(x ?? '').replace(/[\u202f\u00a0\u2009]/g, ' ').replace(/[–—]/g, '-').replace(/[’]/g, "'");
+    const formater = (t, v) => net(formaterBrut(t, v));
+    const formaterBrut = (t, v) => {
+      if (typeof v !== 'number') return String(v ?? '');
+      if (/\$\)|\(\$/.test(t)) return v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + ' $';
+      if (/\(€|€\)|HT \/|montant|prix|ca 12|objectif/i.test(t)) return v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+      if (/\(%\)|marge|atteinte/i.test(t)) return v.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %';
+      return v.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+    };
+    let premiere = true;
+    for (const f of feuilles) {
+      const notice = f.lignes.every(l => l.length <= 1);
+      if (!premiere) doc.addPage(); premiere = false;
+      // En-tête
+      doc.setFillColor(...NOIR); doc.rect(0, 0, W, 30, 'F');
+      if (logo) doc.addImage(logo, 'PNG', W / 2 - 30, 4, 60, 16.7);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...OR);
+      doc.text('L E A D E R   D U   D I S C O U N T', W / 2, 26, { align: 'center' });
+      doc.setFillColor(...OR); doc.rect(0, 30, W, 1, 'F');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(0, 0, 0);
+      doc.text(net((f.titre || opts.titre || f.nom).toUpperCase()), W / 2, 41, { align: 'center' });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GRIS);
+      doc.text(net(f.sousTitre || opts.sousTitre) || `Édité le ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}  ·  Prix exprimés en euros hors taxes`, W / 2, 46.5, { align: 'center' });
+      let y = 51;
+      if (f.contact ?? opts.contact) {
+        const bloc = (x, w, titre, lignes) => {
+          doc.setFillColor(...NOIR); doc.rect(x, y, w, 5, 'F');
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(255, 255, 255); doc.text(titre, x + 2, y + 3.5);
+          doc.setFillColor(...CREME); doc.rect(x, y + 5, w, 19, 'F');
+          doc.setDrawColor(...OR); doc.setLineWidth(0.6); doc.line(x, y + 24, x + w, y + 24);
+          lignes.forEach(([t, st], i) => { doc.setFont('helvetica', st?.b ? 'bold' : st?.i ? 'italic' : 'normal'); doc.setFontSize(st?.s || 8); doc.setTextColor(...(st?.c || [0, 0, 0])); doc.text(net(t), x + 2, y + 9 + i * 3.6); });
+        };
+        bloc(M, 120, 'VOTRE CONTACT COMMERCIAL', [[k.nom || 'Votre commercial Jonas', { b: 1, s: 10 }], [k.fonction || 'Jonas France', { i: 1, s: 7.5, c: GRIS2 }],
+          [k.tel ? `Tél. : ${k.tel}` : 'Sur WhatsApp ou par téléphone'], [k.email ? `E-mail : ${k.email}` : ''], [JONAS_SOCIETE.site, { b: 1, c: OR }]]);
+        bloc(W - M - 120, 120, 'JONAS FRANCE', [['Siège', { b: 1, s: 7.5 }], [JONAS_SOCIETE.siege], ['Entrepôt', { b: 1, s: 7.5 }], [JONAS_SOCIETE.entrepot],
+          ['Commande, réservation, tarifs : contactez votre commercial', { i: 1, s: 7, c: GRIS2 }]]);
+        y += 29;
+      }
+      const tetes = notice ? ['Informations'] : f.lignes[0].map(String);
+      const donnees = notice ? f.lignes.map(l => [l[0]]) : f.lignes.slice(1);
+      const avecPhotos = !notice && Array.isArray(f.photos) && f.photos.some(Boolean) && donnees.length <= 400;
+      const imgs = avecPhotos ? await Promise.all(f.photos.map(src => imagePourExcel(src, 160))) : [];
+      const cols = (avecPhotos ? ['Photo'] : []).concat(tetes);
+      const corps = donnees.map(l => (avecPhotos ? [''] : []).concat(tetes.map((t, j) => formater(t, valeur(l[j])))));
+      const taille = cols.length > 30 ? 5 : cols.length > 18 ? 6 : cols.length > 12 ? 7 : 8;
+      const saisie = new Set(f.saisie || []), petit = new Set(f.petit || []), gras = new Set(f.gras || []);
+      const texte = t => /désignation|marque|société|e-mail|ville|commercial|famille|rayon|nom|photos|informations|libellé|identifiant/i.test(t);
+      doc.autoTable({
+        startY: y, head: [cols], body: corps, margin: { left: M, right: M, bottom: 12, top: 12 }, theme: 'grid',
+        styles: { font: 'helvetica', fontSize: taille, cellPadding: 1.4, lineColor: BORD, lineWidth: 0.15, valign: 'middle', halign: 'center', textColor: [0, 0, 0], overflow: 'linebreak' },
+        headStyles: { fillColor: NOIR, textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center', lineColor: OR, lineWidth: { bottom: 0.6 } },
+        alternateRowStyles: { fillColor: ZEBRE },
+        columnStyles: Object.fromEntries(cols.map((t, i) => [i, t === 'Photo' ? { cellWidth: 20, minCellHeight: 19 } : { halign: notice || texte(t) ? 'left' : 'center', fontStyle: (i === (avecPhotos ? 1 : 0) && !notice) || gras.has(t) ? 'bold' : 'normal', textColor: saisie.has(t) ? BLEU : petit.has(t) ? GRIS2 : [0, 0, 0], fontSize: petit.has(t) ? taille - 1.5 : taille }])),
+        didDrawCell: d => {
+          if (!avecPhotos || d.section !== 'body' || d.column.index !== 0) return;
+          const im = imgs[d.row.index]; if (!im) return;
+          const s = Math.min((d.cell.width - 2) / im.w, (d.cell.height - 2) / im.h);
+          doc.addImage(im.base64, 'JPEG', d.cell.x + (d.cell.width - im.w * s) / 2, d.cell.y + (d.cell.height - im.h * s) / 2, im.w * s, im.h * s);
+        },
+        didDrawPage: () => piedDePage(),
+      });
+      y = doc.lastAutoTable.finalY + 4;
+      if (f.totaux?.length) {
+        doc.autoTable({
+          startY: y, margin: { left: W - M - 90, right: M, bottom: 12 }, theme: 'plain', tableWidth: 90,
+          body: f.totaux.map(t => [t.libelle, typeof t.v === 'number' ? formater(/\$/.test(t.fmt || '') ? '($)' : /€/.test(t.fmt || '') ? '(€)' : '', t.v) : '']),
+          styles: { font: 'helvetica', fontSize: 8.5, fontStyle: 'bold', cellPadding: 1.6, lineColor: BORD, lineWidth: { bottom: 0.15 } },
+          columnStyles: { 0: { halign: 'right' }, 1: { halign: 'center', cellWidth: 30 } },
+          didParseCell: d => { if (f.totaux[d.row.index]?.fort) { d.cell.styles.fillColor = NOIR; d.cell.styles.textColor = d.column.index ? OR : [255, 255, 255]; d.cell.styles.fontSize = d.column.index ? 11 : 9.5; } },
+          didDrawPage: () => piedDePage(),
+        });
+        y = doc.lastAutoTable.finalY + 4;
+      }
+      const lignesFin = [[f.merci || opts.merci, 'bold', 8.5, [0, 0, 0]], [f.note || opts.note, 'italic', 7, GRIS]].filter(x => x[0]);
+      lignesFin.forEach(([t, st, sz, c]) => {
+        if (y > H - 16) { doc.addPage(); piedDePage(); y = 16; }
+        doc.setFont('helvetica', st); doc.setFontSize(sz); doc.setTextColor(...c);
+        doc.text(doc.splitTextToSize(net(t), W - 2 * M), W / 2, y, { align: 'center' }); y += 5;
+      });
+      piedDePage();
+    }
+    await telechargerFichier(nomFichier, doc.output('blob'));
+  }
+
+  /* ---------- Téléchargement des photos (une photo → .jpg, plusieurs → .zip) ---------- */
+  const URL_JSZIP = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+  /** Photo en pleine qualité (original Supabase), sinon photo HD de l'aperçu convertie en JPEG. */
+  async function photoEnBlob(src) {
+    const original = String(src).replace('/storage/v1/render/image/public/', '/storage/v1/object/public/').replace(/\?.*$/, '');
+    for (const u of [original, src]) {
+      try { const r = await fetch(u, { mode: 'cors' }); if (r.ok) { const b = await r.blob(); if (b.size > 500 && /image/.test(b.type)) return b; } } catch { /* bloquée : on essaie autrement */ }
+    }
+    const im = await imagePourExcel(src, 1200);
+    if (!im) return null;
+    return await (await fetch(im.base64)).blob();
+  }
+  async function telechargerPhotos(produits, nomZip) {
+    const liste = produits.flatMap(p => (p.photos || []).map((src, i) => ({ p, src, i })));
+    if (!liste.length) return toast('Aucune photo pour ces produits');
+    toast(`Préparation de ${liste.length} photo${liste.length > 1 ? 's' : ''}…`);
+    const ext = b => /png/.test(b.type) ? 'png' : /webp/.test(b.type) ? 'webp' : 'jpg';
+    const propre = t => normaliser(t).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50);
+    if (liste.length === 1) {
+      const b = await photoEnBlob(liste[0].src);
+      return b ? telechargerFichier(`${liste[0].p.ref}-${propre(liste[0].p.designation)}.${ext(b)}`, b) : toast('Photo indisponible');
+    }
+    try { await chargerScript(URL_JSZIP); } catch { return toast('Compression indisponible'); }
+    const zip = new window.JSZip();
+    let n = 0;
+    for (let i = 0; i < liste.length; i += 6) {
+      await Promise.all(liste.slice(i, i + 6).map(async ({ p, src, i: k }) => {
+        const b = await photoEnBlob(src); if (!b) return;
+        const dossier = produits.length > 1 ? `${p.ref}-${propre(p.designation)}/` : '';
+        zip.file(`${dossier}${p.ref}-${k + 1}.${ext(b)}`, b); n++;
+      }));
+    }
+    if (!n) return toast('Photos indisponibles');
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+    telechargerFichier(nomZip, blob);
+  }
+
   /** Lit la 1re feuille d'un fichier Excel / CSV en lignes [[…]]. */
   async function lireTableur(fichier) {
     if (/\.(xlsx|xls)$/i.test(fichier.name)) {
@@ -3948,9 +4121,11 @@
       const { nbPieces, pu } = unite(p, type);
       const colisPal = p.piecesPalette && p.piecesColis ? Math.round(p.piecesPalette / p.piecesColis) : null;
       const palettisation = p.piecesPalette ? `${fmtNb(p.piecesPalette)} pcs/pal\n${p.cartonsParCouche && p.couches ? `${p.cartonsParCouche} colis × ${p.couches} couches` : colisPal ? `(${colisPal} colis)` : ''}` : 'n.c.';
-      lignes.push([p.ref, chiffres(p.ean) || '', p.designation, p.marque || '', type, qte, nbPieces ?? '', { f: '{Quantité}{r}*{Pièces / unité}{r}' }, pu != null ? Math.round(pu * 100) / 100 : '',
-        { f: '{Total pièces}{r}*{Prix HT / pièce (€)}{r}' }, colisPal ?? 'n.c.', palettisation,
-        { f: type === 'palette' ? '{Quantité}{r}' : type === 'camion' ? `{Quantité}{r}*${CONFIG.palettesParCamion}` : 'IF(ISNUMBER({Colis / palette}{r}),{Quantité}{r}/{Colis / palette}{r},"n.c.")' }]);
+      const puR = pu != null ? Math.round(pu * 100) / 100 : null, tp = (nbPieces || 0) * qte;
+      const nbPal = type === 'palette' ? qte : type === 'camion' ? qte * CONFIG.palettesParCamion : colisPal ? qte / colisPal : 'n.c.';
+      lignes.push([p.ref, chiffres(p.ean) || '', p.designation, p.marque || '', type, qte, nbPieces ?? '', { f: '{Quantité}{r}*{Pièces / unité}{r}', v: tp }, puR ?? '',
+        { f: '{Total pièces}{r}*{Prix HT / pièce (€)}{r}', v: puR != null ? tp * puR : '' }, colisPal ?? 'n.c.', palettisation,
+        { f: type === 'palette' ? '{Quantité}{r}' : type === 'camion' ? `{Quantité}{r}*${CONFIG.palettesParCamion}` : 'IF(ISNUMBER({Colis / palette}{r}),{Quantité}{r}/{Colis / palette}{r},"n.c.")', v: nbPal }]);
       photos.push(photoPrincipale(p));
     });
     const k = contactExcel();
@@ -3961,13 +4136,19 @@
       saisie: ['Quantité', 'Prix HT / pièce (€)', 'Colis / palette'], petit: ['Palettisation'], gras: ['Montant HT (€)', 'Nb palettes'],
       formats: { 'Quantité': '#,##0', 'Pièces / unité': '#,##0', 'Total pièces': '#,##0', 'Prix HT / pièce (€)': '#,##0.00 €', 'Montant HT (€)': '#,##0.00 €', 'Colis / palette': '#,##0', 'Nb palettes': '0.00', 'EAN': '@' },
       sousTitre: `Sélection du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}  ·  Prix exprimés en euros hors taxes`,
-      totaux: [
+      totaux: (() => {
+        const L = lignes.slice(1), v = x => (x && typeof x === 'object' ? x.v : x);
+        const ht = L.reduce((t, l) => t + (+v(l[9]) || 0), 0);
+        const val = [L.filter(l => l[4] === 'colis').reduce((t, l) => t + l[5], 0), L.reduce((t, l) => t + (+v(l[7]) || 0), 0),
+          L.reduce((t, l) => t + (+v(l[12]) || 0), 0), ht, ht * CONFIG.tva, ht * (1 + CONFIG.tva)];
+        return [
         { libelle: 'Nombre de colis', f: 'SUMIF({Unité}{debut}:{Unité}{fin},"colis",{Quantité}{debut}:{Quantité}{fin})', fmt: '#,##0' },
         { libelle: 'Total pièces', f: 'SUM({Total pièces}{debut}:{Total pièces}{fin})', fmt: '#,##0' },
         { libelle: 'Nombre de palettes', f: 'SUM({Nb palettes}{debut}:{Nb palettes}{fin})', fmt: '0.00' },
         { libelle: 'Total HT', f: 'SUM({Montant HT (€)}{debut}:{Montant HT (€)}{fin})', fmt: '#,##0.00 €' },
         { libelle: `TVA ${Math.round(CONFIG.tva * 1000) / 10} %`, f: `{T4}*${CONFIG.tva}`, fmt: '#,##0.00 €' },
-        { libelle: 'TOTAL TTC', f: '{T4}+{T5}', fmt: '#,##0.00 €', fort: true }],
+        { libelle: 'TOTAL TTC', f: '{T4}+{T5}', fmt: '#,##0.00 €', fort: true }].map((t, i) => ({ ...t, v: val[i] }));
+      })(),
       merci: `Merci pour votre confiance !  Pour valider cette commande ou réserver la marchandise, contactez ${k.nom ? `${k.nom}${k.tel ? ' au ' + k.tel : ''}` : 'votre commercial Jonas'}.`,
       note: 'Valeurs en bleu (quantités, prix, colisage palette) modifiables — les totaux se recalculent automatiquement.'
     });
@@ -3975,13 +4156,14 @@
     fob.conteneurs.forEach((c, port) => c.lignes.forEach((nb, ref) => {
       const p = produitsParRef.get(ref); if (!p) return;
       const { pu } = prixFobPour(p, nb);
-      fobL.push([nomPort(port), ref, p.designation, nb, p.piecesColis ?? '', p.fob.volumeCarton ? arrondi(nb * p.fob.volumeCarton, 3) : '', pu ?? '', { f: '{Cartons}{r}*{Pièces / carton}{r}*{Prix FOB / pièce ($)}{r}' }]);
+      fobL.push([nomPort(port), ref, p.designation, nb, p.piecesColis ?? '', p.fob.volumeCarton ? arrondi(nb * p.fob.volumeCarton, 3) : '', pu ?? '', { f: '{Cartons}{r}*{Pièces / carton}{r}*{Prix FOB / pièce ($)}{r}', v: pu != null && p.piecesColis ? nb * p.piecesColis * pu : '' }]);
       fobP.push(photoPrincipale(p));
     }));
     if (fobL.length > 1) feuilles.push({ nom: 'Conteneurs FOB', titre: 'Conteneurs FOB', contact: true, lignes: fobL, photos: fobP, largeurs: [16, 12, 40, 10, 11, 11, 13, 14],
       saisie: ['Cartons'], formats: { 'Prix FOB / pièce ($)': '#,##0.000 $', 'Montant ($)': '#,##0.00 $', 'Volume (m³)': '0.000' },
       sousTitre: 'Prix FOB en dollars US au départ du port  ·  MOQ : 1 conteneur complet par port',
-      totaux: [{ libelle: 'Volume total (m³)', f: 'SUM({Volume (m³)}{debut}:{Volume (m³)}{fin})', fmt: '0.00' }, { libelle: 'TOTAL FOB', f: 'SUM({Montant ($)}{debut}:{Montant ($)}{fin})', fmt: '#,##0.00 $', fort: true }] });
+      totaux: [{ libelle: 'Volume total (m³)', f: 'SUM({Volume (m³)}{debut}:{Volume (m³)}{fin})', fmt: '0.00', v: fobL.slice(1).reduce((t, l) => t + (+l[5] || 0), 0) },
+        { libelle: 'TOTAL FOB', f: 'SUM({Montant ($)}{debut}:{Montant ($)}{fin})', fmt: '#,##0.00 $', fort: true, v: fobL.slice(1).reduce((t, l) => t + (+l[7].v || 0), 0) }] });
     if (!feuilles.length) return toast('Le panier est vide');
     exporterExcel(`Panier_Jonas_International_-_${dateFichier()}.xlsx`, feuilles);
   }
@@ -4009,13 +4191,15 @@
       { nom: 'Mode d\'emploi', lignes: [['Pour commander'], ['Remplissez les colonnes « Quantité à commander » et « Unité » (colis ou palette),'], ['puis importez ce fichier dans « Import / export Excel » : les lignes sont ajoutées au panier.'], [`Prix HT, stock arrêté au ${data.stockArreteAu || ''}.`]], largeurs: [90] }]);
   }
 
+  const scriptsCharges = new Map();
   function chargerScript(src) {
-    return new Promise((ok, ko) => {
-      if ((window.XLSX && src === URL_XLSX) || (window.ExcelJS && src === URL_EXCELJS)) return ok();
+    if ((window.XLSX && src === URL_XLSX) || (window.ExcelJS && src === URL_EXCELJS)) return Promise.resolve();
+    if (!scriptsCharges.has(src)) scriptsCharges.set(src, new Promise((ok, ko) => {
       const s = document.createElement('script');
-      s.src = src; s.onload = ok; s.onerror = () => ko(new Error('bibliothèque Excel indisponible'));
+      s.src = src; s.onload = ok; s.onerror = () => { scriptsCharges.delete(src); ko(new Error('bibliothèque indisponible')); };
       document.head.appendChild(s);
-    });
+    }));
+    return scriptsCharges.get(src);
   }
 
   /** Ajoute au panier des lignes [ref|EAN, quantité, type]. */
@@ -4324,6 +4508,16 @@
     $('#wa-link').href = `https://wa.me/${CONFIG.numeroWhatsApp}`;
     $('#wa-link').setAttribute('aria-label', 'Contacter mon commercial sur WhatsApp');
 
+    // Téléchargement des photos (fiche produit)
+    app.addEventListener('click', e => {
+      if (!e.target.closest('[data-dl-photos]')) return;
+      const p = produitsParRef.get(decodeURIComponent(location.hash.split('/')[2] || ''));
+      if (p) telechargerPhotos([p], `Photos_${p.ref}.zip`);
+    });
+    $('#photos-panier').addEventListener('click', () => {
+      const refs = [...new Set([...[...panier.keys()].map(k => k.split('|')[0]), ...[...fob.conteneurs.values()].flatMap(c => [...c.lignes.keys()])])];
+      telechargerPhotos(refs.map(x => produitsParRef.get(x)).filter(Boolean), `Photos_panier_Jonas_-_${dateFichier()}.zip`);
+    });
     // Fiche produit : alerte de retour en stock / ajout au référencement
     app.addEventListener('click', e => {
       const b = e.target.closest('[data-pdp-pil]'); if (!b) return;
