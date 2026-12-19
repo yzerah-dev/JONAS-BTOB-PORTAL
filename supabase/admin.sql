@@ -306,3 +306,8 @@ grant execute on function public.admin_caisse_statut(bigint, text) to authentica
 --     Voir la migration « site_archivage_clients » : table site_activite_clients, fonctions
 --     archiver_clients_inactifs(mois), admin_archiver_client(num, 'archive' | 'actif' | 'auto'),
 --     et admin_clients() qui renvoie derniere_commande, archive, archive_force, nb_commandes_total.
+
+-- 11. Images produit créées par l'IA (espace administrateur → fiche produit → « Créer une image avec l'IA »)
+--     Migration « site_images_ia » : bucket public site-photos-ia + journal site_images_ia.
+--     Fonction Edge « generer-image » (OpenAI gpt-image-1) : réservée aux administrateurs (est_admin),
+--     clé OpenAI dans le secret OPENAI_API_KEY de la fonction (Supabase → Edge Functions → Secrets).

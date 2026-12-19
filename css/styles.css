@@ -1728,3 +1728,32 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .drawer__exports { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 8px; }
 .drawer__export { min-height: 44px; margin: 0; }
 .pdp-photos { margin-top: 10px; }
+/* Admin : image IA */
+.ia { margin-top: 16px; padding: 16px; border-radius: 14px; background: linear-gradient(135deg, #111 0%, #2a2418 100%); color: var(--blanc); display: grid; gap: 10px; scroll-margin-top: calc(var(--minibar-h) + 110px); }
+.ia__tete { display: flex; gap: 12px; align-items: center; }
+.ia__tete strong { font-family: var(--font-titre); font-size: 20px; display: block; }
+.ia__tete small { opacity: .8; font-size: 13px; }
+.ia__ico { font-size: 30px; }
+.ia__lab { font-weight: 800; font-size: 13px; color: #E8C77A; margin-top: 4px; }
+.ia__sources { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.ia__src { flex: none; width: 76px; height: 76px; border-radius: 10px; border: 3px solid transparent; background: var(--blanc); padding: 2px; cursor: pointer; }
+.ia__src img { width: 100%; height: 100%; object-fit: contain; }
+.ia__src.is-on { border-color: #E8C77A; }
+.ia__presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.ia__presets .chip { background: rgba(255,255,255,.08); color: var(--blanc); border-color: rgba(255,255,255,.2); }
+.ia__presets .chip[aria-pressed="true"] { background: #E8C77A; color: var(--noir); border-color: #E8C77A; }
+.ia .bo-field { color: var(--blanc); }
+.ia .bo-field small { color: rgba(255,255,255,.6); }
+.ia textarea { background: var(--blanc); color: var(--noir); }
+.ia__actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.ia .bo-check { color: var(--blanc); }
+.ia .bo-hint { color: rgba(255,255,255,.6); }
+.ia .bo-warn { color: #FF9A8C; }
+.ia__resultat { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; border-radius: 12px; background: rgba(255,255,255,.06); }
+@media (min-width: 720px) { .ia__resultat { grid-template-columns: 260px minmax(0, 1fr); align-items: center; } }
+.ia__resultat img { width: 100%; border-radius: 10px; background: var(--blanc); }
+.ia__resultat > div { display: grid; gap: 8px; justify-items: start; }
+.ia__resultat strong { font-family: var(--font-titre); font-size: 18px; }
+.ia__resultat small { opacity: .75; }
+.ia__resultat .btn--outline { color: var(--blanc); border-color: rgba(255,255,255,.5); }
+.ia__resultat .bo-link { color: #E8C77A; }

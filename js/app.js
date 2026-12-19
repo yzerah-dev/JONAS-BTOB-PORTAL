@@ -2337,6 +2337,61 @@
     rupture: { titre: 'Produits en rupture', aide: 'Cochez « Présenter même en rupture » pour les garder visibles.', filtre: p => !p.fobSeulement && enRupture(p) }
   };
 
+  /* ---------- Admin : créer une image du produit avec l'IA (OpenAI, via la fonction Supabase generer-image) ---------- */
+  const PRESETS_IA = { fond_blanc: '⬜ Fond blanc', cuisine: '🍳 Ambiance cuisine', salle_de_bain: '🛁 Salle de bain', salon: '🛋️ Salon', utilisation: '🙌 En utilisation', rayon: '🏬 En rayon magasin' };
+  const ia = { preset: 'fond_blanc', source: 0, consigne: '', format: 'carre', resultat: null, enCours: false, erreur: null, ref: null };
+  function panneauIA(p) {
+    if (ia.ref !== p.ref) Object.assign(ia, { ref: p.ref, source: 0, resultat: null, erreur: null, consigne: '' });
+    const photos = p.photos || [];
+    return `
+      <section class="ia" id="bo-s-ia">
+        <div class="ia__tete"><span class="ia__ico">✨</span><div><strong>Créer une image avec l'IA</strong><small>À partir d'une photo du produit : l'IA garde le produit identique et change le fond ou la mise en scène.</small></div></div>
+        ${photos.length ? `
+        <p class="ia__lab">1. Photo de départ</p>
+        <div class="ia__sources">${photos.map((src, i) => `<button type="button" class="ia__src ${i === ia.source ? 'is-on' : ''}" data-bo="ia-source" data-arg="${i}"><img src="${esc(src)}" alt="Photo ${i + 1}"></button>`).join('')}</div>
+        <p class="ia__lab">2. Ce que vous voulez</p>
+        <div class="ia__presets">${Object.entries(PRESETS_IA).map(([k, l]) => `<button type="button" class="chip" data-bo="ia-preset" data-arg="${k}" aria-pressed="${ia.preset === k}">${l}</button>`).join('')}
+          <button type="button" class="chip" data-bo="ia-preset" data-arg="" aria-pressed="${!ia.preset}">✏️ Consigne libre</button></div>
+        <label class="bo-field">Précisez si besoin <small>(ex. « sur un plan de travail en marbre », « avec des citrons à côté », « lumière du matin »)</small>
+          <textarea rows="2" data-boc="ia-consigne" placeholder="${ia.preset ? 'Facultatif' : 'Décrivez l\'image voulue'}">${esc(ia.consigne)}</textarea>
+        </label>
+        <div class="ia__actions">
+          <label class="bo-check"><input type="checkbox" data-boc="ia-format" ${ia.format === 'paysage' ? 'checked' : ''}> Format paysage (bannière)</label>
+          <button type="button" class="btn btn--red" data-bo="ia-generer" ${ia.enCours ? 'disabled' : ''}>${ia.enCours ? '⏳ Création en cours… (environ 30 s)' : '✨ Créer l\'image'}</button>
+        </div>
+        ${ia.erreur ? `<p class="bo-warn">${esc(ia.erreur)}</p>` : ''}
+        ${ia.resultat ? `
+        <div class="ia__resultat">
+          <img src="${esc(ia.resultat)}" alt="Image créée par l'IA">
+          <div><strong>Voici la nouvelle image</strong><small>Vérifiez que le produit est fidèle avant de l'ajouter.</small>
+            <button type="button" class="btn btn--black" data-bo="ia-ajouter" data-arg="0">⭐ Ajouter en 1re photo</button>
+            <button type="button" class="btn btn--outline" data-bo="ia-ajouter" data-arg="fin">+ Ajouter à la fin</button>
+            <button type="button" class="bo-link" data-bo="ia-generer">Recommencer</button></div>
+        </div>` : ''}
+        <p class="bo-hint">Chaque image est facturée par OpenAI sur votre compte (environ 0,10 à 0,20 € l'image en haute qualité).</p>`
+        : '<p class="bo-hint">Ajoutez d\'abord une photo du produit : l\'IA part d\'une photo existante.</p>'}
+      </section>`;
+  }
+  async function genererImageIA() {
+    const p = produitsParRef.get(bo.ref); if (!p) return;
+    if (!ia.preset && !ia.consigne.trim()) { ia.erreur = 'Choisissez une mise en scène ou écrivez une consigne.'; return rendreAdmin(); }
+    if (apercuSansConnexion() || !admin.session) { ia.erreur = 'Disponible sur le site en ligne, une fois connecté avec Google : cet aperçu ne peut pas appeler l\'IA.'; return rendreAdmin(); }
+    Object.assign(ia, { enCours: true, erreur: null, resultat: null }); rendreAdmin();
+    try {
+      let source = (p.photos || [])[ia.source];
+      if (source && !/^https:/.test(source)) { const im = await imagePourExcel(source, 1024); source = im?.base64; }
+      const { data: { session } } = await (await supabaseAdmin()).auth.getSession();
+      const rep = await fetch(CONFIG.supabase.url + '/functions/v1/generer-image', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CONFIG.supabase.cle, Authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({ reference: p.ref, source, preset: ia.preset || null, consigne: ia.consigne.trim(), format: ia.format }) });
+      const j = await rep.json().catch(() => ({}));
+      if (!j.ok) throw new Error(j.message || 'Création impossible');
+      ia.resultat = j.url;
+    } catch (e) { ia.erreur = e.message; }
+    ia.enCours = false; rendreAdmin();
+    requestAnimationFrame(() => document.getElementById('bo-s-ia')?.scrollIntoView({ block: 'nearest' }));
+  }
+
   /** Tableau des prix par grille tarifaire, avec prix forcé et contrôle de marge. */
   function tableauGrilles(p) {
     if (!grillesErp || grillesErp.chargement) return '<p class="bo-hint">Chargement des grilles tarifaires…</p>';
@@ -2458,7 +2513,7 @@
           <div class="bo-main">
             ${p ? `
             ${ligneProduitAdmin(p, `<a class="btn btn--sm btn--outline" href="#/produit/${encodeURIComponent(p.ref)}">Voir la fiche</a>`)}
-            <nav class="bo-ancres">${[['bo-s-pres', 'Présentation'], ['bo-s-vis', 'Clients'], ['bo-s-photos', 'Photos'], ['bo-s-prix', 'Prix & PVC'], ['bo-s-fob', 'FOB']].map(([i, l]) => `<a href="#${i}" data-ancre="${i}">${l}</a>`).join('')}</nav>
+            <nav class="bo-ancres">${[['bo-s-pres', 'Présentation'], ['bo-s-vis', 'Clients'], ['bo-s-photos', 'Photos'], ['bo-s-ia', '✨ Image IA'], ['bo-s-prix', 'Prix & PVC'], ['bo-s-fob', 'FOB']].map(([i, l]) => `<a href="#${i}" data-ancre="${i}">${l}</a>`).join('')}</nav>
 
             <h2 class="bo-h2" id="bo-s-pres">Présentation</h2>
             <label class="bo-switch"><input type="checkbox" data-boc="p-masque" ${r.masque ? 'checked' : ''}> <span><strong>Ne pas présenter ce produit</strong><small>Masqué partout : onglets, recherche, sélections, FOB.</small></span></label>
@@ -2507,6 +2562,7 @@
               <div class="bo-inline"><input type="url" id="bo-ph-url" placeholder="ou coller l'adresse d'une photo (https://…)"><button type="button" class="btn btn--sm btn--outline" data-bo="ph-url">Ajouter</button></div>
               ${r.photos ? '<button type="button" class="bo-link" data-bo="ph-reset">Revenir aux photos de l\'ERP</button>' : ''}
             </div>
+            ${panneauIA(p)}
 
             <h2 class="bo-h2" id="bo-s-prix">Prix & PVC</h2>
             <div class="bo-grid2">
@@ -2928,6 +2984,14 @@
       case 'telecharger':
         telechargerFichier('presentation.json', new Blob([JSON.stringify(pres, null, 2)], { type: 'application/json' })); return;
       case 'xl-export': exporterAdminExcel(); return;
+      case 'ia-source': ia.source = +arg; rendreAdmin(); return;
+      case 'ia-preset': ia.preset = arg; rendreAdmin(); return;
+      case 'ia-generer': genererImageIA(); return;
+      case 'ia-ajouter': {
+        const rg = reglageModifiable(bo.ref), l = rg.photos ? [...rg.photos] : [...(produitsParRef.get(bo.ref).photos || [])];
+        if (arg === '0') l.unshift(ia.resultat); else l.push(ia.resultat);
+        rg.photos = l; ia.resultat = null; toast(arg === '0' ? 'Image ajoutée en 1re photo' : 'Image ajoutée aux photos'); break;
+      }
       case 'c-export': exporterClients(); return;
       case 'c-arch': bo.carch = arg; rendreAdmin(); return;
       case 'c-archiver': {
@@ -3050,6 +3114,8 @@
         if (!Object.keys(rg.prix).length) delete rg.prix; break;
       }
       case 'prix-cat': bo.cat = el.value; break;
+      case 'ia-consigne': ia.consigne = el.value; return;
+      case 'ia-format': ia.format = el.checked ? 'paysage' : 'carre'; return;
       case 'cat-marge': {
         const l = new Set(pres.categoriesAvecMarge || CONFIG.categoriesAvecMarge);
         el.checked ? l.add(el.value) : l.delete(el.value); pres.categoriesAvecMarge = [...l]; break;
