@@ -237,6 +237,8 @@
     'Colis de {n} pces': ['Carton of {n} pcs', 'Caja de {n} uds', 'Collo da {n} pz', 'Caixa de {n} pçs', 'Bax de {n} buc.', 'Kutija od {n} kom', 'كرتون من {n} قطع', 'קרטון של {n} יח׳'],
     'Marge {n} %': ['Margin {n} %', 'Margen {n} %', 'Margine {n} %', 'Margem {n} %', 'Marjă {n} %', 'Marža {n} %', 'الهامش {n} %', 'רווח {n} %'],
     '+ {n} colis': ['+ {n} carton', '+ {n} caja', '+ {n} collo', '+ {n} caixa', '+ {n} bax', '+ {n} kutija', '+ {n} كرتون', '+ {n} קרטון'],
+    'Rupture de stock': ['Out of stock', 'Agotado', 'Esaurito', 'Esgotado', 'Stoc epuizat', 'Nema na zalihi', 'نفد من المخزون', 'אזל מהמלאי'],
+    'En rupture de stock': ['Out of stock', 'Agotado', 'Esaurito', 'Esgotado', 'Stoc epuizat', 'Nema na zalihi', 'نفد من المخزون', 'אזל מהמלאי'],
     'Rupture': ['Out of stock', 'Agotado', 'Esaurito', 'Esgotado', 'Epuizat', 'Rasprodano', 'نفد', 'אזל'],
     'RUPTURE': ['OUT OF STOCK', 'AGOTADO', 'ESAURITO', 'ESGOTADO', 'EPUIZAT', 'RASPRODANO', 'نفد', 'אזל'],
     'Afficher plus · {n} produits restants': ['Show more · {n} products left', 'Mostrar más · quedan {n} productos', 'Mostra altri · {n} prodotti rimanenti', 'Mostrar mais · {n} produtos restantes', 'Afișează mai mult · {n} produse rămase', 'Prikaži više · još {n} proizvoda', 'عرض المزيد · {n} منتج متبقٍ', 'הצג עוד · נותרו {n} מוצרים'],

@@ -144,12 +144,14 @@
   const fmtDateArr = iso => iso ? new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
   /** Date d'arrivée exploitable : une date passée (retard fournisseur) devient « à confirmer ». */
   const arrivageDate = a => a?.date && a.date >= new Date().toISOString().slice(0, 10) ? a.date : null;
+  /** En route avec une date prévue passée depuis 45 jours au plus : arrive d'un jour à l'autre (au-delà, date non fiable). */
+  const arrivageImminent = a => !!(a?.date && a.enRoute && !arrivageDate(a) && a.date >= new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10));
   /** Ligne « Arrivage prévu » sur les cartes et la fiche. */
   function ligneArrivage(p, court = false) {
     const a = p.arrivage;
     if (!a) return '';
     const quand = arrivageDate(a) ? fmtDateArr(a.date) : null;
-    const imminent = !quand && a.date && a.enRoute; // date prévue passée, marchandise en route : arrive d'un jour à l'autre
+    const imminent = arrivageImminent(a);
     return `<p class="arrivage ${a.enRoute ? 'arrivage--route' : ''}">${ICONES.camion}<span>${a.enRoute ? 'En route' : 'Commandé'} · ${quand ? `arrivée ${quand}` : imminent ? 'arrivée imminente' : 'date à confirmer'}${court ? '' : ` · ${pieces(a.qte)} pces`}</span></p>`;
   }
 
@@ -4047,8 +4049,8 @@
   function pageArrivages(mois) {
     const nomMois = k => k === 'sans' ? 'Date à confirmer' : k === 'imminent' ? 'Arrivée imminente' : new Date(k + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
     const liste = data.produits.filter(p => p.arrivage && !p.fobSeulement && visiblePourClient(p))
-      .sort((a, b) => { const k = p => arrivageDate(p.arrivage) || (p.arrivage.date && p.arrivage.enRoute ? '0000' : '9999'); return k(a).localeCompare(k(b)); });
-    const cle = p => arrivageDate(p.arrivage) ? p.arrivage.date.slice(0, 7) : p.arrivage.date && p.arrivage.enRoute ? 'imminent' : 'sans';
+      .sort((a, b) => { const k = p => arrivageDate(p.arrivage) || (arrivageImminent(p.arrivage) ? '0000' : '9999'); return k(a).localeCompare(k(b)); });
+    const cle = p => arrivageDate(p.arrivage) ? p.arrivage.date.slice(0, 7) : arrivageImminent(p.arrivage) ? 'imminent' : 'sans';
     const tous = [...new Set(liste.map(cle))];
     const choix = tous.includes(mois) ? mois : 'tout';
     const affiches = choix === 'tout' ? liste : liste.filter(p => cle(p) === choix);
