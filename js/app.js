@@ -523,8 +523,27 @@
     if (!silencieux && delta > 0) toast(`${libelleQuantite(qte, type)} · ${p.designation}`);
   }
 
+  /* ---------- Panier enregistré dans le navigateur (survit au rechargement et à la fermeture) ---------- */
+  const clePanier = () => 'jonas-panier-' + (data.client?.numClient || 'client');
+  let panierCharge = false; // on n'écrit rien tant que le panier enregistré n'a pas été relu
+  function sauverPanier() {
+    if (!panierCharge) return;
+    try { localStorage.setItem(clePanier(), JSON.stringify({ le: new Date().toISOString(), lignes: [...panier] })); } catch { /* navigateur privé ou plein : panier gardé en mémoire */ }
+  }
+  /** Relit le panier enregistré ; renvoie false s'il n'y en a pas (premier passage). */
+  function chargerPanier() {
+    let j = null;
+    try { j = JSON.parse(localStorage.getItem(clePanier()) || 'null'); } catch { j = null; }
+    panierCharge = true;
+    if (!j || !Array.isArray(j.lignes)) return false;
+    panier.clear();
+    j.lignes.forEach(([cle, qte]) => { const [ref] = String(cle).split('|'); if (produitsParRef.has(ref) && +qte > 0) panier.set(cle, +qte); });
+    return true;
+  }
+
   /** Met à jour tous les affichages liés au panier. */
   function majPanier(ref) {
+    sauverPanier();
     const { total: montant, aConfirmer } = totalPanier();
     const total = prix(montant) + ' HT';
     $('#cart-total-header').textContent = total;
@@ -4706,7 +4725,9 @@
     appliquerReglages();
     construireNavigation();
 
-    CONFIG.panierInitial.forEach(l => { if (produitsParRef.has(l.ref)) panier.set(`${l.ref}|${l.type}`, l.qte); });
+    if (!chargerPanier()) CONFIG.panierInitial.forEach(l => { if (produitsParRef.has(l.ref)) panier.set(`${l.ref}|${l.type}`, l.qte); });
+    // Panier modifié dans un autre onglet : on suit
+    window.addEventListener('storage', e => { if (e.key === clePanier()) { chargerPanier(); majPanier(); } });
 
     initEvenements();
     initAssistant();
