@@ -1981,3 +1981,7 @@ body.is-public main { padding-bottom: 32px; }
   .grid .buy:not(.buy--single) .stepper output { font-size: 12px; letter-spacing: -.02em; }
   .grid .buy__min { grid-column: 1 / -1; justify-self: start; font-size: 10px; padding: 2px 6px; }
 }
+/* Admin : import des minimums de vente */
+.mv-import { display: grid; gap: 10px; margin: 8px 0 12px; }
+.mv-import__remplacer { display: flex; align-items: flex-start; gap: 8px; font-weight: 400; font-size: 13px; }
+.mv-import__remplacer input { flex: none; margin-top: 3px; }

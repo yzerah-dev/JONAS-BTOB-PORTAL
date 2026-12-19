@@ -3301,6 +3301,7 @@
               ${pres.categoriesClients.map(c => `<label class="bo-field">${esc(c)}<input type="number" min="0" step="50" data-boc="franco" data-arg="${esc(c)}" placeholder="${esc(String((pres.franco || {}).defaut ?? CONFIG.francoDefaut))}" value="${esc(String((pres.franco || {}).groupes?.[c] ?? ''))}"></label>`).join('')}
             </div>
           </div>
+          ${panneauImportMinimums()}
           <div class="panel">
             <h2 class="bo-h2">Contact sur les fichiers Excel</h2>
             <p class="bo-hint">Affiché dans le bloc « Votre contact commercial » des exports (panier, catalogue, référencement).</p>
@@ -3532,6 +3533,7 @@
         o.banniere = u; toast('Photo du rayon changée'); break;
       }
       case 'ban-reset': delete o.banniere; toast('Photo d\'origine rétablie'); break;
+      case 'mv-modele': modeleMinimums(bo.mvGrille); return;
       // Ports et catégories
       case 'port-new': {
         const nom = $('#bo-new-port').value.trim();
@@ -3675,6 +3677,95 @@
     sauverPresentation(); appliquerReglages(); construireNavigation(); rendreAdmin();
   }
 
+  /* ---------- Admin : import des minimums de vente (MV) par grille ----------
+     Fichier Excel ou CSV : Référence (ou EAN), Minimum (pcs), Pas (pcs) ; colonne « Grille » facultative.
+     Valeurs arrondies au colis. Minimum vide ou 0 = règle supprimée pour ce produit. */
+  function panneauImportMinimums() {
+    const cats = pres.categoriesClients;
+    if (!bo.mvGrille || !cats.includes(bo.mvGrille)) bo.mvGrille = cats[0] || '';
+    const nb = c => Object.keys(pres.minimums?.[c] || {}).length;
+    return `<div class="panel">
+      <h2 class="bo-h2">Minimums de vente · import par grille</h2>
+      <p class="bo-hint">1. Choisissez la grille. 2. Téléchargez le modèle (tous les produits, avec les minimums actuels). 3. Remplissez « Minimum (pcs) » et « Pas (pcs) », puis importez. Colonne « Grille » facultative : si elle est remplie, elle prime sur la grille choisie. Minimum vide ou 0 = vente au colis normale. Valeurs arrondies au colis entier.</p>
+      <div class="mv-import">
+        <label class="bo-field">Grille <select data-boc="mv-grille">${cats.map(c => `<option value="${esc(c)}" ${c === bo.mvGrille ? 'selected' : ''}>${esc(c)} · ${nb(c)} minimum${nb(c) > 1 ? 's' : ''}</option>`).join('')}</select></label>
+        <label class="bo-check mv-import__remplacer"><input type="checkbox" data-boc="mv-remplacer" ${bo.mvRemplacer ? 'checked' : ''}> <span>Remplacer tous les minimums de la grille (les produits absents du fichier repassent au colis)</span></label>
+      </div>
+      <div class="panel__row">
+        <button type="button" class="btn btn--sm btn--outline" data-bo="mv-modele">⬇ Modèle ${esc(bo.mvGrille)} (Excel)</button>
+        <label class="btn btn--sm btn--red file-btn">⬆ Importer le fichier<input type="file" data-bofile="mv" accept=".xlsx,.xls,.csv,.txt" hidden></label>
+      </div>
+      ${admin.mvRapport ? `<div class="report">${admin.mvRapport}</div>` : ''}
+    </div>`;
+  }
+  function modeleMinimums(grille) {
+    const lignes = [['Grille', 'Référence', 'EAN', 'Désignation', 'Pièces / colis', 'Minimum (pcs)', 'Pas (pcs)']];
+    const liste = data.produits.filter(p => !p.exemple && !p.fobSeulement).sort((a, b) => String(a.ref).localeCompare(String(b.ref)));
+    liste.forEach(p => { const m = pres.minimums?.[grille]?.[p.ref] || {}; lignes.push([grille, p.ref, chiffres(p.ean) || '', p.designation, p.piecesColis ?? '', m.min ?? '', m.min ? (m.pas ?? m.min) : '']); });
+    exporterExcelFichier(`Minimums_de_vente_${grille}_${dateFichier()}.xlsx`, [{ nom: 'Minimums', titre: `Minimums de vente · grille ${grille}`, lignes,
+      largeurs: [10, 12, 16, 40, 12, 14, 12], saisie: ['Minimum (pcs)', 'Pas (pcs)'], formats: { 'EAN': '@', 'Minimum (pcs)': '#,##0', 'Pas (pcs)': '#,##0' },
+      note: 'Remplissez « Minimum (pcs) » et « Pas (pcs) » (en bleu), puis importez ce fichier dans l\'admin › Ports & clients. Vide = vente au colis normale.' }]);
+  }
+  async function importerMinimums(fichier) {
+    const lignes = await lireTableur(fichier);
+    const n = s => normaliser(String(s ?? '')).trim();
+    // Ligne d'en-tête : la première qui contient une colonne « minimum » / « mv »
+    const iTete = lignes.findIndex(l => (l || []).some(c => /^(minimum|min|mv)\b/.test(n(c))));
+    if (iTete < 0) throw new Error('colonne « Minimum » introuvable');
+    const tete = lignes[iTete].map(n);
+    const col = re => tete.findIndex(h => re.test(h));
+    const iRef = col(/^(reference|ref|code|article)/), iEan = col(/^(ean|gencod)/), iMin = col(/^(minimum|min|mv)\b/), iPas = col(/^pas\b/), iGr = col(/^(grille|groupe|categorie)/);
+    if (iRef < 0 && iEan < 0) throw new Error('colonne « Référence » ou « EAN » introuvable');
+    const parEan = new Map(data.produits.map(p => [chiffres(p.ean), p]));
+    const res = new Map(), inconnus = [], arrondis = [];
+    lignes.slice(iTete + 1).forEach(l => {
+      if (!l || !l.some(c => String(c ?? '').trim())) return;
+      const code = String(l[iRef] ?? '').trim(), ean = chiffres(l[iEan] ?? '');
+      const p = (code && (produitsParRef.get(code) || produitsParRef.get(code.toUpperCase()))) || (ean && parEan.get(ean));
+      if (!p) { if (code || ean) inconnus.push(code || ean); return; }
+      const g = (iGr >= 0 && String(l[iGr] ?? '').trim()) || bo.mvGrille;
+      const pc = p.piecesColis || 1, num = v => Math.round(+String(v ?? '').replace(',', '.').replace(/\s/g, '')) || 0;
+      let min = num(l[iMin]), pas = iPas >= 0 ? num(l[iPas]) : 0;
+      if (min > 0) {
+        const m2 = Math.ceil(min / pc) * pc, p2 = Math.ceil((pas || min) / pc) * pc;
+        if (m2 !== min || (pas && p2 !== pas)) arrondis.push(p.ref);
+        min = m2; pas = p2;
+      }
+      if (!res.has(g)) res.set(g, new Map());
+      res.get(g).set(p.ref, min > 0 ? { min, pas } : null);
+    });
+    // Application locale + Supabase
+    let poses = 0, retires = 0; const erreurs = [];
+    const sb = admin.session ? await supabaseAdmin() : null;
+    for (const [g, m] of res) {
+      pres.minimums = pres.minimums || {};
+      const avant = pres.minimums[g] || {};
+      const apres = bo.mvRemplacer ? {} : { ...avant };
+      m.forEach((v, ref) => { if (v) apres[ref] = v; else delete apres[ref]; });
+      const aRetirer = Object.keys(avant).filter(r => !apres[r]);
+      poses += [...m.values()].filter(Boolean).length; retires += aRetirer.length;
+      pres.minimums[g] = apres;
+      if (sb) {
+        const lignesSb = Object.entries(apres).filter(([r]) => m.has(r)).map(([r, v]) => ({ categorie: g, reference: r, minimum: v.min, pas: v.pas, maj: new Date().toISOString() }));
+        for (let i = 0; i < aRetirer.length; i += 300) {
+          const { error } = await sb.from('site_minimums').delete().eq('categorie', g).in('reference', aRetirer.slice(i, i + 300));
+          if (error) erreurs.push(error.message);
+        }
+        for (let i = 0; i < lignesSb.length; i += 500) {
+          const { error } = await sb.from('site_minimums').upsert(lignesSb.slice(i, i + 500));
+          if (error) erreurs.push(error.message);
+        }
+      }
+    }
+    normaliserPanier();
+    const grilles = [...res.keys()].join(', ') || bo.mvGrille;
+    admin.mvRapport = `<p>✓ Grille${res.size > 1 ? 's' : ''} ${esc(grilles)} : ${poses} minimum${poses > 1 ? 's' : ''} enregistré${poses > 1 ? 's' : ''}, ${retires} retiré${retires > 1 ? 's' : ''}.</p>`
+      + (arrondis.length ? `<p>${arrondis.length} valeur${arrondis.length > 1 ? 's' : ''} arrondie${arrondis.length > 1 ? 's' : ''} au colis entier (${esc(arrondis.slice(0, 8).join(', '))}${arrondis.length > 8 ? '…' : ''}).</p>` : '')
+      + (inconnus.length ? `<p class="ko">✗ ${inconnus.length} référence${inconnus.length > 1 ? 's' : ''} inconnue${inconnus.length > 1 ? 's' : ''} : ${esc(inconnus.slice(0, 12).join(', '))}${inconnus.length > 12 ? '…' : ''}</p>` : '')
+      + (erreurs.length ? `<p class="ko">✗ Supabase : ${esc(erreurs[0])} (réglage gardé dans ce navigateur seulement)</p>` : !sb ? '<p class="ko">Aperçu sans connexion : minimums gardés dans ce navigateur seulement.</p>' : '<p>Enregistré dans Supabase : les clients de la grille les reçoivent à leur prochaine connexion.</p>');
+    return `Minimums importés : ${poses}`;
+  }
+
   /** Admin : minimum de vente et pas (en pièces) du produit pour chaque groupe de clients. */
   function minimumsAdmin(p) {
     const pc = p.piecesColis;
@@ -3757,6 +3848,8 @@
           .then(({ error }) => toast(error ? 'Réglage local seulement : ' + error.message : 'Arrivages : groupes enregistrés'));
         break;
       }
+      case 'mv-grille': bo.mvGrille = el.value; admin.mvRapport = ''; break;
+      case 'mv-remplacer': bo.mvRemplacer = el.checked; return;
       case 'franco': {
         const f = { defaut: CONFIG.francoDefaut, groupes: {}, ...(pres.franco || {}) }; f.groupes = { ...(f.groupes || {}) };
         const v = String(el.value).trim() === '' ? null : Math.max(0, +String(el.value).replace(',', '.') || 0);
@@ -3919,6 +4012,10 @@
         input.value = '';
         await publierCatalogue(json);
         return;
+      } else if (input.dataset.bofile === 'mv') {
+        input.value = '';
+        try { toast(await importerMinimums(fichiers[0])); }
+        catch (e) { admin.mvRapport = `<p class="ko">✗ Import impossible : ${esc(e.message)}</p>`; toast('Import impossible'); }
       } else if (input.dataset.bofile === 'excel') {
         const res = await importerAdminExcel(fichiers[0]);
         input.value = '';
