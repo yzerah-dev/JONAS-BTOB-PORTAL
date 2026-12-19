@@ -1901,7 +1901,7 @@ body.is-public main { padding-bottom: 32px; }
   background: var(--blanc); font: inherit; font-size: 14px; font-weight: 700; color: var(--noir); cursor: pointer; text-overflow: clip; overflow: hidden; white-space: nowrap;
 }
 .langue select:focus-visible { outline: 3px solid var(--rouge); outline-offset: 2px; }
-@media (max-width: 639px) { .langue select { height: 40px; width: 3.1em; padding: 0 6px; font-size: 16px; } }
+@media (max-width: 639px) { .langue select { height: 40px; width: 2.15em; padding: 0 0 0 7px; font-size: 18px; } }
 /* Écriture de droite à gauche (arabe, hébreu) */
 [dir="rtl"] body { text-align: right; }
 [dir="rtl"] .badge { left: auto; right: 10px; }
