@@ -1969,6 +1969,15 @@ body.is-public main { padding-bottom: 32px; }
 /* Minimum de vente par groupe (ex. min. 80 pces · par 80) */
 .buy__min { display: inline-block; align-self: flex-start; margin-top: 4px; padding: 2px 8px; border-radius: 999px; background: var(--noir); color: var(--blanc); font-size: 11.5px; font-weight: 800; white-space: nowrap; }
 .bo-min input { width: 110px; }
-/* Compteurs en pièces : nombre de colis en petit dessous */
-.stepper output, .line__qte output { display: grid; justify-items: center; line-height: 1.05; }
-.stepper output small, .line__qte output small { font-size: 10.5px; font-weight: 700; color: var(--gris-texte); white-space: nowrap; }
+/* Compteurs en pièces : « 160 pcs » */
+.stepper output, .line__qte output { white-space: nowrap; }
+.stepper output small, .line__qte output small { font-size: .7em; font-weight: 700; }
+/* Téléphone : « pcs » sous le nombre pour que le compteur reste étroit ; pastille minimum sur deux lignes si besoin */
+@media (max-width: 639px) {
+  .grid .stepper output { display: grid; justify-items: center; line-height: 1; min-width: 0; }
+  .grid .stepper output small { font-size: 9.5px; }
+  .grid .buy:not(.buy--single) .stepper { grid-template-columns: 24px 1fr 24px; }
+  .grid .buy:not(.buy--single) .stepper button { width: 24px; height: 24px; font-size: 15px; }
+  .grid .buy:not(.buy--single) .stepper output { font-size: 12px; letter-spacing: -.02em; }
+  .grid .buy__min { grid-column: 1 / -1; justify-self: start; font-size: 10px; padding: 2px 6px; }
+}

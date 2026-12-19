@@ -160,7 +160,7 @@
     if (!a) return '';
     const quand = arrivageDate(a) ? fmtDateArr(a.date) : null;
     const imminent = arrivageImminent(a);
-    return `<p class="arrivage ${a.enRoute ? 'arrivage--route' : ''}">${ICONES.camion}<span>${a.enRoute ? 'En route' : 'Commandé'} · ${quand ? `arrivée ${quand}` : imminent ? 'arrivée imminente' : 'date à confirmer'}${court ? '' : ` · ${pieces(a.qte)} pces`}</span></p>`;
+    return `<p class="arrivage ${a.enRoute ? 'arrivage--route' : ''}">${ICONES.camion}<span>${a.enRoute ? 'En route' : 'Commandé'} · ${quand ? `arrivée ${quand}` : imminent ? 'arrivée imminente' : 'date à confirmer'}${court ? '' : ` · ${pieces(a.qte)} pcs`}</span></p>`;
   }
 
   /** Prix palette = prix colis × 0,95, arrondi au centime (calcul en centimes pour éviter les erreurs d'arrondi). */
@@ -332,18 +332,18 @@
   }
 
   function comptePanier() {
-    let colis = 0, palettes = 0, camions = 0, pces = 0;
+    let colis = 0, palettes = 0, camions = 0, pcs = 0;
     for (const [cle, qte] of panier) {
-      if (cle.endsWith('|colis')) { colis += qte; pces += qte * (produitsParRef.get(cle.split('|')[0])?.piecesColis || 0); }
+      if (cle.endsWith('|colis')) { colis += qte; pcs += qte * (produitsParRef.get(cle.split('|')[0])?.piecesColis || 0); }
       else if (cle.endsWith('|palette')) palettes += qte;
       else camions += qte;
     }
-    return { colis, palettes, camions, pces };
+    return { colis, palettes, camions, pcs };
   }
 
   /** Libellé d'une quantité : en pièces pour la vente au colis (le panier reste stocké en colis), en palettes / camions sinon. */
   function libelleQuantite(qte, type, p = null) {
-    if (type === 'colis') return p?.piecesColis ? `${pieces(qte * p.piecesColis)} pces` : `${qte} colis`;
+    if (type === 'colis') return p?.piecesColis ? `${pieces(qte * p.piecesColis)} pcs` : `${qte} colis`;
     if (type === 'camion') return `${qte} camion${qte > 1 ? 's' : ''}`;
     return `${qte} palette${qte > 1 ? 's' : ''}`;
   }
@@ -512,10 +512,10 @@
   /* =========================================================
      Carte produit (modèle validé)
      ========================================================= */
-  /** Contenu du compteur : pièces (et « n colis » en petit) pour le colis ; palettes / camions sinon. */
+  /** Contenu du compteur : pièces (« 160 pcs ») pour le colis ; palettes / camions sinon. */
   function affQte(p, type, qte) {
     if (type !== 'colis' || !p?.piecesColis || !qte) return String(qte);
-    return `${pieces(qte * p.piecesColis)}<small>${qte} colis</small>`;
+    return `${pieces(qte * p.piecesColis)} <small>pcs</small>`;
   }
   function stepper(p, type) {
     const qte = panier.get(`${p.ref}|${type}`) || 0;
@@ -575,11 +575,11 @@
       </article>`;
   }
 
-  /** « Min. 80 pces · par 80 » sous la ligne colis quand le groupe du client a une règle de vente. */
+  /** « Min. 80 pcs · par 80 » sous la ligne colis quand le groupe du client a une règle de vente. */
   function mentionMinimum(p) {
     const r = regleVente(p);
     if (!r) return '';
-    return `<span class="buy__min" title="Colis de ${pieces(p.piecesColis)} pces, vendu par ${r.pasC} colis (minimum ${r.minC} colis)">Min. ${pieces(r.min)} pces · par ${pieces(r.pas)}</span>`;
+    return `<span class="buy__min" title="Colis de ${pieces(p.piecesColis)} pcs, vendu par ${r.pasC} colis (minimum ${r.minC} colis)">Min. ${pieces(r.min)} pcs · par ${pieces(r.pas)}</span>`;
   }
 
   /** Une ligne d'achat : quantité + prix, marge (ou précision), sélecteur − / + éventuel. */
@@ -606,7 +606,7 @@
     const modeAchat = MODE_CARTE();
     const pPal = prixPalette(p);
     const ruptPalette = !p.paletteDisponible;
-    const qtePces = (ico, n) => `${ico}<span>${pieces(n)} <small>pces</small></span>`;
+    const qtePces = (ico, n) => `${ico}<span>${pieces(n)} <small>pcs</small></span>`;
     const lignePalette = ligneAchat({
       cls: 'palette', titre: 'Palette', qte: qtePces(ICONES.palette, p.piecesPalette),
       prixHtml: ruptPalette ? '<span class="buy__note">Rupture</span>' : `<span class="buy__price">${prixPce(pPal)}</span>`,
@@ -617,7 +617,7 @@
     if (modeAchat === 'camion') {
       return `<div class="buy buy--single">${ligneAchat({
         cls: 'camion', titre: 'Trade Truck — camion complet',
-        qte: `${ICONES.camion}<span>${palettesCamion(p)} <small>pal.</small> · ${pieces(piecesCamion(p))} <small>pces</small></span>`,
+        qte: `${ICONES.camion}<span>${palettesCamion(p)} <small>pal.</small> · ${pieces(piecesCamion(p))} <small>pcs</small></span>`,
         prixHtml: `<span class="buy__price">${prixPce(p.prixCamion)}</span>`, sous: pastilleMarge(p, p.prixCamion),
         sr: `Camion complet de ${palettesCamion(p)} palettes, ${pieces(piecesCamion(p))} pièces`, selecteur: stepper(p, 'camion')
       })}</div>`;
@@ -629,7 +629,7 @@
         qte: `${ICONES.camion}<span>${palettesCamion(p)} <small>pal.</small></span>`,
         prixHtml: `<span class="buy__price">${prixPce(p.prixCamion)}</span>`,
         sous: pastilleMarge(p, p.prixCamion),
-        aside: `<span class="buy__aside">Au camion<small>${pieces(piecesCamion(p))} pces</small></span>`
+        aside: `<span class="buy__aside">Au camion<small>${pieces(piecesCamion(p))} pcs</small></span>`
       })}</div>`;
     }
     return `<div class="buy">${ligneAchat({
@@ -644,7 +644,7 @@
      ========================================================= */
   /**
    * Minimum de vente et pas par groupe de clients (en pièces), réglés produit par produit dans l'admin.
-   * Le colisage réel reste affiché (colis de 4) ; seule la vente au colis change : ex. min. 80 pces puis par 80,
+   * Le colisage réel reste affiché (colis de 4) ; seule la vente au colis change : ex. min. 80 pcs puis par 80,
    * soit 20 colis, puis 40, 60… Source : mon_compte (client connecté) ou réglages admin (aperçu).
    */
   function regleVente(p) {
@@ -656,11 +656,11 @@
     const pc = p.piecesColis, minC = Math.max(1, Math.ceil(+m.min / pc)), pasC = Math.max(1, Math.round((+m.pas || +m.min) / pc));
     return { minC, pasC, min: minC * pc, pas: pasC * pc };
   }
-  /** Ce qu'ajoute un clic sur + au colis : « 4 pces », ou le pas du groupe (« 80 pces »). */
+  /** Ce qu'ajoute un clic sur + au colis : « 4 pcs », ou le pas du groupe (« 80 pcs »). */
   function pasLibelle(p) {
     if (!p?.piecesColis) return '1 colis';
     const r = regleVente(p);
-    return `${pieces(r ? r.pas : p.piecesColis)} pces`;
+    return `${pieces(r ? r.pas : p.piecesColis)} pcs`;
   }
   /** Quantité de colis conforme à la règle : 0, le minimum, puis minimum + n × pas (arrondi vers le haut ou le bas). */
   function ajusterColis(p, qte, sens = 1) {
@@ -853,9 +853,9 @@
     $('#cart-total-mini').textContent = total;
     $('#cart-bar-total').textContent = total;
     $('#drawer-total').textContent = total;
-    const { colis, palettes, camions, pces } = comptePanier();
+    const { colis, palettes, camions, pcs } = comptePanier();
     const parts = [];
-    if (colis) parts.push(pces ? `${pieces(pces)} pces` : libelleQuantite(colis, 'colis'));
+    if (colis) parts.push(pcs ? `${pieces(pcs)} pcs` : libelleQuantite(colis, 'colis'));
     if (palettes) parts.push(libelleQuantite(palettes, 'palette'));
     if (camions) parts.push(libelleQuantite(camions, 'camion'));
 
@@ -899,9 +899,9 @@
     const { nbPieces, pu } = unite(p, type);
     const m = montantLigne(p, type, qte);
     const detail = type === 'camion'
-      ? `${libelleQuantite(qte, 'camion')} × ${palettesCamion(p)} palettes · ${pieces(nbPieces)} pces × ${prix(pu)}`
-      : type === 'colis' && nbPieces ? `${pieces(qte * nbPieces)} pces (${qte} colis de ${pieces(nbPieces)}) × ${prix(pu)}`
-      : `${libelleQuantite(qte, type)} × ${pieces(nbPieces)} pces × ${prix(pu)}`;
+      ? `${libelleQuantite(qte, 'camion')} × ${palettesCamion(p)} palettes · ${pieces(nbPieces)} pcs × ${prix(pu)}`
+      : type === 'colis' && nbPieces ? `${pieces(qte * nbPieces)} pcs × ${prix(pu)}`
+      : `${libelleQuantite(qte, type)} × ${pieces(nbPieces)} pcs × ${prix(pu)}`;
     return `
       <div class="line">
         <img src="${esc(photoPrincipale(p))}" alt="">
@@ -1229,7 +1229,7 @@
         <p class="card__brand">${esc(p.marque || '')}</p>
         <a href="#/produit/${encodeURIComponent(p.ref)}" class="mini__name">${esc(p.designation)}</a>
         <p class="mini__prix">${prixPce(p.prixUnitaire)}</p>
-        <p class="mini__colis">Colis de ${pieces(p.piecesColis)} pces${m != null && m > 0 && margeVisible() ? ` <span class="marge">Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</span>` : ''}</p>
+        <p class="mini__colis">Colis de ${pieces(p.piecesColis)} pcs${m != null && m > 0 && margeVisible() ? ` <span class="marge">Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</span>` : ''}</p>
         ${prixMasques() ? '' : `<button type="button" class="btn btn--red btn--sm mini__add" data-step="1" data-ref="${esc(p.ref)}" data-type="colis" ${ok ? '' : 'disabled'}>+ ${pasLibelle(p)}</button>`}
       </article>`;
   }
@@ -1706,7 +1706,7 @@
       return `
           <div class="buy buy--single">
             <div class="buy__block buy__block--fob buy__block--todo">
-              <p class="fob-carton">${ICONES.carton}<span>Carton de <strong>${pieces(p.piecesColis)} pces</strong></span></p>
+              <p class="fob-carton">${ICONES.carton}<span>Carton de <strong>${pieces(p.piecesColis)} pcs</strong></span></p>
               <p class="fob-todo">Port de départ, prix FOB et volume carton à compléter. Votre commercial vous fait une offre.</p>
             </div>
           </div>`;
@@ -1716,7 +1716,7 @@
           <div class="buy">
             ${ligneAchat({
               cls: 'fob', titre: 'Prix FOB par pièce',
-              qte: `${ICONES.carton}<span>${pieces(p.piecesColis)} <small>pces/ctn</small></span>`,
+              qte: `${ICONES.carton}<span>${pieces(p.piecesColis)} <small>pcs/ctn</small></span>`,
               prixHtml: `<span class="buy__price">${prixUsd(p.fob.prixFob)}<small>/pce</small></span>`,
               sous: `<span class="buy__sub">MOQ ${moq ? `${moq.toLocaleString('fr-FR')} ctn` : 'sans minimum'}</span>`,
               sr: `Carton de ${pieces(p.piecesColis)} pièces${p.fob.volumeCarton ? `, ${p.fob.volumeCarton.toLocaleString('fr-FR')} m³` : ''}`,
@@ -1730,7 +1730,7 @@
               cls: 'info', titre: "Conteneur 20' complet",
               qte: `${ICONES.camion}<span>20' <small>complet</small></span>`,
               prixHtml: `<span class="buy__price">${prixUsd(p.fob.prixConteneur20)}<small>/pce</small></span>`,
-              sous: cartons20(p) ? `<span class="buy__sub">${fmtNb(cartons20(p))} ctn · ${pieces(p.piecesColis == null ? null : cartons20(p) * p.piecesColis)} pces</span>` : '<span class="buy__sub">Volume carton à compléter</span>',
+              sous: cartons20(p) ? `<span class="buy__sub">${fmtNb(cartons20(p))} ctn · ${pieces(p.piecesColis == null ? null : cartons20(p) * p.piecesColis)} pcs</span>` : '<span class="buy__sub">Volume carton à compléter</span>',
               aside: cartons20(p) ? `<button type="button" class="fob-fill" data-fob-fill="${esc(p.ref)}">Compléter le conteneur</button>` : ''
             })}
           </div>`;
@@ -1768,7 +1768,7 @@
             const { pu, plein20 } = prixFobPour(p, n);
             const montant = m == null ? 'X,XX $US' : fmtUsd.format(m);
             return `<div class="fob-line">
-              <span><strong>${esc(p.designation)}</strong><small>${n.toLocaleString('fr-FR')} ctn × ${pieces(p.piecesColis)} pces × ${prixUsd(pu)} · ${fmtM3(n * p.fob.volumeCarton)}${plein20 ? " · prix 20' complet" : ''}</small></span>
+              <span><strong>${esc(p.designation)}</strong><small>${n.toLocaleString('fr-FR')} ctn × ${pieces(p.piecesColis)} pcs × ${prixUsd(pu)} · ${fmtM3(n * p.fob.volumeCarton)}${plein20 ? " · prix 20' complet" : ''}</small></span>
               <span class="fob-line__right">${montant}<button type="button" class="line__remove" data-fob-remove="${esc(ref)}">Retirer</button></span>
             </div>`;
           }).join('')}
@@ -1910,11 +1910,11 @@
         : enRupture(p) ? { cls: 'rupture', txt: 'Rupture de stock' }
         : { cls: 'ok', txt: 'En stock' };
       const stock = p.stockDispo != null && !p.fobSeulement
-        ? `${fmtNb(p.stockDispo)} pces${p.piecesColis ? ` · ${fmtNb(Math.floor(p.stockDispo / p.piecesColis))} colis` : ''}${p.piecesPalette ? ` · ${fmtNb(Math.floor(p.stockDispo / p.piecesPalette))} palettes` : ''}`
+        ? `${fmtNb(p.stockDispo)} pcs${p.piecesColis ? ` · ${fmtNb(Math.floor(p.stockDispo / p.piecesColis))} colis` : ''}${p.piecesPalette ? ` · ${fmtNb(Math.floor(p.stockDispo / p.piecesPalette))} palettes` : ''}`
         : null;
       const palettisation = p.piecesPalette != null
-        ? `${fmtNb(p.piecesPalette)} pces${p.piecesColis ? ` · ${fmtNb(Math.round(p.piecesPalette / p.piecesColis))} colis` : ''}${p.cartonsParCouche ? ` (${p.cartonsParCouche} colis/couche × ${p.couches} couches)` : ''}`
-        : 'X pces';
+        ? `${fmtNb(p.piecesPalette)} pcs${p.piecesColis ? ` · ${fmtNb(Math.round(p.piecesPalette / p.piecesColis))} colis` : ''}${p.cartonsParCouche ? ` (${p.cartonsParCouche} colis/couche × ${p.couches} couches)` : ''}`
+        : 'X pcs';
 
       // Même rayon : jusqu'à 4 produits visibles dans le mode choisi
       const proches = filtrerParMode(data.produits.filter(x => x.rayon === p.rayon && x.ref !== p.ref))
@@ -1982,20 +1982,20 @@
                 ${ligneInfo('Marque', esc(p.marque))}
                 ${ligneInfo('Rayon', rayon ? `${esc(rayon.nom)}${p.sousCategorie ? ' › ' + esc(p.sousCategorie) : ''}` : null)}
                 ${ligneInfo('Famille ERP', p.familleErp ? esc(p.familleErp) : null)}
-                ${ligneInfo('Colisage', `${fmtNb(p.piecesColis)} pces par colis`)}
+                ${ligneInfo('Colisage', `${fmtNb(p.piecesColis)} pcs par colis`)}
                 ${ligneInfo('Palettisation', palettisation)}
                 ${ligneInfo('CBM colis', fmtCbm(cbmColis(p)))}
                 ${ligneInfo('CBM palette', cbmColis(p) != null && p.piecesPalette && p.piecesColis ? `${fmtCbm(cbmColis(p) * Math.round(p.piecesPalette / p.piecesColis))}<small>Volume des colis, hors support palette</small>` : null)}
                 ${ligneInfo('Dimensions colis', p.dimensionsColis ? `${p.dimensionsColis.l} × ${p.dimensionsColis.w} × ${p.dimensionsColis.h} cm` : null)}
                 ${ligneInfo('Dimensions article', p.dimensionsArticle ? [p.dimensionsArticle.l, p.dimensionsArticle.h, p.dimensionsArticle.p].map(fmtNb).join(' × ') : null)}
-                ${ligneInfo('Arrivage attendu', p.qteAttendue ? `${fmtNb(p.qteAttendue)} pces${p.dateArrivee ? ' · ' + esc(p.dateArrivee) : ''}` : null)}
+                ${ligneInfo('Arrivage attendu', p.qteAttendue ? `${fmtNb(p.qteAttendue)} pcs${p.dateArrivee ? ' · ' + esc(p.dateArrivee) : ''}` : null)}
                 ${!p.fobSeulement ? ligneInfo('Prix unitaire HT (colis)', `${prix(p.prixUnitaire)} / pce`) : ''}
                 ${!p.fobSeulement ? ligneInfo('Prix palette HT', p.paletteDisponible ? `${prix(prixPalette(p))} / pce` : 'Palette indisponible') : ''}
                 ${!p.fobSeulement ? ligneInfo(`Prix camion HT (${CONFIG.palettesParCamion} pal.)`, `${prix(p.prixCamion)} / pce`) : ''}
                 ${!p.fobSeulement ? ligneInfo('PVC conseillé', prix(p.pvc)) : ''}
                 ${!p.fobSeulement ? ligneInfo('Marge magasin', `${pct1(m)} %`) : ''}
                 ${ligneInfo('Stock disponible', stock ? `${stock}<small>Arrêté au ${esc(data.stockArreteAu || '')}</small>` : null)}
-                ${ligneInfo('Prochain arrivage', p.arrivage ? `${fmtDateArr(arrivageDate(p.arrivage)) || 'Date à confirmer'} · ${fmtNb(p.arrivage.qte)} pces<small>${p.arrivage.enRoute ? 'En route' : 'Commandé au fournisseur'}</small>` : null)}
+                ${ligneInfo('Prochain arrivage', p.arrivage ? `${fmtDateArr(arrivageDate(p.arrivage)) || 'Date à confirmer'} · ${fmtNb(p.arrivage.qte)} pcs<small>${p.arrivage.enRoute ? 'En route' : 'Commandé au fournisseur'}</small>` : null)}
                 ${ligneInfo('Produit permanent', p.permanent ? 'Oui' : 'Non')}
               </dl>
 
@@ -2004,9 +2004,9 @@
               <dl class="specs">
                 ${ligneInfo('Port de départ', esc(nomPort(p.fob.port)))}
                 ${ligneInfo('Prix FOB (MOQ)', `${prixUsd(p.fob.prixFob)} / pce`)}
-                ${ligneInfo('MOQ', moqCartons(p) ? `${fmtNb(moqCartons(p))} ctn · ${fmtNb(p.piecesColis == null ? null : moqCartons(p) * p.piecesColis)} pces` : 'Sans minimum')}
+                ${ligneInfo('MOQ', moqCartons(p) ? `${fmtNb(moqCartons(p))} ctn · ${fmtNb(p.piecesColis == null ? null : moqCartons(p) * p.piecesColis)} pcs` : 'Sans minimum')}
                 ${ligneInfo("Prix conteneur 20' complet", `${prixUsd(p.fob.prixConteneur20)} / pce`)}
-                ${ligneInfo("Quantité 20' complet", `${fmtNb(cartons20(p))} ctn · ${fmtNb(p.piecesColis == null ? null : cartons20(p) * p.piecesColis)} pces`)}
+                ${ligneInfo("Quantité 20' complet", `${fmtNb(cartons20(p))} ctn · ${fmtNb(p.piecesColis == null ? null : cartons20(p) * p.piecesColis)} pcs`)}
               </dl>` : ''}
 
               ${p.documents?.length ? `
@@ -2208,7 +2208,7 @@
                 <a href="#/produit/${encodeURIComponent(c.p.ref)}" class="advice__img"><img src="${esc(photoPrincipale(c.p))}" alt=""></a>
                 <div class="advice__body">
                   <p class="advice__name"><a href="#/produit/${encodeURIComponent(c.p.ref)}">${esc(c.p.designation)}</a></p>
-                  <p class="advice__meta">Rotation ≈ ${fmtNb(Math.round(c.rythme * 30))} pces/mois · dernière commande le ${fmtDate(c.derniere)}</p>
+                  <p class="advice__meta">Rotation ≈ ${fmtNb(Math.round(c.rythme * 30))} pcs/mois · dernière commande le ${fmtDate(c.derniere)}</p>
                   <p class="advice__meta"><span class="lvl lvl--${cls}">${lib}</span> ${jours != null ? `stock estimé : ${jours <= 0 ? 'épuisé' : '≈ ' + jours + ' jour' + (jours > 1 ? 's' : '')}` : ''}</p>
                   ${enRupture(c.p) ? `<p class="advice__warn">En rupture chez Jonas.${c.alternative ? ` Alternative : <a href="#/produit/${encodeURIComponent(c.alternative.ref)}">${esc(c.alternative.designation)}</a>` : ''}</p>` : ''}
                 </div>
@@ -2861,7 +2861,7 @@
         <tbody>${l.slice(0, 200).map(b => `<tr>
           <td><strong>${esc(b.p.designation)}</strong><br><small>${esc(b.ref)}${enRupture(b.p) ? ' · <b class="bo-ko">en rupture</b>' : ''}</small></td>
           <td>${b.nbClients}</td><td>${b.permanents}</td><td>${b.alertes ? `🔔 ${b.alertes}` : '—'}</td>
-          <td>${b.forecast ? fmtNb(b.forecast) + ' pces' : '—'}</td>
+          <td>${b.forecast ? fmtNb(b.forecast) + ' pcs' : '—'}</td>
           <td>${fmtNb((b.p.stockDispo || 0))}${b.p.arrivage ? ` + ${fmtNb(b.p.arrivage.qte)}` : ''}</td>
           <td class="${b.couverture != null && b.couverture < 2 ? 'bo-ko' : ''}">${b.couverture == null ? '—' : `${Math.min(99, b.couverture).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} mois`}</td>
         </tr>`).join('') || '<tr><td colspan="7">Aucun besoin déclaré pour le moment.</td></tr>'}</tbody>
@@ -3605,7 +3605,7 @@
       }
       case 'besoins-export': {
         const l = besoinsClients();
-        exporterExcel(`besoins-clients-${dateFichier()}.xlsx`, [{ nom: 'Besoins clients', titre: 'Besoins clients — achats', lignes: [['Référence', 'Désignation', 'Clients', 'Permanent chez', 'Alertes retour en stock', 'Forecast annuel (pces)', 'Stock dispo', 'Arrivage (pces)', 'Couverture (mois)'],
+        exporterExcel(`besoins-clients-${dateFichier()}.xlsx`, [{ nom: 'Besoins clients', titre: 'Besoins clients — achats', lignes: [['Référence', 'Désignation', 'Clients', 'Permanent chez', 'Alertes retour en stock', 'Forecast annuel (pcs)', 'Stock dispo', 'Arrivage (pcs)', 'Couverture (mois)'],
           ...l.map(b => [b.ref, b.p.designation, b.nbClients, b.permanents, b.alertes, b.forecast, b.p.stockDispo ?? '', b.p.arrivage?.qte ?? '', b.couverture == null ? '' : Math.round(b.couverture * 10) / 10])], largeurs: [14, 44, 8, 10, 10, 12, 10, 10, 10] }]);
         return;
       }
@@ -3678,9 +3678,9 @@
   /** Admin : minimum de vente et pas (en pièces) du produit pour chaque groupe de clients. */
   function minimumsAdmin(p) {
     const pc = p.piecesColis;
-    return `<p class="bo-hint">Colisage réel : ${pc ? `colis de ${pieces(pc)} pces` : 'inconnu'} (il reste affiché aux clients). Ex. GSA : minimum 80, pas 80 → le client commande 80, 160, 240… pièces. Valeurs arrondies au colis. Vide = vente au colis normale.</p>
+    return `<p class="bo-hint">Colisage réel : ${pc ? `colis de ${pieces(pc)} pcs` : 'inconnu'} (il reste affiché aux clients). Ex. GSA : minimum 80, pas 80 → le client commande 80, 160, 240… pièces. Valeurs arrondies au colis. Vide = vente au colis normale.</p>
       <div class="table-wrap"><table class="table bo-min">
-        <thead><tr><th>Groupe</th><th>Minimum (pces)</th><th>Pas (pces)</th><th>Soit</th></tr></thead>
+        <thead><tr><th>Groupe</th><th>Minimum (pcs)</th><th>Pas (pcs)</th><th>Soit</th></tr></thead>
         <tbody>${pres.categoriesClients.map(c => {
           const m = pres.minimums?.[c]?.[p.ref] || {};
           const minC = m.min && pc ? Math.max(1, Math.ceil(m.min / pc)) : null, pasC = m.min && pc ? Math.max(1, Math.round((m.pas || m.min) / pc)) : null;
@@ -4204,22 +4204,22 @@
                 <button type="button" class="pil-bascule ${r.alerte ? 'is-on' : ''}" data-pil-bascule="alerte" aria-pressed="${!!r.alerte}"><span>🔔 Alerte stock</span><b>${r.alerte ? 'Oui' : 'Non'}</b></button>
                 <button type="button" class="pil-puce" data-pil-ouvrir><small>Par commande</small><b>${r.qte || h?.qte ? `${r.qte || h.qte} ${unite}` : 'à définir'}</b></button>
                 <button type="button" class="pil-puce" data-pil-ouvrir><small>Commande tous les</small><b>${e.freq ? { 7: '7 jours', 14: '15 jours', 30: '1 mois', 60: '2 mois', 90: '3 mois', 180: '6 mois', 365: '1 an' }[e.freq] : 'à définir'}</b></button>
-                <button type="button" class="pil-puce" data-pil-ouvrir><small>Forecast / an</small><b>${forecastDe(e) ? fmtNb(forecastDe(e)) + ' pces' : 'à définir'}</b></button>
+                <button type="button" class="pil-puce" data-pil-ouvrir><small>Forecast / an</small><b>${forecastDe(e) ? fmtNb(forecastDe(e)) + ' pcs' : 'à définir'}</b></button>
               </div>
               <div class="pil-kpis">
                 <div class="pil-kpi ${e.stockCourt ? 'is-rouge' : ''}"><span>Stock magasin</span><strong>${e.sm ? fmtNb(e.sm.qte) : '—'}</strong><small>${e.sm ? 'pièces' : 'à saisir'}</small></div>
                 <div class="pil-kpi ${e.stockCourt ? 'is-rouge' : ''}"><span>Tient</span><strong>${e.semStock == null ? '—' : e.semStock < 1 ? '< 1' : Math.floor(e.semStock)}</strong><small>${e.semStock == null ? '' : e.semStock >= 2 ? 'semaines' : 'semaine'}</small></div>
-                <div class="pil-kpi"><span>Ventes</span><strong>${e.v ? fmtNb(Math.round(e.v.parSemaine)) : '—'}</strong><small>${e.v ? 'pces / sem.' : 'pas de caisse'}</small></div>
+                <div class="pil-kpi"><span>Ventes</span><strong>${e.v ? fmtNb(Math.round(e.v.parSemaine)) : '—'}</strong><small>${e.v ? 'pcs / sem.' : 'pas de caisse'}</small></div>
                 <div class="pil-kpi ${e.jours != null && e.jours < 0 ? 'is-rouge' : e.jours != null && e.jours <= 7 ? 'is-orange' : ''}"><span>Commande</span><strong>${e.jours == null ? '—' : e.jours < 0 ? -e.jours + ' j' : e.jours === 0 ? 'Auj.' : e.jours + ' j'}</strong><small>${e.jours == null ? '' : e.jours < 0 ? 'de retard' : 'le ' + e.prochaine.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</small></div>
               </div>
               ${!e.sm && e.v ? `<p class="pil-invite">👉 Indiquez votre stock magasin une fois dans <b>Réglages</b> : nous le tenons à jour.</p>` : ''}
               <details class="pil-details" ${bo.pilDetail === p.ref ? 'open' : ''}><summary>Détails</summary>
                 <ul>
-                  <li><b>Stock Jonas :</b> ${enRupture(p) ? 'en rupture' : `${fmtNb(p.stockDispo)} pces`}${p.arrivage ? ` · arrivage ${arrivageDate(p.arrivage) ? fmtDateArr(p.arrivage.date) : 'date à confirmer'}` : ''}</li>
+                  <li><b>Stock Jonas :</b> ${enRupture(p) ? 'en rupture' : `${fmtNb(p.stockDispo)} pcs`}${p.arrivage ? ` · arrivage ${arrivageDate(p.arrivage) ? fmtDateArr(p.arrivage.date) : 'date à confirmer'}` : ''}</li>
                   ${e.sm ? `<li><b>Stock magasin :</b> ${e.sm.source === 'caisse' ? 'stock de votre caisse' : 'votre comptage'} du ${new Date(e.sm.depuis).toLocaleDateString('fr-FR')}${e.sm.recu || e.sm.vendu ? `, + ${fmtNb(e.sm.recu)} reçues de Jonas, − ${fmtNb(e.sm.vendu)} vendues` : ''}</li>` : ''}
-                  ${e.v && p.piecesColis ? `<li><b>À votre rythme :</b> ${fmtNb(Math.round(e.v.parSemaine * (e.freq || 14) / 7))} pces par commande</li>` : ''}
+                  ${e.v && p.piecesColis ? `<li><b>À votre rythme :</b> ${fmtNb(Math.round(e.v.parSemaine * (e.freq || 14) / 7))} pcs par commande</li>` : ''}
                   <li><b>Vos commandes :</b> ${h ? `${h.qte} ${unite} ${h.freq ? `tous les ${h.freq} jours` : ''}, ${h.nb} commande${h.nb > 1 ? 's' : ''}, dernière le ${new Date(h.derniere).toLocaleDateString('fr-FR')}` : 'pas encore commandé'}</li>
-                  ${forecastDe(e) ? `<li><b>Forecast :</b> ${fmtNb(forecastDe(e))} pces / an${e.r.forecast ? '' : ' (d\'après vos ventes)'}</li>` : ''}
+                  ${forecastDe(e) ? `<li><b>Forecast :</b> ${fmtNb(forecastDe(e))} pcs / an${e.r.forecast ? '' : ' (d\'après vos ventes)'}</li>` : ''}
                 </ul>
                 ${couverture(e)}
               </details>
@@ -4327,7 +4327,7 @@
     });
     $('#pil-photos').addEventListener('click', () => telechargerPhotos(res.etats.map(x => x.p), `Photos_mon_referencement_-_${dateFichier()}.zip`));
     $('#pil-export').addEventListener('click', () => {
-      const t = [['Référence', 'Désignation', 'Permanent', 'Alerte retour en stock', 'Qté par commande', 'Unité', 'Forecast annuel (pièces)', 'Fréquence (jours)', 'Prochaine commande', 'Stock Jonas (pces)', 'Arrivage', 'Ventes caisse / semaine', 'Stock magasin (pces)', 'Semaines de stock']];
+      const t = [['Référence', 'Désignation', 'Permanent', 'Alerte retour en stock', 'Qté par commande', 'Unité', 'Forecast annuel (pièces)', 'Fréquence (jours)', 'Prochaine commande', 'Stock Jonas (pcs)', 'Arrivage', 'Ventes caisse / semaine', 'Stock magasin (pcs)', 'Semaines de stock']];
       res.etats.forEach(e => t.push([e.p.ref, e.p.designation, e.r.permanent ? 'oui' : '', e.r.alerte ? 'oui' : '', e.r.qte ?? e.h?.qte ?? '', e.r.unite || e.h?.unite || 'colis', e.r.forecast ?? '', e.r.frequence || freqProche(e.h?.freq) || '',
         e.prochaine ? e.prochaine.toLocaleDateString('fr-FR') : '', e.p.stockDispo ?? '', e.p.arrivage ? (arrivageDate(e.p.arrivage) ? fmtDateArr(e.p.arrivage.date) : 'à confirmer') : '',
         e.v ? Math.round(e.v.parSemaine) : '', e.sm ? e.sm.qte : '', e.semStock != null ? Math.round(e.semStock * 10) / 10 : '']));
@@ -4947,7 +4947,7 @@
     if (quoi === 'arrivages' && !arrivagesVisibles()) return toast('Arrivages non disponibles pour votre compte');
     if (quoi === 'arrivages') liste = data.produits.filter(p => p.arrivage && !p.fobSeulement && visiblePourClient(p));
     else { const o = pres.onglets.find(x => x.id === quoi && !x.masque); liste = o ? produitsOnglet(o).filter(p => visibleHorsFob(p)) : []; }
-    const lignes = [['Référence', 'EAN', 'Désignation', 'Marque', 'Rayon', 'Famille', 'Pièces / colis', 'Pièces / palette', 'Prix colis HT / pce (€)', 'Prix palette HT / pce (€)', 'PVC conseillé TTC (€)', 'Marge colis (%)', 'Stock dispo (pces)', 'Arrivage prévu', 'Qté attendue', 'Pastille', 'Quantité à commander', 'Unité (pièces / colis / palette)']];
+    const lignes = [['Référence', 'EAN', 'Désignation', 'Marque', 'Rayon', 'Famille', 'Pièces / colis', 'Pièces / palette', 'Prix colis HT / pce (€)', 'Prix palette HT / pce (€)', 'PVC conseillé TTC (€)', 'Marge colis (%)', 'Stock dispo (pcs)', 'Arrivage prévu', 'Qté attendue', 'Pastille', 'Quantité à commander', 'Unité (pièces / colis / palette)']];
     liste.forEach(p => {
       const m = margeVisible() ? marge(p) : null;
       lignes.push([p.ref, chiffres(p.ean) || '', p.designation, p.marque || '', data.rayons.find(x => x.id === p.rayon)?.nom || '', p.sousCategorie || '', p.piecesColis ?? '', p.piecesPalette ?? '',
@@ -4987,7 +4987,7 @@
       const qte = parseInt(qteTxt, 10);
       if (!Number.isFinite(qte)) return; // ligne d'en-tête ou vide
       const type = /cam/i.test(typeTxt || '') ? 'camion' : /pal/i.test(typeTxt || '') ? 'palette' : 'colis';
-      // Au colis : quantité en pièces par défaut (« pièces », « pces », vide…), en colis si l'unité est « colis »
+      // Au colis : quantité en pièces par défaut (« pièces », « pcs », vide…), en colis si l'unité est « colis »
       const enColis = type === 'colis' && /colis|carton|ctn/i.test(typeTxt || '');
       const p = produitsParRef.get(code.toUpperCase()) || produitsParRef.get(code) || data.produits.find(x => x.ean === code);
       if (!p || !visibleHorsFob(p)) { rapport.push(`<p class="ko">✗ ${esc(code)} : référence inconnue ou disponible uniquement en FOB</p>`); return; }
@@ -5328,9 +5328,9 @@
 
     if (p) {
       const lignes = [`${p.designation} (réf. ${p.ref}, ${p.marque})`];
-      lignes.push(`• Colis de ${pieces(p.piecesColis)} pces à ${prix(p.prixUnitaire)} HT / pce`);
+      lignes.push(`• Colis de ${pieces(p.piecesColis)} pcs à ${prix(p.prixUnitaire)} HT / pce`);
       lignes.push(p.paletteDisponible
-        ? `• Palette de ${pieces(p.piecesPalette)} pces à ${prix(prixPalette(p))} HT / pce`
+        ? `• Palette de ${pieces(p.piecesPalette)} pcs à ${prix(prixPalette(p))} HT / pce`
         : '• Palette : actuellement en rupture');
       if (/stock|dispo/.test(q)) lignes.push('Le stock est mis à jour chaque soir à 20 h. Pour réserver une quantité précise, votre commercial vous répond sur WhatsApp.');
       return lignes.join('\n');
