@@ -1929,11 +1929,25 @@ body.is-public main { padding-bottom: 32px; }
 .franco__bar i { display: block; height: 100%; border-radius: 4px; background: currentColor; }
 .franco--manque { background: #FDF0EF; color: var(--rouge); }
 .franco--ok { background: #EAF6EE; color: #1E7A3D; }
-.line__livr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 6px; font-size: 12.5px; color: var(--gris-texte); }
-.line__livr label { display: inline-flex; align-items: center; gap: 6px; }
-.line__livr input[type=date] { font: inherit; padding: 3px 6px; border: 1px solid var(--bordure); border-radius: 6px; color: var(--noir); background: var(--blanc); }
-.line__livr-raz { font: inherit; font-size: 12px; background: none; border: 0; padding: 0; color: var(--noir); text-decoration: underline; cursor: pointer; }
-.line__arr { display: inline-flex; align-items: center; gap: 4px; color: var(--noir); font-weight: 700; }
-.line__arr svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .drawer__franco { color: var(--rouge); font-weight: 700; }
 .drawer__aide { padding-top: 10px; }
+
+/* Multi-panier : onglets (stock, arrivages, FOB) et date de livraison à valider */
+.ptabs { display: flex; gap: 6px; overflow-x: auto; padding: 12px 0 4px; scrollbar-width: none; }
+.ptab { flex: none; display: grid; gap: 2px; text-align: left; padding: 8px 12px; border: 1.5px solid var(--bordure); border-radius: 10px; background: var(--blanc); color: var(--noir); font: inherit; cursor: pointer; }
+.ptab span { font-size: 12.5px; font-weight: 800; }
+.ptab small { font-size: 12px; color: var(--gris-texte); font-variant-numeric: tabular-nums; }
+.ptab--arr { border-style: dashed; }
+.ptab[aria-selected="true"] { border-color: var(--noir); border-style: solid; background: var(--noir); color: var(--blanc); }
+.ptab[aria-selected="true"] small { color: rgba(255,255,255,.75); }
+.ptab__ok { font-style: normal; margin-left: 6px; color: #2BA35A; font-weight: 900; }
+.pdate { display: grid; gap: 6px; padding: 10px 12px; border-radius: 8px; border: 1.5px solid var(--bordure); font-size: 13px; }
+.pdate label { display: flex; align-items: center; gap: 6px; }
+.pdate svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.pdate input[type=date] { font: inherit; font-size: 15px; padding: 6px 8px; border: 1.5px solid var(--bordure); border-radius: 6px; color: var(--noir); background: var(--blanc); max-width: 220px; }
+.pdate small { color: var(--gris-texte); font-size: 12px; }
+.pdate .btn { justify-self: start; }
+.pdate--a-faire { border-color: var(--jaune); background: #FFF9E6; }
+.pdate--ok { border-color: #2BA35A; background: #EAF6EE; }
+.pdate--ok label { color: #1E7A3D; }
+.pdate--info { display: flex; align-items: center; gap: 8px; color: var(--gris-texte); }

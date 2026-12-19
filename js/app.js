@@ -22,6 +22,8 @@
     arrivagesCategories: ['2CGSA'],
     // Franco par livraison (€ HT) : montant par défaut si le groupe du client n'en a pas (admin › Ports & clients ; enregistré dans Supabase)
     francoDefaut: 1500,
+    // Délai de livraison : au plus tôt J+5 jours ouvrés après la validation du panier (ou après l'arrivée pour un panier arrivage)
+    delaiLivraisonOuvres: 5,
     // Rayons qui ont une bannière photo (images/rayons/<id>-ordinateur.jpg et -telephone.jpg, voir tools/bannieres_rayons.py)
     bannieresRayons: ['menage', 'maison', 'cuisine', 'beaute', 'textile', 'epicerie', 'bagagerie', 'bazar', 'loisirs', 'divers'],
     // Photos HD de secours quand les photos Supabase sont bloquées (aperçu claude.ai) : voir tools/photos_apercu.py
@@ -219,48 +221,82 @@
   /** Produit en rupture mais attendu (arrivage visible par ce client) : commandable pour une livraison après l'arrivée. */
   const precommandable = p => !!(p && p.enStock === false && p.arrivage && !p.fobSeulement);
 
-  /* ---------- Dates de livraison et franco par livraison ----------
-     Chaque ligne du panier a une date de livraison souhaitée (« » = dès que possible).
-     Un produit attendu ne peut pas être livré avant son arrivée. Les lignes sont regroupées
-     par livraison ; chaque livraison doit atteindre le franco du groupe du client. */
-  const livraisons = new Map(); // « REF|type » → date ISO choisie par le client
-  const aujourdhui = () => new Date().toISOString().slice(0, 10);
-  const lendemain = iso => new Date(new Date(iso + 'T12:00:00').getTime() + 864e5).toISOString().slice(0, 10);
-  /** Première date de livraison possible : demain pour le stock ; le lendemain de l'arrivée pour un produit attendu (null = date d'arrivée à confirmer). */
-  function dateMinLivraison(p) {
-    if (!precommandable(p)) return lendemain(aujourdhui());
-    const d = arrivageDate(p.arrivage);
-    if (d) return lendemain(d);
-    return arrivageImminent(p.arrivage) ? lendemain(aujourdhui()) : null;
+  /* ---------- Multi-panier : un panier stock et un panier par arrivage ----------
+     - Panier stock : produits en stock ; le client valide sa date de livraison, au plus tôt J+5 jours ouvrés
+       après la validation du panier.
+     - Paniers arrivage : produits attendus, un panier par date d'arrivée ; livraison au plus tôt J+5 jours ouvrés
+       après l'arrivée (date à confirmer si l'arrivée n'est pas datée).
+     Chaque panier est une livraison : il doit atteindre le franco du groupe du client et se valide séparément. */
+  const datesLivraison = new Map(); // clé de panier → date ISO de livraison choisie et validée par le client
+  let panierActif = null;           // onglet affiché dans le tiroir
+  const isoLocal = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const aujourdhui = () => isoLocal(new Date());
+  /** Jours fériés français (fixes + Pâques, Ascension, Pentecôte). */
+  const cacheFeries = {};
+  function joursFeries(an) {
+    if (cacheFeries[an]) return cacheFeries[an];
+    const a = an % 19, b = Math.floor(an / 100), c = an % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),
+      g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4,
+      l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+      mois = Math.floor((h + l - 7 * m + 114) / 31), jour = ((h + l - 7 * m + 114) % 31) + 1;
+    const dec = n => isoLocal(new Date(an, mois - 1, jour + n)); // n jours après Pâques
+    return (cacheFeries[an] = new Set([`${an}-01-01`, `${an}-05-01`, `${an}-05-08`, `${an}-07-14`, `${an}-08-15`, `${an}-11-01`, `${an}-11-11`, `${an}-12-25`, dec(1), dec(39), dec(50)]));
   }
-  /** Clé de livraison d'une ligne : date choisie (jamais avant la date minimale), sinon « asap » ou « arrivage » (date à confirmer). */
-  function livraisonLigne(cle) {
+  const estOuvre = iso => { const d = new Date(iso + 'T12:00:00'), j = d.getDay(); return j !== 0 && j !== 6 && !joursFeries(d.getFullYear()).has(iso); };
+  /** n jours ouvrés après une date (ISO). */
+  function ajouterOuvres(iso, n) {
+    const d = new Date(iso + 'T12:00:00');
+    while (n > 0) { d.setDate(d.getDate() + 1); if (estOuvre(isoLocal(d))) n--; }
+    return isoLocal(d);
+  }
+  /** Premier jour ouvré à partir d'une date (incluse). */
+  function prochainOuvre(iso) { let x = iso; while (!estOuvre(x)) x = isoLocal(new Date(new Date(x + 'T12:00:00').getTime() + 864e5)); return x; }
+  const delaiOuvres = () => CONFIG.delaiLivraisonOuvres ?? 5;
+
+  /** Panier d'une ligne : « stock », « arr:AAAA-MM-JJ », « arr:imminent » ou « arr:? » (date d'arrivée à confirmer). */
+  function panierDeLigne(cle) {
     const p = produitsParRef.get(cle.split('|')[0]);
-    const min = dateMinLivraison(p), choix = livraisons.get(cle);
-    if (choix && (!min || choix >= min)) return choix;
-    if (precommandable(p)) return min || 'arrivage';
-    return 'asap';
+    if (!precommandable(p)) return 'stock';
+    const d = arrivageDate(p.arrivage);
+    return d ? 'arr:' + d : arrivageImminent(p.arrivage) ? 'arr:imminent' : 'arr:?';
   }
-  const libelleLivraison = k => k === 'asap' ? 'Livraison dès que possible' : k === 'arrivage' ? 'Livraison à l\'arrivage (date à confirmer)' : `Livraison le ${fmtDateArr(k)}`;
+  /** Première date de livraison possible d'un panier (null = arrivée non datée). */
+  function dateMinPanier(k) {
+    if (k === 'stock' || k === 'arr:imminent') return ajouterOuvres(aujourdhui(), delaiOuvres());
+    if (k === 'arr:?') return null;
+    const arr = k.slice(4);
+    return ajouterOuvres(arr > aujourdhui() ? arr : aujourdhui(), delaiOuvres());
+  }
+  const titrePanier = k => k === 'stock' ? 'Panier stock' : k === 'arr:imminent' ? 'Panier arrivage · imminent'
+    : k === 'arr:?' ? 'Panier arrivage · date à confirmer' : k === 'fob' ? 'Conteneurs FOB' : `Panier arrivage · ${fmtDateArr(k.slice(4))}`;
+  /** Date validée d'un panier si elle est toujours possible (jour ouvré, pas avant le minimum). */
+  function dateValidee(k) {
+    const d = datesLivraison.get(k), min = dateMinPanier(k);
+    return d && min && d >= min && estOuvre(d) ? d : null;
+  }
   /** Franco par livraison (€ HT) du groupe du client. */
   function francoClient() {
     if (!clientApercu && compte.etat === 'connecte' && compte.franco != null) return +compte.franco || 0;
     const f = pres.franco || {}, cat = clientCourant()?.categorie;
     return +(f.groupes?.[cat] ?? f.defaut ?? CONFIG.francoDefaut) || 0;
   }
-  /** Livraisons du panier (hors FOB), triées par date : lignes, montant HT, manque pour le franco. */
-  function livraisonsPanier() {
+  /** Paniers (hors FOB) : stock d'abord, puis arrivages par date ; montant HT, manque pour le franco, date. */
+  function paniersListe() {
     const groupes = new Map();
     for (const [cle, qte] of panier) {
-      const k = livraisonLigne(cle);
+      const k = panierDeLigne(cle);
       if (!groupes.has(k)) groupes.set(k, { cle: k, lignes: [], montant: 0 });
       const g = groupes.get(k), [ref, type] = cle.split('|');
       g.lignes.push([cle, qte]);
       g.montant += montantLigne(produitsParRef.get(ref), type, qte) || 0;
     }
-    const franco = francoClient(), rang = k => k === 'asap' ? '0' : k === 'arrivage' ? '9' : '1' + k;
-    return [...groupes.values()].sort((a, b) => rang(a.cle).localeCompare(rang(b.cle)))
-      .map(g => ({ ...g, montant: Math.round(g.montant * 100) / 100, manque: Math.max(0, Math.round((franco - g.montant) * 100) / 100) }));
+    const franco = francoClient(), rang = k => k === 'stock' ? '0' : k === 'arr:imminent' ? '1' : k === 'arr:?' ? '9' : '2' + k;
+    return [...groupes.values()].sort((a, b) => rang(a.cle).localeCompare(rang(b.cle))).map(g => {
+      const montant = Math.round(g.montant * 100) / 100, min = dateMinPanier(g.cle), date = dateValidee(g.cle);
+      const manque = Math.max(0, Math.round((franco - montant) * 100) / 100);
+      // Validable : franco atteint et date choisie (sauf arrivée non datée : date confirmée par le commercial)
+      return { ...g, montant, manque, min, date, pret: !manque && (date || !min) };
+    });
   }
 
   /** Montant d'une ligne de panier, ou null si le prix ou le nombre de pièces manque. */
@@ -590,7 +626,8 @@
     const qte = Math.max(0, (panier.get(cle) || 0) + delta);
     if (qte === 0) panier.delete(cle); else panier.set(cle, qte);
     majPanier(ref);
-    if (!silencieux && delta > 0) toast(`${libelleQuantite(qte, type)} · ${p.designation}`);
+    if (delta > 0) panierActif = panierDeLigne(cle); // le tiroir s'ouvrira sur le panier (stock ou arrivage) du produit ajouté
+    if (!silencieux && delta > 0) toast(`${libelleQuantite(qte, type)} · ${p.designation}${precommandable(p) ? ' · panier arrivage' : ''}`);
   }
 
   /* ---------- Historique de commandes : ERP (Supabase, fonction historique_client) ----------
@@ -723,8 +760,9 @@
   let panierCharge = false; // on n'écrit rien tant que le panier enregistré n'a pas été relu
   function sauverPanier() {
     if (!panierCharge) return;
-    [...livraisons.keys()].forEach(c => { if (!panier.has(c)) livraisons.delete(c); });
-    try { localStorage.setItem(clePanier(), JSON.stringify({ le: new Date().toISOString(), lignes: [...panier], livraisons: [...livraisons] })); } catch { /* navigateur privé ou plein : panier gardé en mémoire */ }
+    const actifs = new Set([...panier.keys()].map(panierDeLigne));
+    [...datesLivraison.keys()].forEach(k => { if (!actifs.has(k)) datesLivraison.delete(k); });
+    try { localStorage.setItem(clePanier(), JSON.stringify({ le: new Date().toISOString(), lignes: [...panier], dates: [...datesLivraison] })); } catch { /* navigateur privé ou plein : panier gardé en mémoire */ }
   }
   /** Relit le panier enregistré ; renvoie false s'il n'y en a pas (premier passage). */
   function chargerPanier() {
@@ -734,8 +772,8 @@
     if (!j || !Array.isArray(j.lignes)) return false;
     panier.clear();
     j.lignes.forEach(([cle, qte]) => { const [ref] = String(cle).split('|'); if (produitsParRef.has(ref) && +qte > 0) panier.set(cle, +qte); });
-    livraisons.clear();
-    (j.livraisons || []).forEach(([cle, d]) => { if (panier.has(cle) && /^\d{4}-\d{2}-\d{2}$/.test(d)) livraisons.set(cle, d); });
+    datesLivraison.clear();
+    (j.dates || []).forEach(([k, d]) => { if (/^\d{4}-\d{2}-\d{2}$/.test(d)) datesLivraison.set(k, d); });
     return true;
   }
 
@@ -802,7 +840,6 @@
         <div>
           <p class="line__name"><a href="#/produit/${encodeURIComponent(ref)}">${esc(p.designation)}</a></p>
           <p class="line__detail">${detail}</p>
-          ${champLivraison(cle, p)}
           <div class="line__qte">
             <button type="button" class="line__step" data-dstep="${esc(cle)}" data-d="-1" aria-label="Retirer un ${type === 'palette' ? 'palette' : type}">−</button>
             <output>${qte}</output>
@@ -814,14 +851,15 @@
       </div>`;
   }
 
-  /** Choix de la date de livraison d'une ligne (jamais avant l'arrivée d'un produit attendu). */
-  function champLivraison(cle, p) {
-    const min = dateMinLivraison(p), choix = livraisons.get(cle);
-    const attendu = precommandable(p);
-    const perso = choix && (!min || choix >= min) ? choix : '';
-    const val = perso || (attendu && min ? min : ''); // produit attendu : sa date d'arrivée par défaut
-    const note = attendu ? `<span class="line__arr">${ICONES.camion} ${p.arrivage.enRoute ? 'En route' : 'Commandé'} · ${arrivageDate(p.arrivage) ? 'arrivée ' + fmtDateArr(p.arrivage.date) : arrivageImminent(p.arrivage) ? 'arrivée imminente' : 'date à confirmer'}</span>` : '';
-    return `<div class="line__livr">${note}<label>Livraison <input type="date" data-livr="${esc(cle)}" value="${val}" ${min ? `min="${min}"` : 'disabled title="Date d\'arrivée à confirmer : livraison dès l\'arrivage"'}></label>${perso ? `<button type="button" class="line__livr-raz" data-livr-raz="${esc(cle)}">${attendu ? 'Dès l\'arrivage' : 'Dès que possible'}</button>` : ''}</div>`;
+  /** Date de livraison du panier : à choisir et valider par le client (J+5 jours ouvrés minimum). */
+  function blocDateLivraison(g) {
+    if (!g.min) return `<div class="pdate pdate--info">${ICONES.camion}<span>Date d'arrivée à confirmer : votre commercial vous confirmera la date de livraison.</span></div>`;
+    return `<div class="pdate ${g.date ? 'pdate--ok' : 'pdate--a-faire'}">
+        <label for="pdate-${esc(g.cle)}">${ICONES.camion}<strong>${g.date ? 'Livraison validée' : 'Validez votre date de livraison'}</strong></label>
+        <input type="date" id="pdate-${esc(g.cle)}" data-pdate="${esc(g.cle)}" min="${g.min}" value="${g.date || ''}">
+        <small>${g.cle === 'stock' ? 'Au plus tôt le' : 'Après l\'arrivée, au plus tôt le'} ${fmtDateArr(g.min)} (J+${delaiOuvres()} jours ouvrés), du lundi au vendredi hors jours fériés.</small>
+        ${g.date ? '' : `<button type="button" class="btn btn--sm btn--black" data-pdate-min="${esc(g.cle)}">Valider le ${fmtDateArr(g.min)}</button>`}
+      </div>`;
   }
 
   /** Jauge du franco d'une livraison. */
@@ -852,45 +890,55 @@
 
   function rendreTiroir() {
     const corps = $('#drawer-body');
-    const lignes = [...panier];
     const ports = data.fob.ports.map(p => p.id).filter(id => fob.conteneurs.get(id)?.lignes.size);
-    const livs = livraisonsPanier(), franco = francoClient();
-    const sousFranco = livs.filter(g => g.manque > 0);
-    $('#checkout-btn').disabled = panier.size === 0 || sousFranco.length > 0;
-    const bloc = $('#drawer-franco');
-    if (bloc) {
-      bloc.hidden = !sousFranco.length;
-      bloc.textContent = sousFranco.length === 1 && livs.length === 1
-        ? `Commande minimum : ${prix(franco)} HT par livraison (franco). Il manque ${prix(sousFranco[0].manque)} HT.`
-        : `${sousFranco.length} livraison${sousFranco.length > 1 ? 's' : ''} sous le franco de ${prix(franco)} HT : complétez-les ou regroupez-les sur une même date.`;
-    }
+    const paniers = paniersListe(), franco = francoClient();
+    const onglets = [...paniers.map(g => g.cle), ...(ports.length ? ['fob'] : [])];
+    if (!onglets.includes(panierActif)) panierActif = onglets[0] || null;
+    const g = paniers.find(x => x.cle === panierActif);
+    const btn = $('#checkout-btn'), bloc = $('#drawer-franco');
 
     // Montant FOB (en $, hors total €)
     const totalFob = ports.reduce((t, id) => t + bilanConteneur(id).montant, 0);
-    $('#drawer-fob').hidden = !ports.length;
+    $('#drawer-fob').hidden = !ports.length || panierActif === 'fob';
     $('#drawer-fob').textContent = `+ ${ports.length} conteneur${ports.length > 1 ? 's' : ''} FOB · ${fmtUsd.format(totalFob)} (réservation séparée)`;
 
-    if (!lignes.length && !ports.length) {
+    // Pied du tiroir : total et validation du panier affiché
+    $('#drawer-total').textContent = prix(g ? g.montant : 0) + ' HT';
+    btn.textContent = g ? `Valider le ${titrePanier(g.cle).replace(/^Panier/, 'panier')}` : 'Valider la commande';
+    btn.disabled = !g || !g.pret;
+    if (bloc) {
+      const msg = !g ? '' : g.manque ? `Commande minimum : ${prix(franco)} HT par livraison (franco). Il manque ${prix(g.manque)} HT.`
+        : g.min && !g.date ? 'Choisissez et validez votre date de livraison pour valider ce panier.' : '';
+      bloc.hidden = !msg; bloc.textContent = msg;
+    }
+
+    if (!onglets.length) {
       corps.innerHTML = '<div class="empty"><strong>Votre panier est vide</strong>Ajoutez des colis, des palettes, un camion ou un conteneur FOB depuis le catalogue.</div>';
       return;
     }
-    let html = '';
-    // Une section par livraison : sous-total, franco, puis lignes au colis, à la palette (jauge camion) et Trade Truck
-    const ordre = { colis: 0, palette: 1, camion: 2 };
-    livs.forEach(g => {
+    // Onglets : un par panier
+    let html = onglets.length > 1 || paniers.some(x => x.cle !== 'stock') ? `<div class="ptabs" role="tablist">${onglets.map(k => {
+      const x = paniers.find(y => y.cle === k);
+      const etat = !x ? '' : x.pret ? '<i class="ptab__ok" aria-label="prêt">✓</i>' : '';
+      return `<button type="button" class="ptab ${k === 'stock' ? '' : k === 'fob' ? 'ptab--fob' : 'ptab--arr'}" role="tab" data-ptab="${esc(k)}" aria-selected="${k === panierActif}">
+        <span>${esc(titrePanier(k))}</span><small>${x ? prix(x.montant) + ' HT' : fmtUsd.format(totalFob)}${etat}</small></button>`;
+    }).join('')}</div>` : '';
+
+    if (panierActif === 'fob') {
+      html += sectionTiroir(`Conteneurs FOB · ${ports.length}`, ports.map(panneauConteneur).join(''),
+        'Prix FOB en dollars US au départ du port. MOQ : 1 conteneur complet par port, réservé séparément.');
+    } else if (g) {
+      const ordre = { colis: 0, palette: 1, camion: 2 };
       const ls = [...g.lignes].sort((a, b) => ordre[a[0].split('|')[1]] - ordre[b[0].split('|')[1]]);
       const nbPal = ls.filter(([c]) => c.endsWith('|palette')).reduce((t, [, q]) => t + q, 0);
       html += `<section class="dsec dsec--livr">
-        <h3 class="dsec__title">${ICONES.camion}<span>${libelleLivraison(g.cle)}</span></h3>
+        ${g.cle !== 'stock' ? '<p class="dsec__sub">Précommande : ces produits arrivent prochainement et sont livrés à part, après leur arrivée.</p>' : ''}
+        ${blocDateLivraison(g)}
         ${jaugeFranco(g, franco)}
         ${nbPal ? jaugeCamion(nbPal) : ''}
         ${ls.map(ligneTiroir).join('')}
       </section>`;
-    });
-    if (livs.length) html += `<p class="dsec__sub drawer__aide">Choisissez une date de livraison par ligne : les lignes à la même date forment une livraison. Franco : ${prix(franco)} HT par livraison.</p>`;
-    if (ports.length) {
-      html += sectionTiroir(`Conteneurs FOB · ${ports.length}`, ports.map(panneauConteneur).join(''),
-        'Prix FOB en dollars US au départ du port. MOQ : 1 conteneur complet par port, réservé séparément.');
+      if (paniers.length > 1) html += `<p class="dsec__sub drawer__aide">Chaque panier est une livraison séparée : il se valide à part et doit atteindre le franco de ${prix(franco)} HT.</p>`;
     }
     corps.innerHTML = html;
   }
@@ -1819,7 +1867,7 @@
 
               <div class="pdp__buy">
                 ${enFob ? blocAchatFob(p)
-                  : precommandable(p) ? `${ligneArrivage(p)}<p class="preco-note">Précommande : livraison à partir du ${dateMinLivraison(p) ? fmtDateArr(dateMinLivraison(p)) : 'jour de l\'arrivée'}. Vous choisissez la date dans le panier.</p>${blocAchat(p)}`
+                  : precommandable(p) ? `${ligneArrivage(p)}<p class="preco-note">${(m => m ? `Précommande : livraison à partir du ${fmtDateArr(m)}, dans un panier arrivage séparé.` : 'Précommande : livrée après son arrivée, dans un panier arrivage séparé.')(dateMinPanier(panierDeLigne(p.ref + '|colis')))}</p>${blocAchat(p)}`
                   : visibleHorsFob(p) ? blocAchat(p)
                   : !p.fobSeulement && enRupture(p) ? `<div class="empty"><strong>En rupture de stock</strong>${p.arrivage ? ligneArrivage(p) : 'Activez l\'alerte : nous vous prévenons dès son retour.'}</div>`
                   : `<div class="empty">Ce produit se commande en FOB.<br><button type="button" class="btn btn--black" data-mode="fob" style="margin-top:12px">Passer en mode FOB</button></div>`}
@@ -4715,14 +4763,14 @@
       lignes.push([p.ref, chiffres(p.ean) || '', p.designation, p.marque || '', type, qte, nbPieces ?? '', { f: '{Quantité}{r}*{Pièces / unité}{r}', v: tp }, puR ?? '',
         { f: '{Total pièces}{r}*{Prix HT / pièce (€)}{r}', v: puR != null ? tp * puR : '' }, colisPal ?? 'n.c.', palettisation,
         { f: type === 'palette' ? '{Quantité}{r}' : type === 'camion' ? `{Quantité}{r}*${CONFIG.palettesParCamion}` : 'IF(ISNUMBER({Colis / palette}{r}),{Quantité}{r}/{Colis / palette}{r},"n.c.")', v: nbPal },
-        (k => k === 'asap' ? 'Dès que possible' : k === 'arrivage' ? 'À l\'arrivage' : fmtJour(k))(livraisonLigne(cle))]);
+        (k => `${titrePanier(k)} — ${dateValidee(k) ? 'livraison le ' + fmtJour(dateValidee(k)) : dateMinPanier(k) ? 'date à valider' : 'date à confirmer'}`)(panierDeLigne(cle))]);
       photos.push(photoPrincipale(p));
     });
     const k = contactExcel();
     const feuilles = [];
     if (lignes.length > 1) feuilles.push({
       nom: 'Panier', titre: 'Panier client', contact: true, lignes, photos,
-      largeurs: [11, 16, 34, 24, 8, 10, 11, 11, 12, 15, 11, 15, 12, 16],
+      largeurs: [11, 16, 34, 24, 8, 10, 11, 11, 12, 15, 11, 15, 12, 30],
       saisie: ['Quantité', 'Prix HT / pièce (€)', 'Colis / palette'], petit: ['Palettisation'], gras: ['Montant HT (€)', 'Nb palettes'],
       formats: { 'Quantité': '#,##0', 'Pièces / unité': '#,##0', 'Total pièces': '#,##0', 'Prix HT / pièce (€)': '#,##0.00 €', 'Montant HT (€)': '#,##0.00 €', 'Colis / palette': '#,##0', 'Nb palettes': '0.00', 'EAN': '@' },
       sousTitre: `Sélection du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}  ·  Prix exprimés en euros hors taxes`,
@@ -5282,26 +5330,33 @@
       majPanier(cle.split('|')[0]);
     });
     $('#export-panier').addEventListener('click', exporterPanier);
-    // Date de livraison d'une ligne du panier
+    // Multi-panier : onglets, date de livraison du panier, validation
     $('#drawer-body').addEventListener('change', e => {
-      const cle = e.target.dataset?.livr; if (!cle) return;
-      const min = e.target.min, v = e.target.value;
-      if (v && (!min || v >= min)) livraisons.set(cle, v); else { livraisons.delete(cle); if (v) toast('Date trop tôt : livraison possible à partir du ' + fmtDateArr(min)); }
-      majPanier(cle.split('|')[0]);
+      const k = e.target.dataset?.pdate; if (!k) return;
+      const min = dateMinPanier(k); let v = e.target.value;
+      if (!v) { datesLivraison.delete(k); rendreTiroir(); sauverPanier(); return; }
+      if (min && v < min) { toast('Date trop tôt : livraison possible à partir du ' + fmtDateArr(min)); v = min; }
+      if (!estOuvre(v)) { const o = prochainOuvre(v); toast(`Pas de livraison ce jour-là (week-end ou férié) : livraison le ${fmtDateArr(o)}`); v = o; }
+      datesLivraison.set(k, v); sauverPanier(); rendreTiroir();
     });
     $('#drawer-body').addEventListener('click', e => {
-      const b = e.target.closest('[data-livr-raz]'); if (!b) return;
-      livraisons.delete(b.dataset.livrRaz); majPanier(b.dataset.livrRaz.split('|')[0]);
+      const t = e.target.closest('[data-ptab]');
+      if (t) { panierActif = t.dataset.ptab; rendreTiroir(); return; }
+      const m = e.target.closest('[data-pdate-min]');
+      if (m) { const k = m.dataset.pdateMin; datesLivraison.set(k, dateMinPanier(k)); sauverPanier(); rendreTiroir(); }
     });
     $('#checkout-btn').addEventListener('click', () => {
-      // Franco par livraison : commande bloquée tant qu'une livraison est en dessous
-      const sous = livraisonsPanier().filter(g => g.manque > 0);
-      if (sous.length) { toast(`Franco non atteint : ${libelleLivraison(sous[0].cle)}, il manque ${prix(sous[0].manque)} HT`); return; }
-      // À brancher : envoi de la commande à l'ERP / au commercial (avec la date de livraison de chaque ligne).
-      panier.clear(); livraisons.clear();
+      const g = paniersListe().find(x => x.cle === panierActif); if (!g) return;
+      // Franco par livraison et date validée : sinon le panier ne part pas
+      if (g.manque) { toast(`Franco non atteint : il manque ${prix(g.manque)} HT`); return; }
+      if (g.min && !g.date) { toast('Validez d\'abord votre date de livraison'); return; }
+      // À brancher : envoi du panier à l'ERP / au commercial (lignes + date de livraison g.date).
+      g.lignes.forEach(([cle]) => panier.delete(cle));
+      datesLivraison.delete(g.cle);
+      const titre = titrePanier(g.cle);
       majPanier();
-      fermerTiroir();
-      toast('Commande transmise à votre commercial');
+      if (!panier.size) fermerTiroir(); else rendreTiroir();
+      toast(`${titre} transmis à votre commercial${g.date ? ' · livraison le ' + fmtDateArr(g.date) : ''}`);
     });
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
