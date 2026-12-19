@@ -353,3 +353,12 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     Renvoie n° client, société, groupe tarifaire et les prix HT de ce groupe (lea_prix) ; met à jour
 --     derniere_connexion. Client bloqué ou e-mail inconnu : rien. Réservé au rôle authenticated.
 -- =========================================================
+
+-- =========================================================
+-- 16. Demandes d'adhésion (migration « site_demandes_adhesion »)
+--     Table site_demandes_adhesion (lecture / mise à jour : administrateurs seulement).
+--     demande_adhesion(...) : dépôt public (anon) avec contrôle des champs, champ piège anti-robot,
+--     3 demandes max par e-mail et par jour. Le site est fermé aux visiteurs non connectés :
+--     ils ne voient que la connexion et ce formulaire. En acceptant une demande dans l'admin,
+--     on saisit le n° client ERP : l'e-mail est enregistré dans site_comptes et la connexion s'ouvre.
+-- =========================================================

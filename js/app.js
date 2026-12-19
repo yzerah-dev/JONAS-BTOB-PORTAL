@@ -565,17 +565,22 @@
       if (j.bloque) { compte.etat = 'bloque'; return; }
       compte.etat = 'connecte'; compte.info = { num_client: j.num_client, societe: j.societe, categorie: j.categorie };
       data.client = { ...data.client, civilite: '', nom: j.societe || 'Client ' + j.num_client, numClient: j.num_client, categorie: j.categorie || data.client.categorie, connecte: true };
-      // Prix de vente HT du groupe du client (les produits FOB gardent leur prix FOB)
-      const prix = j.prix || {};
-      let n = 0;
-      data.produits.forEach(p => {
-        const v = prix[p.ref];
-        if (v == null || p.fobSeulement) return;
-        p.prixUnitaire = +v; if (p._erp) p._erp.prixUnitaire = +v; n++;
-      });
-      data.prixClient = n;
+      compte.prix = j.prix || {}; // appliqués au catalogue par appliquerPrixClient()
     } catch (err) { console.warn('Compte client indisponible.', err); compte.etat = 'anonyme'; }
   }
+  /** Prix de vente HT du groupe du client (les produits FOB gardent leur prix FOB). */
+  function appliquerPrixClient() {
+    const prix = compte.prix; if (!prix) return;
+    let n = 0;
+    data.produits.forEach(p => {
+      const v = prix[p.ref];
+      if (v == null || p.fobSeulement) return;
+      p.prixUnitaire = +v; if (p._erp) p._erp.prixUnitaire = +v; n++;
+    });
+    data.prixClient = n;
+  }
+  /** Site fermé : sans connexion (client reconnu ou équipe Jonas), on ne montre que la connexion et la demande d'adhésion. */
+  const accesFerme = () => !['connecte', 'admin'].includes(compte.etat) && !apercuSansConnexion();
   async function connexionClient(mode, email) {
     const sb = await supabaseAdmin();
     const retour = location.origin + location.pathname + '?connexion=1';
@@ -2391,6 +2396,45 @@
 
   /** Caisses connectées par clé API : validation par Jonas, état de la récupération nocturne. */
   const STATUTS_CAISSE = { a_valider: ['À valider', 'warn'], active: ['Active', 'ok'], connecteur_a_faire: ['Connecteur à développer', 'lock'], erreur: ['Erreur', 'off'], suspendue: ['Suspendue', 'off'] };
+  const STATUTS_ADH = { nouvelle: 'Nouvelle', en_cours: 'En cours', acceptee: 'Acceptée', refusee: 'Refusée' };
+  function vueAdhesions() {
+    if (apercuSansConnexion() || !admin.session) return `
+      <div class="panel adm-info"><span class="adm-info__ico">✋</span><h2 class="bo-h2">Demandes d'adhésion</h2>
+      <p>Les professionnels qui demandent l'ouverture d'un compte depuis le site apparaissent ici. En acceptant, vous indiquez leur n° client : leur e-mail est enregistré et ils peuvent se connecter.</p>
+      <p class="bo-hint">Visible après la connexion Google d'un administrateur, sur le site en ligne.</p></div>`;
+    if (!admin.adhesions && !admin.adhChargement) {
+      admin.adhChargement = true;
+      supabaseAdmin().then(sb => sb.from('site_demandes_adhesion').select('*').order('cree_le', { ascending: false }).limit(500))
+        .then(({ data: l, error }) => { admin.adhesions = error ? [] : l || []; admin.adhErreur = error?.message; })
+        .finally(() => { admin.adhChargement = false; if (bo.vue === 'adhesions') rendreAdmin(); });
+      return '<div class="panel"><p class="bo-hint">Chargement…</p></div>';
+    }
+    const l = admin.adhesions || [];
+    const nb = st => l.filter(d => d.statut === st).length;
+    return `
+      ${admin.adhErreur ? `<p class="bo-warn">${esc(admin.adhErreur)}</p>` : ''}
+      <div class="bo-dash">
+        <div class="bo-tuile bo-tuile--rouge"><span class="bo-tuile__ico">✋</span><strong>${nb('nouvelle')}</strong><span>nouvelles demandes</span></div>
+        <div class="bo-tuile bo-tuile--jaune"><span class="bo-tuile__ico">⏳</span><strong>${nb('en_cours')}</strong><span>en cours</span></div>
+        <div class="bo-tuile bo-tuile--noir"><span class="bo-tuile__ico">✅</span><strong>${nb('acceptee')}</strong><span>acceptées</span></div>
+        <div class="bo-tuile"><span class="bo-tuile__ico">🚫</span><strong>${nb('refusee')}</strong><span>refusées</span></div>
+      </div>
+      <div class="table-wrap"><table class="table bo-prix">
+        <thead><tr><th>Reçue</th><th>Société</th><th>Contact</th><th>Activité</th><th>Message</th><th>Statut</th><th></th></tr></thead>
+        <tbody>${l.map(d => `<tr>
+          <td>${new Date(d.cree_le).toLocaleDateString('fr-FR')}</td>
+          <td><strong>${esc(d.societe)}</strong><br><small>${esc([d.siret && 'SIRET ' + d.siret, d.code_postal, d.ville].filter(Boolean).join(' · '))}</small></td>
+          <td>${esc(d.contact)}<br><small><a href="mailto:${esc(d.email)}">${esc(d.email)}</a>${d.telephone ? ' · ' + esc(d.telephone) : ''}</small></td>
+          <td>${esc(d.activite || '—')}${d.nb_magasins != null ? `<br><small>${d.nb_magasins} magasin${d.nb_magasins > 1 ? 's' : ''}</small>` : ''}</td>
+          <td><small>${esc(d.message || '')}</small></td>
+          <td>${STATUTS_ADH[d.statut] || esc(d.statut)}${d.num_client ? `<br><small>n° ${esc(d.num_client)}</small>` : ''}</td>
+          <td>${d.statut !== 'acceptee' ? `<button type="button" class="btn btn--sm btn--red" data-bo="adh-accepter" data-arg="${d.id}">Accepter</button>` : ''}
+              ${d.statut === 'nouvelle' ? `<button type="button" class="btn btn--sm btn--outline" data-bo="adh-statut" data-arg="${d.id}:en_cours">En cours</button>` : ''}
+              ${d.statut !== 'refusee' && d.statut !== 'acceptee' ? `<button type="button" class="btn btn--sm btn--outline" data-bo="adh-statut" data-arg="${d.id}:refusee">Refuser</button>` : ''}</td>
+        </tr>`).join('') || '<tr><td colspan="7">Aucune demande pour le moment.</td></tr>'}</tbody>
+      </table></div>`;
+  }
+
   function vueCaisses() {
     if (apercuSansConnexion() || !admin.session) return `
       <div class="panel adm-info"><span class="adm-info__ico">🔌</span><h2 class="bo-h2">Caisses connectées</h2>
@@ -2581,7 +2625,7 @@
   }
 
   function rendreAdmin() {
-    const vues = { accueil: 'Tableau de bord', clients: 'Clients', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', reglages: 'Ports & clients', apercu: 'Aperçu client' };
+    const vues = { accueil: 'Tableau de bord', clients: 'Clients', adhesions: 'Demandes d\'adhésion', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', reglages: 'Ports & clients', apercu: 'Aperçu client' };
     if (['produits', 'prix'].includes(bo.vue)) chargerGrilles();
     let contenu = '';
 
@@ -2778,6 +2822,7 @@
       ];
       const raccourcis = [
         ['clients', '🧑‍💼', 'Clients', 'Groupes, e-mails, connexions, CA, objectifs, référencement'],
+        ['adhesions', '✋', 'Demandes d\'adhésion', 'Professionnels qui demandent un compte'],
         ['besoins', '📦', 'Besoins clients', 'Forecasts, permanents, alertes : pour les achats'],
         ['onglets', '🗂️', 'Rayons & emplacements', 'Créer un rayon, changer sa photo, glisser les produits'],
         ['produits', '✏️', 'Fiche produit', 'Photos, pastille, PVC, prix, clients, FOB'],
@@ -2807,6 +2852,7 @@
     if (bo.vue === 'clients') contenu = vueClients();
     if (bo.vue === 'besoins') contenu = vueBesoins();
     if (bo.vue === 'caisses') contenu = vueCaisses();
+    if (bo.vue === 'adhesions') contenu = vueAdhesions();
 
     if (bo.vue === 'liste') {
       const L = LISTES_ADMIN[bo.liste] || LISTES_ADMIN.enligne;
@@ -3139,6 +3185,22 @@
           toast(error ? 'Impossible' : choix === 'actif' ? 'Client réactivé' : choix === 'archive' ? 'Client archivé' : 'Règle des 36 mois rétablie');
           chargerClients(true);
         });
+        return;
+      }
+      case 'adh-statut': case 'adh-accepter': {
+        const [id, st] = action === 'adh-accepter' ? [arg, 'acceptee'] : arg.split(':');
+        const d = (admin.adhesions || []).find(x => String(x.id) === String(id));
+        let num = null;
+        if (action === 'adh-accepter') {
+          num = (prompt(`N° client ERP de « ${d?.societe || ''} » (son e-mail ${d?.email || ''} lui servira à se connecter) :`) || '').trim();
+          if (!num) return;
+        }
+        supabaseAdmin().then(async sb => {
+          if (num) { const { error } = await sb.from('site_comptes').upsert({ num_client: num, email: d.email, maj_le: new Date().toISOString() }, { onConflict: 'num_client' }); if (error) throw error; }
+          const { error } = await sb.from('site_demandes_adhesion').update({ statut: st, num_client: num || d?.num_client || null, traite_par: admin.email, traite_le: new Date().toISOString() }).eq('id', +id);
+          if (error) throw error;
+        }).then(() => toast(num ? `Compte ouvert : ${d.email} peut se connecter (client ${num})` : 'Statut mis à jour'), e => toast('Impossible : ' + e.message))
+          .finally(() => { admin.adhesions = null; admin.clients = null; rendreAdmin(); });
         return;
       }
       case 'caisse-statut': {
@@ -4486,6 +4548,50 @@
     $('#cli-deconnexion').addEventListener('click', deconnexionClient);
   }
 
+  function pageAdhesion() {
+    const champ = (id, label, type = 'text', attrs = '') => `<label class="adh-champ"><span>${label}</span><input id="adh-${id}" name="${id}" type="${type}" ${attrs}></label>`;
+    app.innerHTML = `
+      <div class="container">
+        <div class="cli-login adh">
+          <h1>Demande d'ouverture de compte</h1>
+          <p>Vous êtes commerçant, centrale ou grossiste ? Remplissez ce formulaire : votre commercial Jonas vous recontacte pour ouvrir votre accès.</p>
+          <form id="adh-form" class="adh__form" novalidate>
+            ${champ('societe', 'Société *', 'text', 'required maxlength="120" autocomplete="organization"')}
+            ${champ('siret', 'SIRET', 'text', 'maxlength="20" inputmode="numeric"')}
+            ${champ('contact', 'Nom et prénom *', 'text', 'required maxlength="120" autocomplete="name"')}
+            ${champ('email', 'E-mail professionnel *', 'email', 'required maxlength="160" autocomplete="email"')}
+            ${champ('telephone', 'Téléphone', 'tel', 'maxlength="30" autocomplete="tel"')}
+            <div class="adh__duo">${champ('code_postal', 'Code postal', 'text', 'maxlength="12" autocomplete="postal-code"')}${champ('ville', 'Ville', 'text', 'maxlength="80" autocomplete="address-level2"')}</div>
+            <label class="adh-champ"><span>Activité</span><select id="adh-activite" name="activite">
+              <option value="">—</option>${['Bazar / discount', 'Supermarché / alimentaire', 'Quincaillerie / bricolage', 'Centrale d\'achat', 'Grossiste', 'Export', 'Autre'].map(x => `<option>${x}</option>`).join('')}
+            </select></label>
+            ${champ('nb_magasins', 'Nombre de magasins', 'number', 'min="0" max="10000" inputmode="numeric"')}
+            <label class="adh-champ"><span>Message</span><textarea id="adh-message" name="message" rows="3" maxlength="2000" placeholder="Vos besoins, vos rayons…"></textarea></label>
+            <label class="adh-piege" aria-hidden="true">Ne pas remplir <input name="piege" tabindex="-1" autocomplete="off"></label>
+            <button type="submit" class="btn btn--red btn--block">Envoyer ma demande</button>
+            <p class="cli-login__aide">Vos informations servent uniquement à étudier votre demande.</p>
+          </form>
+          <a href="#/compte" class="adh__retour">← J'ai déjà un compte : me connecter</a>
+        </div>
+      </div>`;
+    $('#adh-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = new FormData(e.target), v = k => (f.get(k) || '').toString().trim();
+      if (v('societe').length < 2 || v('contact').length < 2 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('email'))) return toast('Merci de remplir la société, votre nom et un e-mail valide');
+      const bouton = e.target.querySelector('button[type=submit]'); bouton.disabled = true;
+      try {
+        const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/demande_adhesion', { method: 'POST',
+          headers: { apikey: CONFIG.supabase.cle, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_societe: v('societe'), p_contact: v('contact'), p_email: v('email'), p_telephone: v('telephone') || null, p_siret: v('siret') || null,
+            p_code_postal: v('code_postal') || null, p_ville: v('ville') || null, p_activite: v('activite') || null,
+            p_nb_magasins: v('nb_magasins') === '' ? null : +v('nb_magasins'), p_message: v('message') || null, p_piege: v('piege') || null }) });
+        const j = r.ok ? await r.json() : { ok: false, erreur: 'Service indisponible, réessayez plus tard.' };
+        if (!j.ok) throw new Error(j.erreur);
+        e.target.outerHTML = `<p class="cli-login__ok">✅ Merci ! Votre demande est bien reçue. Un commercial Jonas vous recontacte rapidement à <strong>${esc(v('email'))}</strong>.</p>`;
+      } catch (err) { bouton.disabled = false; toast(err.message || 'Envoi impossible'); }
+    });
+  }
+
   function pageConnexionClient() {
     const msg = {
       inconnu: `<p class="cli-login__alerte">Vous êtes connecté avec <strong>${esc(compte.email || '')}</strong>, mais cette adresse n'est reliée à aucun compte client Jonas. Demandez à votre commercial de l'enregistrer, puis reconnectez-vous.</p>`,
@@ -4494,8 +4600,8 @@
     app.innerHTML = `
       <div class="container">
         <div class="cli-login">
-          <h1>Connexion client</h1>
-          <p>Connectez-vous pour voir <strong>vos prix</strong>, vos commandes, vos statistiques et piloter votre activité.</p>
+          <h1>Espace professionnel</h1>
+          <p>Le catalogue Jonas est réservé à nos clients. Connectez-vous pour voir <strong>les produits, vos prix</strong>, vos commandes et piloter votre activité.</p>
           ${msg}
           ${compte.etat === 'anonyme' ? `
           <button type="button" class="btn btn--black cli-login__google" id="cli-google"><span aria-hidden="true">G</span> Continuer avec Google</button>
@@ -4505,8 +4611,12 @@
             <input id="cli-email-adr" type="email" required autocomplete="email" placeholder="vous@magasin.fr">
             <button type="submit" class="btn btn--red">Recevoir mon lien de connexion</button>
           </form>
-          <p class="cli-login__aide">Utilisez l'adresse e-mail communiquée à votre commercial Jonas. Pas encore client ? Contactez-nous.</p>`
+          <p class="cli-login__aide">Utilisez l'adresse e-mail communiquée à votre commercial Jonas.</p>`
           : '<button type="button" class="btn btn--outline" id="cli-deconnexion">Se déconnecter</button>'}
+        </div>
+        <div class="cli-adhesion">
+          <div><strong>Pas encore client Jonas ?</strong><span>Importateur discount depuis 1980 : plus de 6 000 références, prix colis, palette et conteneur. Réservé aux professionnels.</span></div>
+          <a href="#/adhesion" class="btn btn--red">Demander l'ouverture d'un compte</a>
         </div>
       </div>`;
     $('#cli-deconnexion')?.addEventListener('click', deconnexionClient);
@@ -4547,6 +4657,11 @@
     const seg = chemin.split('/').filter(Boolean).map(decodeURIComponent);
     let pageProduits = false;
 
+    if (accesFerme() && seg[0] !== 'admin') {
+      if (seg[0] === 'adhesion') pageAdhesion(); else pageConnexionClient();
+      window.scrollTo(0, 0);
+      return;
+    }
     switch (seg[0]) {
       case undefined: pageAccueil(); break;
       case 'rayon': pageRayon(seg[1], params); pageProduits = true; break;
@@ -4827,8 +4942,14 @@
         Le fichier produits.json n'a pas pu être chargé. Ouvrez le site via un serveur web (voir README).</div></div>`;
       return;
     }
+    // Compte connecté d'abord : sans connexion, aucun produit n'est chargé
+    await chargerCompteClient();
+    if (/[?&]connexion=/.test(location.search)) history.replaceState(null, '', location.pathname + '#/compte');
+    const ferme = accesFerme();
+    document.body.classList.toggle('is-public', ferme);
+    if (ferme) data.produits = [];
     // Catalogue de l'ERP (si configuré) : remplace les produits et les rayons de démonstration
-    if (CONFIG.sourceCatalogue) {
+    if (CONFIG.sourceCatalogue && !ferme) {
       try {
         const r = await fetch(CONFIG.sourceCatalogue, { cache: 'no-cache' });
         if (!r.ok) throw new Error(r.status);
@@ -4845,24 +4966,22 @@
       }
     }
     // Stock et photos en direct depuis Supabase (sinon on garde ceux du fichier), relus toutes les heures
-    const directInitial = await Promise.all([majStockEnDirect(), majPhotosEnDirect()]);
+    const directInitial = ferme ? [null, null] : await Promise.all([majStockEnDirect(), majPhotosEnDirect()]);
+    appliquerPrixClient();
     produitsParRef = new Map(data.produits.map(p => [p.ref, p]));
-    // Compte client connecté : n° client, groupe tarifaire et prix du groupe
-    await chargerCompteClient();
-    if (/[?&]connexion=/.test(location.search)) history.replaceState(null, '', location.pathname + '#/compte');
     // Arrivages prévus : date et quantité attendue par référence (facultatif)
-    try {
+    if (!ferme) try {
       const ar = await fetch(CONFIG.sourceArrivages, { cache: 'no-cache' });
       if (ar.ok) { const j = await ar.json(); Object.entries(j.arrivages || {}).forEach(([ref, a]) => { const p = produitsParRef.get(ref); if (p) p.arrivage = a; }); data.arrivagesMaj = j.majLe; }
     } catch { /* facultatif */ }
 
     // Historique de commandes du client (facultatif : la page statistiques s'en sert)
-    try {
+    if (!ferme) try {
       const h = await fetch('historique.json', { cache: 'no-cache' });
       historique = h.ok ? (await h.json()).commandes || [] : [];
     } catch { historique = []; }
     historiqueDemo = historique;
-    await appliquerHistorique(null); // vraies commandes si un compte est connecté
+    if (!ferme) await appliquerHistorique(null); // vraies commandes si un compte est connecté
 
     // Sélecteur de mode d'achat, en haut de toutes les pages (en-tête + barre compacte)
     document.querySelectorAll('[data-modes]').forEach(el => { el.innerHTML = selecteurMode(); });
@@ -4886,7 +5005,7 @@
     majPanier();
     $('#cart-btn').classList.remove('is-bump');
     router();
-    demarrerRafraichissementDirect(signer(directInitial));
+    if (!ferme) demarrerRafraichissementDirect(signer(directInitial));
   }
 
   /* ---------- Données en direct (Supabase) : stock du soir et photos ---------- */
