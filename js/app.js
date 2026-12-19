@@ -3381,7 +3381,7 @@
         ${(() => { const courts = res.etats.filter(e => e.stockCourt); return courts.length ? `<div class="pil-bandeau pil-bandeau--rouge">🏪 Stock magasin bas sur ${courts.length} produit${courts.length > 1 ? 's' : ''} : ${courts.slice(0, 4).map(e => esc(e.p.designation)).join(', ')}${courts.length > 4 ? '…' : ''}</div>` : ''; })()}
         ${res.revenus.length ? `<div class="pil-bandeau">🔔 De retour en stock : ${res.revenus.map(e => `<a href="#/produit/${encodeURIComponent(e.p.ref)}">${esc(e.p.designation)}</a>`).join(', ')}</div>` : ''}
         <div class="pil-barre">
-          <div class="chips">${[['tous', 'Tous'], ['permanents', 'Permanents'], ['recommander', 'À recommander'], ['alertes', 'Alertes']].map(([k, l]) => `<button type="button" class="chip" data-pf="${k}" aria-pressed="${k === filtre}">${l}</button>`).join('')}</div>
+          <div class="chips">${[['tous', `Tous · ${res.refs.length}`], ['permanents', `📌 Permanents · ${res.etats.filter(x => x.r.permanent).length}`], ['recommander', `À recommander · ${res.aRecommander.length}`], ['alertes', `🔔 Alertes · ${res.alertes.length}`]].map(([k, l]) => `<button type="button" class="chip" data-pf="${k}" aria-pressed="${k === filtre}">${l}</button>`).join('')}</div>
           <div class="pil-barre__act">
             ${res.aRecommander.length ? `<button type="button" class="btn btn--sm btn--red" id="pil-panier">🛒 Mettre au panier ce qui est à recommander</button>` : ''}
             <button type="button" class="btn btn--sm btn--black" id="pil-export">⬇ Excel</button>
@@ -3432,7 +3432,14 @@
               <div class="pil-carte__tete">
                 <a href="#/produit/${encodeURIComponent(p.ref)}" class="pil-carte__nom">${esc(p.designation)}</a>
                 <p class="pil-carte__ref">Réf. ${esc(p.ref)}${p.marque ? ' · ' + esc(p.marque) : ''}</p>
-                <p class="pil-carte__etats">${etatPil(e)}${r.permanent ? '<span class="pil-mini">📌 Permanent</span>' : ''}${r.alerte ? '<span class="pil-mini">🔔 Alerte</span>' : ''}</p>
+                <p class="pil-carte__etats">${etatPil(e)}</p>
+              </div>
+              <div class="pil-reglages-vus">
+                <button type="button" class="pil-bascule ${r.permanent ? 'is-on' : ''}" data-pil-bascule="permanent" aria-pressed="${!!r.permanent}"><span>📌 Permanent</span><b>${r.permanent ? 'Oui' : 'Non'}</b></button>
+                <button type="button" class="pil-bascule ${r.alerte ? 'is-on' : ''}" data-pil-bascule="alerte" aria-pressed="${!!r.alerte}"><span>🔔 Alerte stock</span><b>${r.alerte ? 'Oui' : 'Non'}</b></button>
+                <button type="button" class="pil-puce" data-pil-ouvrir><small>Par commande</small><b>${r.qte || h?.qte ? `${r.qte || h.qte} ${unite}` : 'à définir'}</b></button>
+                <button type="button" class="pil-puce" data-pil-ouvrir><small>Commande tous les</small><b>${e.freq ? { 7: '7 jours', 14: '15 jours', 30: '1 mois', 60: '2 mois', 90: '3 mois', 180: '6 mois', 365: '1 an' }[e.freq] : 'à définir'}</b></button>
+                <button type="button" class="pil-puce" data-pil-ouvrir><small>Forecast / an</small><b>${forecastDe(e) ? fmtNb(forecastDe(e)) + ' pces' : 'à définir'}</b></button>
               </div>
               <div class="pil-kpis">
                 <div class="pil-kpi ${e.stockCourt ? 'is-rouge' : ''}"><span>Stock magasin</span><strong>${e.sm ? fmtNb(e.sm.qte) : '—'}</strong><small>${e.sm ? 'pièces' : 'à saisir'}</small></div>
@@ -3453,8 +3460,6 @@
               </details>
               <details class="pil-reglages" ${bo.pilOuvert === p.ref ? 'open' : ''}><summary>⚙ Réglages</summary>
                 <div class="pil-carte__champs">
-                  <label class="pil-switch"><input type="checkbox" data-pil="permanent" ${r.permanent ? 'checked' : ''}><span>📌 Permanent</span></label>
-                  <label class="pil-switch pil-switch--alerte"><input type="checkbox" data-pil="alerte" ${r.alerte ? 'checked' : ''}><span>🔔 Alerte retour en stock</span></label>
                   <label class="pil-champ">Stock magasin compté
                     <input type="number" min="0" inputmode="numeric" data-pil-stock value="" placeholder="${e.sm ? fmtNb(e.sm.qte) : 'nb de pièces'}">
                   </label>
@@ -3495,6 +3500,15 @@
       if (['frequence', 'forecast', 'permanent', 'alerte'].includes(k)) pagePilotage();
     });
     app.querySelector('.pil-liste').addEventListener('click', e => {
+      const bas = e.target.closest('[data-pil-bascule]');
+      if (bas) {
+        const ref = bas.closest('[data-ref]').dataset.ref, k = bas.dataset.pilBascule, v = !(pil.refs[ref] || {})[k];
+        maj(ref, k, v);
+        toast(k === 'permanent' ? (v ? 'Produit permanent' : 'Plus permanent') : (v ? 'Alerte activée : vous serez prévenu du retour en stock' : 'Alerte désactivée'));
+        pagePilotage(); return;
+      }
+      const ouv = e.target.closest('[data-pil-ouvrir]');
+      if (ouv) { const d = ouv.closest('[data-ref]').querySelector('.pil-reglages'); d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
       if (!e.target.closest('[data-pil-retirer]')) return;
       delete pil.refs[e.target.closest('[data-ref]').dataset.ref]; sauverPilotage(); pagePilotage();
     });
