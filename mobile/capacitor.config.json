@@ -1,0 +1,12 @@
+{
+  "appId": "fr.jonas.commande",
+  "appName": "Jonas",
+  "webDir": "www",
+  "server": { "androidScheme": "https", "iosScheme": "capacitor" },
+  "android": { "backgroundColor": "#FFFFFF" },
+  "ios": { "contentInset": "never", "backgroundColor": "#FFFFFF" },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 800, "backgroundColor": "#111111", "showSpinner": false },
+    "StatusBar": { "style": "DARK", "backgroundColor": "#111111" }
+  }
+}

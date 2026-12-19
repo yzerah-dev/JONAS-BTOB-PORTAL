@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Jonas</string>
+    <string name="title_activity_main">Jonas</string>
+    <string name="package_name">fr.jonas.commande</string>
+    <string name="custom_url_scheme">fr.jonas.commande</string>
+</resources>

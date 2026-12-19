@@ -5914,7 +5914,8 @@
   const estInstallee = () => estNatif() || window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
   const estIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   /** Scanner disponible : appli native (ML Kit) ou navigateur avec BarcodeDetector (Chrome Android). */
-  const scannerNatif = () => estNatif() && !!window.Capacitor?.Plugins?.BarcodeScanner;
+  const pluginScanner = () => window.Capacitor?.Plugins?.BarcodeScanner || window.Capacitor?.registerPlugin?.('BarcodeScanner');
+  const scannerNatif = () => estNatif() && (window.Capacitor?.isPluginAvailable?.('BarcodeScanner') ?? !!pluginScanner());
   const scannerDispo = () => scannerNatif() || ('BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia);
   function initAppli() {
     // Service worker : ouverture hors ligne (pas dans les aperçus claude.ai ni dans l'appli native)
@@ -5978,7 +5979,7 @@
       $('#scan-zone').innerHTML = '<button type="button" class="btn btn--black btn--block src__gros" id="scan-natif">📷 Ouvrir le scanner</button>';
       const lancer = async () => {
         try {
-          const B = window.Capacitor.Plugins.BarcodeScanner;
+          const B = pluginScanner();
           const perm = await B.requestPermissions(); if (perm.camera !== 'granted' && perm.camera !== 'limited') return toast('Autorisez l\'appareil photo dans les réglages');
           const { barcodes } = await B.scan();
           if (barcodes?.[0]?.rawValue) resultatScan(barcodes[0].rawValue);
@@ -6212,8 +6213,8 @@
           <p>Le catalogue Jonas est réservé à nos clients. Connectez-vous pour voir <strong>les produits, vos prix</strong>, vos commandes et piloter votre activité.</p>
           ${msg}
           ${compte.etat === 'anonyme' ? `
-          <button type="button" class="btn btn--black cli-login__google" id="cli-google"><span aria-hidden="true">G</span> Continuer avec Google</button>
-          <div class="cli-login__ou"><span>ou</span></div>
+          ${estNatif() ? '' : `<button type="button" class="btn btn--black cli-login__google" id="cli-google"><span aria-hidden="true">G</span> Continuer avec Google</button>
+          <div class="cli-login__ou"><span>ou</span></div>`}
           <form id="cli-email" class="cli-login__form">
             <label for="cli-email-adr">E-mail, n° client ou identifiant</label>
             <input id="cli-email-adr" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="vous@magasin.fr ou n° client">

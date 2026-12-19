@@ -1,2 +1,5 @@
 data/
 __pycache__/
+mobile/node_modules/
+mobile/www/
+mobile/android/local.properties
