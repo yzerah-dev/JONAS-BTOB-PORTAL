@@ -552,7 +552,7 @@
   async function chargerCompteClient() {
     const s = await sessionSupabase();
     if (!s) { compte.etat = 'anonyme'; return; }
-    compte.email = s.user?.email || null;
+    compte.email = s.user?.email || null; compte.jeton = s.access_token;
     try {
       const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/mon_compte', { method: 'POST', cache: 'no-store',
         headers: { apikey: CONFIG.supabase.cle, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: '{}' });
@@ -568,6 +568,18 @@
       compte.prix = j.prix || {}; // appliqués au catalogue par appliquerPrixClient()
     } catch (err) { console.warn('Compte client indisponible.', err); compte.etat = 'anonyme'; }
   }
+  /** Appel d'une fonction Supabase avec la session du compte connecté (catalogue, arrivages…). */
+  async function rpcConnecte(nom, corps = {}, delai = 20000) {
+    if (!compte.jeton) return null;
+    compte.jeton = (await jetonSession()) || compte.jeton;
+    const ctrl = new AbortController(); const minuterie = setTimeout(() => ctrl.abort(), delai);
+    try {
+      const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/' + nom, { method: 'POST', signal: ctrl.signal, cache: 'no-store',
+        headers: { apikey: CONFIG.supabase.cle, Authorization: 'Bearer ' + compte.jeton, 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+      return r.ok ? await r.json() : null;
+    } catch { return null; } finally { clearTimeout(minuterie); }
+  }
+
   /** Prix de vente HT du groupe du client (les produits FOB gardent leur prix FOB). */
   function appliquerPrixClient() {
     const prix = compte.prix; if (!prix) return;
@@ -2842,6 +2854,10 @@
         <div class="bo-raccourcis">${raccourcis.map(([v, ico, t, d]) => `
           <button type="button" class="bo-raccourci" data-bo="vue" data-arg="${v}"><span aria-hidden="true">${ico}</span><strong>${t}</strong><small>${d}</small></button>`).join('')}
         </div>
+        <div class="panel bo-publier">
+          <div><strong>📤 Catalogue du site</strong><small>${data.catalogueSupabase ? `Servi par Supabase, réservé aux comptes connectés (publié le ${esc(new Date(data.catalogueSupabase).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }))}).` : 'Aperçu : catalogue lu dans le fichier local.'} Après <code>tools/sync_erp.py</code>, publiez le nouveau fichier <code>data/catalogue-erp.json</code>.</small></div>
+          ${apercuSansConnexion() ? '<span class="bo-hint">Publication possible une fois connecté avec Google, sur le site en ligne.</span>' : '<label class="btn btn--sm btn--black bo-file">⬆ Publier le catalogue<input type="file" accept="application/json,.json" data-bofile="catalogue"></label>'}
+        </div>
         <div class="bo-recherche-rapide">
           <label for="bo-q-rapide">Trouver un produit à régler</label>
           <input type="search" id="bo-q-rapide" data-boq="produit" value="${esc(bo.q)}" placeholder="Nom, référence ou EAN…">
@@ -3446,12 +3462,38 @@
     return `${n} produit${n > 1 ? 's' : ''} mis à jour${inconnues ? ` · ${inconnues} référence${inconnues > 1 ? 's' : ''} inconnue${inconnues > 1 ? 's' : ''}` : ''}`;
   }
 
+  /** Publie le catalogue généré par tools/sync_erp.py (data/catalogue-erp.json) dans Supabase, par paquets. */
+  async function publierCatalogue(json) {
+    const arts = Array.isArray(json?.articles) ? json.articles : null;
+    if (!arts?.length) return toast('Fichier non reconnu : choisissez data/catalogue-erp.json');
+    if (!confirm(`Publier ${arts.length.toLocaleString('fr-FR')} articles (généré le ${json.genereLe || '?'}) ? Les articles absents de ce fichier seront retirés du site.`)) return;
+    const sb = await supabaseAdmin();
+    const lot = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+    const meta = { ...json }; delete meta.articles;
+    const P = 400; let n = 0;
+    try {
+      for (let i = 0; i < arts.length; i += P) {
+        const fin = i + P >= arts.length;
+        toast(`Publication du catalogue… ${Math.min(i + P, arts.length)} / ${arts.length}`);
+        const { data: r, error } = await sb.rpc('admin_publier_catalogue', { p_lot: lot, p_articles: arts.slice(i, i + P), p_meta: fin ? meta : null, p_fin: fin });
+        if (error) throw error;
+        n += r?.articles || 0;
+        if (fin) toast(`Catalogue publié : ${n} articles${r?.supprimes ? `, ${r.supprimes} retirés` : ''}`);
+      }
+    } catch (e) { toast('Publication interrompue : ' + e.message); }
+  }
+
   /** Fichiers choisis dans le back-office : photos produit, photo de rayon, import de réglages. */
   async function fichierAdmin(input) {
     const fichiers = [...input.files];
     if (!fichiers.length) return;
     try {
-      if (input.dataset.bofile === 'excel') {
+      if (input.dataset.bofile === 'catalogue') {
+        const json = JSON.parse(await fichiers[0].text());
+        input.value = '';
+        await publierCatalogue(json);
+        return;
+      } else if (input.dataset.bofile === 'excel') {
         const res = await importerAdminExcel(fichiers[0]);
         input.value = '';
         toast(res); 
@@ -5012,9 +5054,15 @@
     // Catalogue de l'ERP (si configuré) : remplace les produits et les rayons de démonstration
     if (CONFIG.sourceCatalogue && !ferme) {
       try {
-        const r = await fetch(CONFIG.sourceCatalogue, { cache: 'no-cache' });
-        if (!r.ok) throw new Error(r.status);
-        const erp = convertirCatalogueErp(await r.json(), data);
+        // Catalogue privé servi par Supabase aux comptes reconnus ; sinon fichier (aperçu claude.ai)
+        let brut = await rpcConnecte('catalogue_site', {}, 30000);
+        if (brut?.articles?.length) data.catalogueSupabase = brut.maj || true;
+        else {
+          const r = await fetch(CONFIG.sourceCatalogue, { cache: 'no-cache' });
+          if (!r.ok) throw new Error(r.status);
+          brut = await r.json();
+        }
+        const erp = convertirCatalogueErp(brut, data);
         data.produits = erp.produits;
         data.rayons = erp.rayons;
         data.stockArreteAu = erp.stockArreteAu;
@@ -5032,8 +5080,9 @@
     produitsParRef = new Map(data.produits.map(p => [p.ref, p]));
     // Arrivages prévus : date et quantité attendue par référence (facultatif)
     if (!ferme) try {
-      const ar = await fetch(CONFIG.sourceArrivages, { cache: 'no-cache' });
-      if (ar.ok) { const j = await ar.json(); Object.entries(j.arrivages || {}).forEach(([ref, a]) => { const p = produitsParRef.get(ref); if (p) p.arrivage = a; }); data.arrivagesMaj = j.majLe; }
+      let j = await rpcConnecte('arrivages_site');
+      if (!j) { const ar = await fetch(CONFIG.sourceArrivages, { cache: 'no-cache' }); j = ar.ok ? await ar.json() : null; }
+      if (j) { Object.entries(j.arrivages || {}).forEach(([ref, a]) => { const p = produitsParRef.get(ref); if (p) p.arrivage = a; }); data.arrivagesMaj = j.majLe; }
     } catch { /* facultatif */ }
 
     // Historique de commandes du client (facultatif : la page statistiques s'en sert)
@@ -5075,12 +5124,18 @@
   const signer = valeurs => valeurs.map(v => v ?? '').join('|');
 
   async function appelRpc(nom, delai) {
+    // Stock et photos réservés aux comptes connectés : jeton de session à jour (renouvelé par Supabase)
+    const jeton = compte.jeton ? (await jetonSession()) || compte.jeton : null;
+    if (!jeton) throw new Error('non connecté');
+    compte.jeton = jeton;
     const ctrl = new AbortController(); const minuterie = setTimeout(() => ctrl.abort(), delai);
     try {
       const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/' + nom, { method: 'POST', signal: ctrl.signal, cache: 'no-store',
-        headers: { apikey: CONFIG.supabase.cle, 'Content-Type': 'application/json' }, body: '{}' });
+        headers: { apikey: CONFIG.supabase.cle, Authorization: 'Bearer ' + jeton, 'Content-Type': 'application/json' }, body: '{}' });
       if (!r.ok) throw new Error(r.status);
-      return await r.json();
+      const j = await r.json();
+      if (!j) throw new Error('accès refusé');
+      return j;
     } finally { clearTimeout(minuterie); }
   }
 

@@ -1867,3 +1867,6 @@ body.is-public main { padding-bottom: 32px; }
 .vit-final p { margin-top: 8px; font-size: 18px; opacity: .92; }
 .vit-final .btn--red { background: var(--noir); border-color: var(--noir); }
 .vit-final .vit-btn--ligne { border-color: var(--blanc); }
+.bo-publier { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
+.bo-publier > div { display: grid; gap: 4px; max-width: 760px; }
+.bo-publier small { color: var(--gris-texte); }

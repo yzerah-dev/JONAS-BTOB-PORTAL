@@ -362,3 +362,15 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     ils ne voient que la connexion et ce formulaire. En acceptant une demande dans l'admin,
 --     on saisit le n° client ERP : l'e-mail est enregistré dans site_comptes et la connexion s'ouvre.
 -- =========================================================
+
+-- =========================================================
+-- 17. Catalogue privé (migrations « site_catalogue_prive » et « site_stock_photos_reserves »)
+--     Tables site_catalogue_meta / site_catalogue_articles (lecture directe : administrateurs seulement).
+--     site_acces_catalogue() : équipe Jonas (est_admin) ou client reconnu par son e-mail et non bloqué.
+--     catalogue_site()  : catalogue complet (prixVente retiré pour les clients, qui reçoivent leurs prix par mon_compte).
+--     arrivages_site()  : arrivages prévus (lea_arrivages).
+--     stock_du_jour(), photos_du_jour() : désormais réservés aux mêmes comptes (plus d'accès public).
+--     admin_publier_catalogue(lot, articles, meta, fin) : publication par paquets depuis l'espace admin
+--     (bouton « Publier le catalogue » du tableau de bord, fichier data/catalogue-erp.json de tools/sync_erp.py).
+--     Le premier chargement (3 955 articles, 18/12/2026) a été fait par une fonction provisoire à jeton, supprimée ensuite.
+-- =========================================================
