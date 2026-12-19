@@ -4548,12 +4548,73 @@
     $('#cli-deconnexion').addEventListener('click', deconnexionClient);
   }
 
+  /* ---------- Vitrine pour les visiteurs : « Devenez partenaire du leader du discount » ---------- */
+  const UNIVERS_VITRINE = [['menage', 'Ménage'], ['maison', 'Maison'], ['cuisine', 'Cuisine'], ['beaute', 'Beauté'], ['textile', 'Textile'],
+    ['epicerie', 'Épicerie'], ['bagagerie', 'Bagagerie'], ['bazar', 'Bazar'], ['loisirs', 'Loisirs'], ['divers', 'Divers']];
+  function pageVitrine() {
+    const cta = (cls = '') => `<div class="vit-cta ${cls}"><a href="#/adhesion" class="btn btn--red vit-btn">Devenir partenaire</a><a href="#/compte" class="btn vit-btn vit-btn--ligne">Déjà client ? Se connecter</a></div>`;
+    app.innerHTML = `
+      <div class="vitrine">
+        <section class="vit-hero">
+          <div class="vit-hero__fond" aria-hidden="true">${['cuisine', 'maison', 'menage', 'bazar', 'beaute', 'textile'].map(r => `<span style="background-image:url('images/rayons/${r}-telephone.jpg')"></span>`).join('')}</div>
+          <div class="container vit-hero__texte">
+            <p class="vit-sur">Espace professionnel · Importateur depuis 1980</p>
+            <h1>Devenez partenaire<br>du <em>leader du discount</em></h1>
+            <p class="vit-chapo">Bazars, discounters, supermarchés, centrales : remplissez vos rayons avec des milliers de références à prix imbattables, en colis, en palette ou en conteneur direct usine.</p>
+            ${cta()}
+          </div>
+        </section>
+
+        <section class="container vit-chiffres" aria-label="Jonas en chiffres">
+          <div><strong>1980</strong><span>leader du discount depuis plus de 45 ans</span></div>
+          <div><strong>6 000+</strong><span>références en catalogue</span></div>
+          <div><strong>10</strong><span>univers, du ménage à l'épicerie</span></div>
+          <div><strong>3</strong><span>façons d'acheter : colis, palette, conteneur</span></div>
+        </section>
+
+        <section class="container vit-section">
+          <h2>Pourquoi travailler avec Jonas ?</h2>
+          <div class="vit-atouts">
+            <article><span aria-hidden="true">💶</span><h3>Des prix discount</h3><p>Prix au colis, remise à la palette, et import direct usine en conteneur (FOB) pour les gros volumes. Vos marges, notre priorité.</p></article>
+            <article><span aria-hidden="true">🏭</span><h3>Du stock, tout de suite</h3><p>Entrepôt à Meaux, stock mis à jour chaque soir. Vous voyez ce qui est disponible avant de commander.</p></article>
+            <article><span aria-hidden="true">🚢</span><h3>Des nouveautés en continu</h3><p>Des arrivages réguliers, affichés avec leur date : réservez les produits avant qu'ils n'arrivent.</p></article>
+            <article><span aria-hidden="true">🤝</span><h3>Un commercial dédié</h3><p>Un interlocuteur qui connaît votre magasin, joignable sur WhatsApp pour vos commandes spéciales.</p></article>
+            <article><span aria-hidden="true">📊</span><h3>Des outils pour piloter</h3><p>Réassort Express, statistiques, produits permanents, alertes de retour en stock, connexion de votre caisse.</p></article>
+            <article><span aria-hidden="true">📲</span><h3>Commande en ligne 24h/24</h3><p>Sur ordinateur ou téléphone, avec photos HD, fiches produits, exports Excel et PDF de vos paniers.</p></article>
+          </div>
+        </section>
+
+        <section class="container vit-section">
+          <h2>Tout pour remplir vos rayons</h2>
+          <div class="vit-univers">${UNIVERS_VITRINE.map(([id, nom]) => `<a href="#/adhesion" class="vit-univers__carte" style="background-image:url('images/rayons/${id}-telephone.jpg')"><strong>${nom}</strong></a>`).join('')}</div>
+        </section>
+
+        <section class="container vit-section">
+          <h2>Ouvrir votre compte, c'est simple</h2>
+          <ol class="vit-etapes">
+            <li><b>1</b><h3>Faites votre demande</h3><p>Deux minutes pour présenter votre société et votre activité.</p></li>
+            <li><b>2</b><h3>Votre commercial vous appelle</h3><p>Il étudie vos besoins et ouvre votre accès avec vos conditions.</p></li>
+            <li><b>3</b><h3>Commandez en ligne</h3><p>Vos prix, le stock du jour et les arrivages, sur ordinateur ou téléphone.</p></li>
+          </ol>
+        </section>
+
+        <section class="vit-final">
+          <div class="container">
+            <h2>Prêt à booster vos ventes ?</h2>
+            <p>Rejoignez les commerçants qui font confiance à Jonas International.</p>
+            ${cta('vit-cta--centre')}
+          </div>
+        </section>
+      </div>`;
+  }
+
   function pageAdhesion() {
     const champ = (id, label, type = 'text', attrs = '') => `<label class="adh-champ"><span>${label}</span><input id="adh-${id}" name="${id}" type="${type}" ${attrs}></label>`;
     app.innerHTML = `
       <div class="container">
         <div class="cli-login adh">
-          <h1>Demande d'ouverture de compte</h1>
+          <p class="vit-sur vit-sur--rouge">Devenir partenaire</p>
+          <h1>Rejoignez le leader du discount</h1>
           <p>Vous êtes commerçant, centrale ou grossiste ? Remplissez ce formulaire : votre commercial Jonas vous recontacte pour ouvrir votre accès.</p>
           <form id="adh-form" class="adh__form" novalidate>
             ${champ('societe', 'Société *', 'text', 'required maxlength="120" autocomplete="organization"')}
@@ -4658,7 +4719,7 @@
     let pageProduits = false;
 
     if (accesFerme() && seg[0] !== 'admin') {
-      if (seg[0] === 'adhesion') pageAdhesion(); else pageConnexionClient();
+      if (seg[0] === 'adhesion') pageAdhesion(); else if (seg[0] === 'compte' || compte.etat !== 'anonyme') pageConnexionClient(); else pageVitrine();
       window.scrollTo(0, 0);
       return;
     }

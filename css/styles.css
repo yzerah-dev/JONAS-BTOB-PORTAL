@@ -1817,3 +1817,53 @@ body.is-public main { padding-bottom: 32px; }
 .adh-champ input, .adh-champ select, .adh-champ textarea { width: 100%; box-sizing: border-box; max-width: 100%; }
 .cli-login { box-sizing: border-box; width: 100%; }
 @media (max-width: 420px) { .cli-login { padding: 20px; } .adh__duo { grid-template-columns: 1fr; } }
+
+/* ---------- Vitrine visiteurs : « Devenez partenaire du leader du discount » ---------- */
+.vitrine { margin-bottom: -48px; }
+.vit-hero { position: relative; overflow: hidden; background: var(--noir); color: var(--blanc); }
+.vit-hero__fond { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); opacity: .38; }
+.vit-hero__fond span { background-size: cover; background-position: center; }
+.vit-hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, rgba(17,17,17,.96) 0%, rgba(17,17,17,.8) 45%, rgba(17,17,17,.35) 100%); }
+.vit-hero__texte { position: relative; z-index: 1; padding-top: 64px; padding-bottom: 64px; max-width: 760px; margin-left: 0; }
+@media (min-width: 1024px) { .vit-hero__texte { padding-top: 110px; padding-bottom: 110px; margin-left: max(var(--gutter), calc((100vw - var(--container)) / 2 + var(--gutter))); } }
+.vit-sur { font-size: 13px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--jaune); margin-bottom: 14px; }
+.vit-sur--rouge { color: var(--rouge); margin-bottom: 0; }
+.vit-hero h1 { font-family: var(--font-titre); font-size: clamp(38px, 7vw, 72px); line-height: 1.02; letter-spacing: -.02em; }
+.vit-hero h1 em { font-style: normal; color: var(--jaune); }
+.vit-chapo { margin-top: 18px; font-size: clamp(16px, 2.2vw, 20px); line-height: 1.5; opacity: .9; max-width: 620px; }
+.vit-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.vit-cta--centre { justify-content: center; }
+.vit-btn { padding: 15px 24px; font-size: 16px; }
+.vit-btn--ligne { background: transparent; color: var(--blanc); border: 2px solid rgba(255,255,255,.7); }
+.vit-btn--ligne:hover { background: var(--blanc); color: var(--noir); }
+.vit-chiffres { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: -36px; position: relative; z-index: 2; }
+@media (min-width: 900px) { .vit-chiffres { grid-template-columns: repeat(4, 1fr); } }
+.vit-chiffres div { background: var(--blanc); border-radius: 16px; padding: 20px; box-shadow: var(--shadow); display: grid; gap: 4px; }
+.vit-chiffres strong { font-family: var(--font-titre); font-size: clamp(30px, 4vw, 44px); line-height: 1; color: var(--rouge); }
+.vit-chiffres span { font-size: 14px; color: var(--gris-texte); }
+.vit-section { margin-top: 64px; }
+.vit-section h2 { font-family: var(--font-titre); font-size: clamp(28px, 4vw, 40px); margin-bottom: 22px; letter-spacing: -.01em; }
+.vit-atouts { display: grid; gap: 14px; grid-template-columns: 1fr; }
+@media (min-width: 700px) { .vit-atouts { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1100px) { .vit-atouts { grid-template-columns: repeat(3, 1fr); } }
+.vit-atouts article { border: 1px solid var(--bordure); border-radius: 16px; padding: 22px; display: grid; gap: 8px; align-content: start; }
+.vit-atouts article > span { font-size: 30px; }
+.vit-atouts h3 { font-size: 19px; }
+.vit-atouts p { color: var(--gris-texte); line-height: 1.5; }
+.vit-univers { display: grid; gap: 10px; grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 700px) { .vit-univers { grid-template-columns: repeat(5, 1fr); } }
+.vit-univers__carte { position: relative; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; background-size: cover; background-position: center; display: flex; align-items: flex-end; padding: 12px; color: var(--blanc); text-decoration: none; }
+.vit-univers__carte::before { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.75), rgba(0,0,0,0) 60%); transition: background .2s; }
+.vit-univers__carte:hover::before { background: linear-gradient(to top, rgba(226,50,31,.85), rgba(0,0,0,0) 70%); }
+.vit-univers__carte strong { position: relative; font-size: 17px; text-transform: uppercase; letter-spacing: .06em; }
+.vit-etapes { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; grid-template-columns: 1fr; counter-reset: none; }
+@media (min-width: 800px) { .vit-etapes { grid-template-columns: repeat(3, 1fr); } }
+.vit-etapes li { background: #F6F6F4; border-radius: 16px; padding: 22px; display: grid; gap: 8px; }
+.vit-etapes b { width: 40px; height: 40px; border-radius: 50%; background: var(--rouge); color: var(--blanc); display: grid; place-items: center; font-size: 18px; }
+.vit-etapes h3 { font-size: 19px; }
+.vit-etapes p { color: var(--gris-texte); }
+.vit-final { margin-top: 64px; background: var(--rouge); color: var(--blanc); text-align: center; padding: 56px 0; }
+.vit-final h2 { font-family: var(--font-titre); font-size: clamp(30px, 5vw, 48px); }
+.vit-final p { margin-top: 8px; font-size: 18px; opacity: .92; }
+.vit-final .btn--red { background: var(--noir); border-color: var(--noir); }
+.vit-final .vit-btn--ligne { border-color: var(--blanc); }
