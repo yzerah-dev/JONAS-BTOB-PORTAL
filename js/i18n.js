@@ -25,6 +25,10 @@
 
   /* ---------- Dictionnaire ---------- */
   const D = {
+    // Accueil
+    '🚚 Arrivages': ['🚚 Incoming stock', '🚚 Llegadas', '🚚 Arrivi', '🚚 Chegadas', '🚚 Sosiri', '🚚 Dolasci', '🚚 الوصولات', '🚚 משלוחים נכנסים'],
+    '⭐ À la une': ['⭐ Featured', '⭐ Destacados', '⭐ In evidenza', '⭐ Em destaque', '⭐ Recomandate', '⭐ Izdvojeno', '⭐ مميزة', '⭐ מומלצים'],
+    'Les collections du moment': ['Current collections', 'Las colecciones del momento', 'Le collezioni del momento', 'As coleções do momento', 'Colecțiile momentului', 'Aktualne kolekcije', 'مجموعات الموسم', 'הקולקציות של העונה'],
     // Modes d'achat : Réassort / Truck Pal / Palette Import / Direct Usine
     'vs colis': ['vs carton', 'vs caja', 'vs collo', 'vs caixa', 'vs bax', 'vs kutija', 'مقارنة بالكرتون', 'לעומת קרטון'],
     'Prix au colis': ['Carton price', 'Precio por caja', 'Prezzo al collo', 'Preço por caixa', 'Preț la bax', 'Cijena po kutiji', 'سعر الكرتون', 'מחיר לקרטון'],

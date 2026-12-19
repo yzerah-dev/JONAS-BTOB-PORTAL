@@ -1999,3 +1999,10 @@ body.is-public main { padding-bottom: 32px; }
 .buy__barre { font-size: 13px; font-weight: 700; opacity: .65; text-decoration-thickness: 2px; text-decoration-color: var(--rouge); white-space: nowrap; }
 .buy__eco { display: inline-block; align-self: flex-start; justify-self: start; width: max-content; padding: 2px 7px; border-radius: 999px; background: var(--rouge); color: var(--blanc); font-size: 11px; font-weight: 800; white-space: nowrap; }
 @media (max-width: 639px) { .grid .buy__eco { font-size: 10px; padding: 1px 6px; justify-self: start; width: max-content; } .grid .buy__eco-txt { display: none; } }
+/* Accueil : À la une (5 produits) */
+.a-la-une .grid--une { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .a-la-une .grid--une { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 719px) { .a-la-une .grid--une { grid-template-columns: 1fr; } }
+.une-admin { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.une-admin small { display: block; min-height: 1.2em; font-size: 11.5px; color: var(--gris-texte); }
+.rangee--arrivages .arrivage { margin: 2px 0; font-size: 11.5px; }

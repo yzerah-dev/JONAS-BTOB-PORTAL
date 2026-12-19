@@ -790,6 +790,7 @@
       compte.prix = j.prix || {}; // appliqués au catalogue par appliquerPrixClient()
       compte.franco = j.franco ?? null;
       compte.minimums = j.minimums || {};
+      compte.aLaUne = Array.isArray(j.a_la_une) ? j.a_la_une : null; // 5 produits mis en avant (admin)
       compte.cif = j.cif || {}; compte.cifReglages = j.cif_reglages || null; // prix CIF (€ HT / pce) et capacité du conteneur // minimum / pas de vente du groupe du client, par produit // franco par livraison du groupe du client (site_reglages.franco_par_groupe)
     } catch (err) { console.warn('Compte client indisponible.', err); compte.etat = 'anonyme'; }
   }
@@ -1303,7 +1304,7 @@
   }
 
   /** Carte compacte pour les rangées de l'accueil : photo, nom, prix, ajout d'un colis. */
-  function carteMini(p) {
+  function carteMini(p, { arrivage = false } = {}) {
     const ok = peutAjouter(p, 'colis') && p.piecesColis;
     const m = marge(p);
     return `
@@ -1315,6 +1316,7 @@
         <p class="card__brand">${esc(p.marque || '')}</p>
         <a href="#/produit/${encodeURIComponent(p.ref)}" class="mini__name">${esc(p.designation)}</a>
         <p class="mini__prix">${prixPce(p.prixUnitaire)}</p>
+        ${arrivage ? ligneArrivage(p, true) : ''}
         <p class="mini__colis">Colis de ${pieces(p.piecesColis)} pcs${m != null && m > 0 && margeVisible() ? ` <span class="marge">Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</span>` : ''}</p>
         ${prixMasques() ? '' : `<button type="button" class="btn btn--red btn--sm mini__add" data-step="1" data-ref="${esc(p.ref)}" data-type="colis" ${ok ? '' : 'disabled'}>+ ${pasLibelle(p)}</button>`}
       </article>`;
@@ -1342,6 +1344,38 @@
       </section>`;
   }
 
+  /** Accueil : rangée des arrivages (clients autorisés), les plus proches d'abord. */
+  function rangeeArrivages() {
+    if (!arrivagesVisibles()) return '';
+    const cle = p => arrivageDate(p.arrivage) || (arrivageImminent(p.arrivage) ? '0' : '9');
+    const liste = data.produits.filter(p => p.arrivage && !p.fobSeulement && visiblePourClient(p))
+      .sort((a, b) => cle(a).localeCompare(cle(b)) || (b.photo !== false) - (a.photo !== false)).slice(0, 12);
+    if (!liste.length) return '';
+    return `
+      <section class="section rangee rangee--arrivages">
+        <div class="section__row">
+          <h2 class="section__title">🚚 Arrivages</h2>
+          <a href="#/arrivages" class="rangee__voir">Tout voir ${ICONES.fleche}</a>
+        </div>
+        <div class="rangee__track">${liste.map(p => carteMini(p, { arrivage: true })).join('')}</div>
+      </section>`;
+  }
+
+  /** Les 5 produits mis en avant (admin › Ports & clients › À la une) ; à défaut, 5 meilleures ventes en stock. */
+  const refsALaUne = () => ((!clientApercu && compte.etat === 'connecte' && Array.isArray(compte.aLaUne)) ? compte.aLaUne : (pres.aLaUne || [])).filter(Boolean);
+  function sectionALaUne() {
+    let liste = refsALaUne().map(r => produitsParRef.get(r)).filter(p => p && visiblePourClient(p) && !p.fobSeulement);
+    if (!liste.length) liste = filtrerParMode(data.produits.filter(p => p.enStock !== false && !p.fobSeulement && p.photo !== false && p.prixUnitaire != null
+      && (['TOP', 'BEST'].includes(p.badge) || p.flags?.bestSeller || p.flags?.top)));
+    liste = liste.slice(0, 5);
+    if (!liste.length) return '';
+    return `
+      <section class="section a-la-une">
+        <h2 class="section__title">⭐ À la une</h2>
+        <div class="grid grid--une">${liste.map(p => carteProduit(p)).join('')}</div>
+      </section>`;
+  }
+
   /* ---------- Accueil ---------- */
   function pageAccueil() {
     const c = data.client;
@@ -1349,7 +1383,20 @@
       <div class="container">
         <p class="welcome"><strong>Bienvenue ${esc(c.civilite)} ${esc(c.nom)},</strong><span>ravi de vous revoir.</span></p>
 
-        <!-- Carrousel principal -->
+        <!-- 1. Nouveautés dès l'entrée -->
+        ${rangeeProduits('Nouveautés', 'nouveautes', p => p.badge === 'NEW' || p.flags?.nouveaute || (data.selections?.nouveautes || []).includes(p.ref))}
+
+        <!-- 2. Arrivages (clients autorisés) -->
+        ${rangeeArrivages()}
+
+        <!-- 3. À la une : les 5 produits mis en avant (admin › Ports & clients) -->
+        ${sectionALaUne()}
+
+        <!-- 4. Collections du moment -->
+        <!-- Les collections du moment : carrousel puis offres -->
+        <section class="section">
+          <h2 class="section__title">Les collections du moment</h2>
+          <!-- Carrousel principal -->
         <section class="hero" aria-roledescription="carrousel" aria-label="À la une">
           <div class="hero__track" id="hero-track">
             <div class="slide slide--jaune" role="group" aria-roledescription="diapositive" aria-label="1 sur 3">
@@ -1383,11 +1430,56 @@
             ${[0, 1, 2].map(i => `<button type="button" role="tab" aria-label="Visuel ${i + 1}" data-slide="${i}"></button>`).join('')}
           </div>
         </section>
+          <div class="offers">
+            ${OFFRES.map(o => `
+              <a href="${o.lien}" class="offer" style="background:${o.fond};color:${o.texte}">
+                <div class="offer__text">
+                  <span class="offer__brand">${esc(o.marque)}</span>
+                  <h3 class="offer__title">${esc(o.titre)}</h3>
+                  <span class="offer__cta">Découvrir →</span>
+                </div>
+                <div class="offer__img ${o.contain ? 'offer__img--contain' : ''}"><img src="${o.image}" alt="" loading="lazy"></div>
+              </a>`).join('')}
+          </div>
+        </section>
+
+        <!-- Meilleures ventes -->
+        ${rangeeProduits('Meilleures ventes', 'top-ub', p => ['TOP', 'BEST'].includes(p.badge) || p.flags?.bestSeller || p.flags?.top || (data.selections?.['top-ub'] || []).includes(p.ref))}
+
+        <!-- Le discount du quotidien -->
+        <section class="section">
+          <h2 class="section__title">Le discount du quotidien</h2>
+          <div class="tiles">
+            ${Object.entries(SELECTIONS).map(([id, s]) => `
+              <a href="#/selection/${id}" class="tile tile--${s.couleur}" style="background-image:url('${s.image}')">
+                <div class="tile__text">
+                  <p class="tile__kicker">${esc(s.kicker)}</p>
+                  <h3 class="tile__title">${esc(s.titre)}</h3>
+                  <span class="btn tile__btn">Voir ${ICONES.fleche}</span>
+                </div>
+              </a>`).join('')}
+          </div>
+        </section>
+
+        <!-- Nos marques -->
+        <section class="section">
+          <h2 class="section__title">Nos marques</h2>
+          <div class="brands">
+            ${MARQUES.map(m => `
+              <a href="#/marque/${encodeURIComponent(m.filtre)}" class="brand brand--${m.cls}">
+                <span class="brand__name">${esc(m.nom)}</span>
+                <span class="brand__sub">${esc(m.sous)}</span>
+              </a>`).join('')}
+          </div>
+        </section>
+
+        <!-- 5. Plus bas : pilotage, statistiques et outils -->
         <div class="showroom-mini"><span>🏬 <strong>Showroom Jonas</strong> — venez voir les nouveautés et préparer vos commandes avec votre commercial.</span><a href="#/showroom" class="btn btn--red btn--sm">Prendre rendez-vous</a></div>
 
+        <section class="section">
+          <h2 class="section__title">Piloter mon activité</h2>
         ${(() => { const r = resumePilotage(); return r.aRecommander.length || r.revenus.length ? `
         <a href="#/pilotage" class="pil-rappel">⏰ <strong>Piloter mon activité</strong> · ${[r.aRecommander.length ? `${r.aRecommander.length} produit${r.aRecommander.length > 1 ? 's' : ''} à recommander` : '', r.revenus.length ? `${r.revenus.length} de retour en stock` : ''].filter(Boolean).join(' · ')} ${ICONES.chevron}</a>` : ''; })()}
-        <!-- Cartes d'action -->
         <div class="actions">
           <a href="#/pilotage" class="action action--wide action--pilotage">
             <span class="action__icon">🎯</span>
@@ -1411,9 +1503,7 @@
           </a>
         </div>
 
-        <!-- Rangées de produits : on voit tout de suite des articles, avec photo et prix -->
-        ${rangeeProduits('Nouveautés', 'nouveautes', p => p.badge === 'NEW' || p.flags?.nouveaute || (data.selections?.nouveautes || []).includes(p.ref))}
-        ${rangeeProduits('Meilleures ventes', 'top-ub', p => ['TOP', 'BEST'].includes(p.badge) || p.flags?.bestSeller || p.flags?.top || (data.selections?.['top-ub'] || []).includes(p.ref))}
+        </section>
 
         <!-- Points de confiance -->
         <ul class="trust">
@@ -1421,48 +1511,6 @@
             .map(t => `<li><span class="trust__check">${ICONES.coche}</span>${t}</li>`).join('')}
         </ul>
 
-        <!-- Le discount du quotidien -->
-        <section class="section">
-          <h2 class="section__title">Le discount du quotidien</h2>
-          <div class="tiles">
-            ${Object.entries(SELECTIONS).map(([id, s]) => `
-              <a href="#/selection/${id}" class="tile tile--${s.couleur}" style="background-image:url('${s.image}')">
-                <div class="tile__text">
-                  <p class="tile__kicker">${esc(s.kicker)}</p>
-                  <h3 class="tile__title">${esc(s.titre)}</h3>
-                  <span class="btn tile__btn">Voir ${ICONES.fleche}</span>
-                </div>
-              </a>`).join('')}
-          </div>
-        </section>
-
-        <!-- Nos offres du moment -->
-        <section class="section">
-          <h2 class="section__title">Nos offres du moment</h2>
-          <div class="offers">
-            ${OFFRES.map(o => `
-              <a href="${o.lien}" class="offer" style="background:${o.fond};color:${o.texte}">
-                <div class="offer__text">
-                  <span class="offer__brand">${esc(o.marque)}</span>
-                  <h3 class="offer__title">${esc(o.titre)}</h3>
-                  <span class="offer__cta">Découvrir →</span>
-                </div>
-                <div class="offer__img ${o.contain ? 'offer__img--contain' : ''}"><img src="${o.image}" alt="" loading="lazy"></div>
-              </a>`).join('')}
-          </div>
-        </section>
-
-        <!-- Nos marques -->
-        <section class="section">
-          <h2 class="section__title">Nos marques</h2>
-          <div class="brands">
-            ${MARQUES.map(m => `
-              <a href="#/marque/${encodeURIComponent(m.filtre)}" class="brand brand--${m.cls}">
-                <span class="brand__name">${esc(m.nom)}</span>
-                <span class="brand__sub">${esc(m.sous)}</span>
-              </a>`).join('')}
-          </div>
-        </section>
       </div>`;
     demarrerCarrousel();
   }
@@ -2522,8 +2570,8 @@
           if (!r) return; pres.minimums = {};
           r.forEach(x => { (pres.minimums[x.categorie] = pres.minimums[x.categorie] || {})[x.reference] = { min: x.minimum, pas: x.pas }; });
         });
-        sb.from('site_reglages').select('cle,valeur').in('cle', ['franco_par_groupe', 'arrivages_categories', 'cif']).then(({ data: r }) => (r || []).forEach(x => {
-          if (x.cle === 'cif') pres.cif = x.valeur; else if (x.cle === 'franco_par_groupe') pres.franco = x.valeur; else if (Array.isArray(x.valeur)) pres.arrivagesCategories = x.valeur;
+        sb.from('site_reglages').select('cle,valeur').in('cle', ['franco_par_groupe', 'arrivages_categories', 'cif', 'a_la_une']).then(({ data: r }) => (r || []).forEach(x => {
+          if (x.cle === 'a_la_une') pres.aLaUne = Array.isArray(x.valeur) ? x.valeur : []; else if (x.cle === 'cif') pres.cif = x.valeur; else if (x.cle === 'franco_par_groupe') pres.franco = x.valeur; else if (Array.isArray(x.valeur)) pres.arrivagesCategories = x.valeur;
         }));
       }
       admin.erreur = error ? 'Fonctions administrateur absentes de la base (supabase/admin.sql à installer).' : null;
@@ -3400,6 +3448,7 @@
               ${pres.categoriesClients.map(c => `<label class="bo-field">${esc(c)}<input type="number" min="0" step="50" data-boc="franco" data-arg="${esc(c)}" placeholder="${esc(String((pres.franco || {}).defaut ?? CONFIG.francoDefaut))}" value="${esc(String((pres.franco || {}).groupes?.[c] ?? ''))}"></label>`).join('')}
             </div>
           </div>
+          ${panneauALaUne()}
           ${panneauCif()}
           ${panneauImportComptes()}
           ${panneauImportMinimums()}
@@ -3800,6 +3849,18 @@
       ${admin.mvRapport ? `<div class="report">${admin.mvRapport}</div>` : ''}
     </div>`;
   }
+  /* ---------- Admin : À la une (5 produits mis en avant en haut de l'accueil) ---------- */
+  function panneauALaUne() {
+    const refs = [...(pres.aLaUne || []), '', '', '', '', ''].slice(0, 5);
+    return `<div class="panel">
+      <h2 class="bo-h2">À la une · 5 produits mis en avant</h2>
+      <p class="bo-hint">Affichés sur l'accueil, juste après les nouveautés et les arrivages. Saisissez les références (vide = meilleures ventes par défaut).</p>
+      <div class="une-admin">${refs.map((r, i) => { const p = r && produitsParRef.get(r); return `
+        <label class="bo-field">${i + 1}.<input type="text" data-boc="a-la-une" data-arg="${i}" value="${esc(r)}" placeholder="Référence" autocomplete="off"><small>${p ? esc(p.designation) : r ? '<span class="ko">Référence inconnue</span>' : ''}</small></label>`; }).join('')}
+      </div>
+    </div>`;
+  }
+
   /* ---------- Admin : CIF Trade Pal (prix CIF importés, conteneur 40' HC, délai) ---------- */
   function panneauCif() {
     const r = reglagesCif(), fobs = data.produits.filter(p => p.fob);
@@ -4057,6 +4118,17 @@
       case 'mv-grille': bo.mvGrille = el.value; admin.mvRapport = ''; break;
       case 'mv-remplacer': bo.mvRemplacer = el.checked; return;
       case 'cpt-remplacer': bo.cptRemplacer = el.checked; return;
+      case 'a-la-une': {
+        const l = [...(pres.aLaUne || []), '', '', '', '', ''].slice(0, 5);
+        const v = el.value.trim(), p = v && (produitsParRef.get(v) || produitsParRef.get(v.toUpperCase()));
+        if (v && !p) toast('Référence inconnue : ' + v);
+        l[+arg] = p ? p.ref : v;
+        pres.aLaUne = l.filter((x, i) => x || l.slice(i + 1).some(Boolean));
+        const valides = l.filter(x => x && produitsParRef.has(x));
+        if (admin.session) supabaseAdmin().then(sb => sb.from('site_reglages').upsert({ cle: 'a_la_une', valeur: valides, maj: new Date().toISOString() }))
+          .then(({ error }) => toast(error ? 'Réglage local seulement : ' + error.message : 'À la une enregistré'));
+        break;
+      }
       case 'cif-reglage': {
         const v = Math.round(+el.value); if (!(v > 0)) return toast('Valeur invalide');
         pres.cif = { ...reglagesCif(), [arg]: v };

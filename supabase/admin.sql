@@ -427,3 +427,8 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     site_reglages « cif » = {palettesConteneur: 24, delaiMinMois: 3, delaiMaxMois: 6}.
 --     mon_compte() renvoie « cif » et « cif_reglages ». Minimum : 1 conteneur 40' HC complet par port de départ.
 -- =========================================================
+
+-- =========================================================
+-- 25. À la une (migration « a_la_une ») : site_reglages « a_la_une » = ["REF1", …] (5 produits mis en avant sur l'accueil),
+--     réglé dans l'admin › Ports & clients ; renvoyé au client par mon_compte (« a_la_une »).
+-- =========================================================
