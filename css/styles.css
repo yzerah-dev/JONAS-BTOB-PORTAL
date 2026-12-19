@@ -1100,7 +1100,7 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 
   /* Barre d'onglets */
   .tabbar {
-    display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 95;
+    display: grid; grid-template-columns: repeat(6, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 95;
     height: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
     background: var(--blanc); border-top: 1px solid var(--bordure); box-shadow: 0 -6px 20px rgba(17,17,17,.06);
   }
@@ -1985,3 +1985,9 @@ body.is-public main { padding-bottom: 32px; }
 .mv-import { display: grid; gap: 10px; margin: 8px 0 12px; }
 .mv-import__remplacer { display: flex; align-items: flex-start; gap: 8px; font-weight: 400; font-size: 13px; }
 .mv-import__remplacer input { flex: none; margin-top: 3px; }
+/* Pilotage : boutons d'action sur plusieurs lignes au besoin (sinon la page déborde sur petit téléphone) */
+.pil-barre__act { max-width: 100%; }
+.pil-barre__act .btn { white-space: normal; max-width: 100%; text-align: center; }
+/* Barre d'onglets à 6 entrées : libellés plus petits sur les téléphones étroits */
+@media (max-width: 389px) { .tab { font-size: 10px; letter-spacing: -.02em; } }
+@media (max-width: 359px) { .tab { font-size: 9.5px; letter-spacing: -.03em; } }

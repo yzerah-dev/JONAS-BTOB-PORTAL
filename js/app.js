@@ -5397,7 +5397,7 @@
     });
 
     // Onglet actif (téléphone)
-    const onglet = seg[0] === undefined ? 'accueil' : ['rayon', 'selection', 'catalogue', 'marque'].includes(seg[0]) ? 'rayons' : seg[0] === 'recherche' ? 'recherche' : null;
+    const onglet = seg[0] === undefined ? 'accueil' : ['rayon', 'selection', 'catalogue', 'marque'].includes(seg[0]) ? 'rayons' : seg[0] === 'recherche' ? 'recherche' : seg[0] === 'pilotage' ? 'pilotage' : null;
     document.querySelectorAll('#tabbar .tab').forEach(t => t.classList.toggle('is-active', t.dataset.tab === onglet));
     fermerPanneau();
 

@@ -26,6 +26,7 @@
   /* ---------- Dictionnaire ---------- */
   const D = {
     // Quantités en pièces (pcs)
+    'Piloter': ['Manage', 'Gestionar', 'Gestisci', 'Gerir', 'Gestionează', 'Upravljaj', 'إدارة', 'ניהול'],
     'pal': ['plt', 'pal', 'pal', 'pal', 'pal', 'pal', 'منصة', 'משטח'],
     'pcs': ['pcs', 'uds', 'pz', 'pçs', 'buc', 'kom', 'قطعة', 'יח׳'],
     '✓ {n} pcs · {x}': ['✓ {n} pcs · {x}', '✓ {n} uds · {x}', '✓ {n} pz · {x}', '✓ {n} pçs · {x}', '✓ {n} buc · {x}', '✓ {n} kom · {x}', '✓ {n} قطعة · {x}', '✓ {n} יח׳ · {x}'],
