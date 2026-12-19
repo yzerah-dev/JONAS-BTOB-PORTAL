@@ -2217,9 +2217,9 @@
     const l = clientsFiltres();
     if (emailsSeulement) {
       const avec = l.filter(c => c.email);
-      return exporterExcel(`campagne-clients-${dateFichier()}.xlsx`, [{ nom: 'Destinataires', lignes: [['E-mail', 'Société', 'Code client', 'Groupe', 'Commercial', 'Accepte les notifications'], ...avec.map(c => [c.email, c.societe, c.num_client, c.categorie, c.commercial || '', c.push_accepte ? 'oui' : 'non'])], largeurs: [32, 32, 12, 10, 16, 12] }]);
+      return exporterExcel(`campagne-clients-${dateFichier()}.xlsx`, [{ nom: 'Destinataires', titre: 'Campagne clients', lignes: [['E-mail', 'Société', 'Code client', 'Groupe', 'Commercial', 'Accepte les notifications'], ...avec.map(c => [c.email, c.societe, c.num_client, c.categorie, c.commercial || '', c.push_accepte ? 'oui' : 'non'])], largeurs: [32, 32, 12, 10, 16, 12] }]);
     }
-    exporterExcel(`clients-jonas-${dateFichier()}.xlsx`, [{ nom: 'Clients', lignes: [['Code client', 'Société', 'Groupe (catégorie)', 'Ville', 'Commercial', 'Identifiant', 'E-mail', 'Dernière connexion', 'CA 12 mois (€ HT)', 'Nb commandes', 'Dernière commande', 'Objectif annuel (€)', 'Atteinte (%)', 'Bloqué', 'Archivé'],
+    exporterExcel(`clients-jonas-${dateFichier()}.xlsx`, [{ nom: 'Clients', titre: 'Listing clients', lignes: [['Code client', 'Société', 'Groupe (catégorie)', 'Ville', 'Commercial', 'Identifiant', 'E-mail', 'Dernière connexion', 'CA 12 mois (€ HT)', 'Nb commandes', 'Dernière commande', 'Objectif annuel (€)', 'Atteinte (%)', 'Bloqué', 'Archivé'],
       ...l.map(c => [c.num_client, c.societe, c.categorie, c.ville || '', c.commercial || '', c.identifiant || '', c.email || '', c.derniere_connexion ? new Date(c.derniere_connexion).toLocaleDateString('fr-FR') : '',
         +c.ca_12_mois || 0, +c.nb_commandes || 0, c.derniere_commande || '', c.objectif_annuel ?? '', c.objectif_annuel ? Math.round((+c.ca_12_mois || 0) / c.objectif_annuel * 100) : '', c.bloque ? 'oui' : '', c.archive ? 'oui' : ''])], largeurs: [12, 32, 10, 18, 16, 14, 30, 12, 12, 9, 12, 12, 9, 7, 8] }]);
   }
@@ -2238,7 +2238,9 @@
         lignes.push([x.reference, p?.ean || '', p?.designation || x.description || '', p ? data.rayons.find(y => y.id === p.rayon)?.nom || '' : '', p?.piecesColis ?? '', arrondi(px), arrondi(p?.pvc), p?.stockDispo ?? '',
           p?.arrivage ? (arrivageDate(p.arrivage) ? fmtDateArr(p.arrivage.date) : 'à confirmer') : '', +x.quantite || 0, +x.ca || 0, +x.nb_commandes || 0, x.derniere_commande || '']);
       });
-      exporterExcel(`referencement-${num}-${dateFichier()}.xlsx`, [{ nom: 'Référencement', lignes, largeurs: [14, 16, 44, 12, 9, 12, 10, 10, 12, 11, 12, 9, 12] }]);
+      exporterExcel(`Referencement_${num}_-_${dateFichier()}.xlsx`, [{ nom: 'Référencement', titre: `Référencement ${c?.societe || num}`, contact: true,
+        photos: (refs || []).map(x => produitsParRef.has(x.reference) ? photoPrincipale(produitsParRef.get(x.reference)) : null),
+        sousTitre: `Client ${num}${c?.categorie ? ' · groupe ' + c.categorie : ''}  ·  Achats des 12 derniers mois  ·  Prix HT de sa grille`, lignes, largeurs: [14, 16, 44, 12, 9, 12, 10, 10, 12, 11, 12, 9, 12] }]);
     } catch (e) { toast('Référencement indisponible : ' + (e.message || 'erreur')); }
   }
 
@@ -2664,6 +2666,13 @@
             </div>
           </div>
           <div class="panel">
+            <h2 class="bo-h2">Contact sur les fichiers Excel</h2>
+            <p class="bo-hint">Affiché dans le bloc « Votre contact commercial » des exports (panier, catalogue, référencement).</p>
+            <div class="bo-grid2">
+              ${[['nom', 'Nom'], ['fonction', 'Fonction'], ['tel', 'Téléphone'], ['email', 'E-mail']].map(([k, l]) => `<label class="bo-field">${l}<input type="text" data-boc="contact-xl" data-arg="${k}" value="${esc(contactExcel()[k] || '')}"></label>`).join('')}
+            </div>
+          </div>
+          <div class="panel">
             <h2 class="bo-h2">Catégories de clients</h2>
             <p class="bo-hint">Les catégories tarifaires de l'ERP. Elles servent à réserver ou bloquer des produits.</p>
             <div class="bo-cats">${pres.categoriesClients.map(c => `<span class="tag">${esc(c)}</span>`).join('')}</div>
@@ -2928,7 +2937,7 @@
       }
       case 'besoins-export': {
         const l = besoinsClients();
-        exporterExcel(`besoins-clients-${dateFichier()}.xlsx`, [{ nom: 'Besoins clients', lignes: [['Référence', 'Désignation', 'Clients', 'Permanent chez', 'Alertes retour en stock', 'Forecast annuel (pces)', 'Stock dispo', 'Arrivage (pces)', 'Couverture (mois)'],
+        exporterExcel(`besoins-clients-${dateFichier()}.xlsx`, [{ nom: 'Besoins clients', titre: 'Besoins clients — achats', lignes: [['Référence', 'Désignation', 'Clients', 'Permanent chez', 'Alertes retour en stock', 'Forecast annuel (pces)', 'Stock dispo', 'Arrivage (pces)', 'Couverture (mois)'],
           ...l.map(b => [b.ref, b.p.designation, b.nbClients, b.permanents, b.alertes, b.forecast, b.p.stockDispo ?? '', b.p.arrivage?.qte ?? '', b.couverture == null ? '' : Math.round(b.couverture * 10) / 10])], largeurs: [14, 44, 8, 10, 10, 12, 10, 10, 10] }]);
         return;
       }
@@ -3030,6 +3039,7 @@
         if (!Object.keys(rg.prix).length) delete rg.prix; break;
       }
       case 'prix-cat': bo.cat = el.value; break;
+      case 'contact-xl': pres.contactExcel = { ...(pres.contactExcel || {}), [arg]: el.value.trim() }; break;
       case 'c-q': bo.cq = el.value; rendreAdmin(); return;
       case 'c-cat': bo.ccat = el.value; rendreAdmin(); return;
       case 'c-act': bo.cact = el.value; rendreAdmin(); return;
@@ -3085,7 +3095,7 @@
     const cats = categoriesTarifaires();
     const lignes = [colonnesAdmin(), ...data.produits.map(p => ligneAdmin(p, cats))];
     exporterExcel(`reglages-produits-jonas-${dateFichier()}.xlsx`, [
-      { nom: 'Produits', lignes, largeurs: [14, 40, 12, 10, 8, 10, 9, 28, 8, 9, 18, 18, 18, 18, 14, 10, 10, 10, 11, 40] },
+      { nom: 'Produits', titre: 'Réglages produits', lignes, largeurs: [14, 40, 12, 10, 8, 10, 9, 28, 8, 9, 18, 18, 18, 18, 14, 10, 10, 10, 11, 40] },
       { nom: 'Mode d\'emploi', lignes: [['Modifier les colonnes puis réimporter le fichier dans l\'espace administrateur (bouton « Importer un Excel »).'],
         ['Seules les cellules modifiées sont prises en compte. « - » = effacer le réglage (retour à l\'ERP).'], ['Masqué / Présenter en rupture : oui ou non.'],
         [`Pastilles : ${Object.keys(PASTILLES).filter(k => k !== 'auto').join(', ')}.`], ['Catégories et clients : séparés par des virgules.'],
@@ -3557,7 +3567,9 @@
       res.etats.forEach(e => t.push([e.p.ref, e.p.designation, e.r.permanent ? 'oui' : '', e.r.alerte ? 'oui' : '', e.r.qte ?? e.h?.qte ?? '', e.r.unite || e.h?.unite || 'colis', e.r.forecast ?? '', e.r.frequence || freqProche(e.h?.freq) || '',
         e.prochaine ? e.prochaine.toLocaleDateString('fr-FR') : '', e.p.stockDispo ?? '', e.p.arrivage ? (arrivageDate(e.p.arrivage) ? fmtDateArr(e.p.arrivage.date) : 'à confirmer') : '',
         e.v ? Math.round(e.v.parSemaine) : '', e.sm ? e.sm.qte : '', e.semStock != null ? Math.round(e.semStock * 10) / 10 : '']));
-      exporterExcel(`mon-referencement-${dateFichier()}.xlsx`, [{ nom: 'Mon référencement', lignes: t, largeurs: [14, 44, 10, 12, 10, 9, 14, 12, 14, 12, 14] }]);
+      exporterExcel(`Mon_referencement_Jonas_-_${dateFichier()}.xlsx`, [{ nom: 'Mon référencement', titre: 'Mon référencement', contact: true, lignes: t,
+        photos: res.etats.map(x => photoPrincipale(x.p)), sousTitre: `Piloter mon activité  ·  ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}`,
+        saisie: ['Permanent', 'Alerte retour en stock', 'Qté par commande', 'Unité', 'Forecast annuel (pièces)', 'Fréquence (jours)'], largeurs: [14, 44, 10, 12, 10, 9, 14, 12, 14, 12, 14] }]);
     });
     $('#pil-import').addEventListener('change', async e => {
       const f = e.target.files[0]; if (!f) return;
@@ -3747,16 +3759,171 @@
   }
 
   /** Classeur Excel : feuilles = [{ nom, lignes: [[en-têtes…], [valeurs…], …], largeurs? }]. */
-  async function exporterExcel(nomFichier, feuilles) {
-    try { await chargerScript(URL_XLSX); } catch { return toast('Bibliothèque Excel indisponible'); }
-    const X = window.XLSX, wb = X.utils.book_new();
-    feuilles.forEach(f => {
-      const ws = X.utils.aoa_to_sheet(f.lignes);
-      ws['!cols'] = (f.lignes[0] || []).map((h, i) => ({ wch: f.largeurs?.[i] || Math.min(48, Math.max(10, String(h).length + 2)) }));
-      if (f.lignes.length > 1) ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: f.lignes.length - 1, c: f.lignes[0].length - 1 } }) };
-      X.utils.book_append_sheet(wb, ws, f.nom.slice(0, 31));
-    });
-    const tab = X.write(wb, { bookType: 'xlsx', type: 'array' });
+  /* ---------- Exports Excel à la DA Jonas (bandeau noir + logo, doré #B8975A, tableau zébré, pied de page) ----------
+     feuille = { nom, lignes: [[en-têtes…], [valeurs…]…], largeurs?, titre?, sousTitre?, contact?, photos?: [src par ligne],
+                 saisie?: [en-têtes en bleu], totaux?: [{ libelle, valeur | f, fmt, fort? }], merci?, note? }
+     Une cellule peut être une formule : { f: '{Quantité}{r}*{Pièces / unité}{r}' } ({en-tête} = lettre de colonne, {r} = ligne). */
+  const URL_EXCELJS = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+  const DA = { noir: 'FF000000', or: 'FFB8975A', creme: 'FFF7F5F0', zebre: 'FFF2F2F2', bord: 'FFBFBFBF', gris: 'FF7F7F7F', gris2: 'FF595959', bleu: 'FF0000FF', blanc: 'FFFFFFFF' };
+  const JONAS_SOCIETE = { siege: '34 rue Camille Pelletan — 92300 Levallois-Perret', entrepot: "125 avenue de l'Épinette — 77100 Meaux", site: 'www.jonasfrance.com' };
+  const contactExcel = () => ({ nom: '', fonction: '', tel: '', email: '', ...(CONFIG.contactExcel || {}), ...(pres.contactExcel || {}) });
+
+  /** Image (URL, data URL) → JPEG base64 pour Excel (null si illisible ou bloquée). */
+  async function imagePourExcel(src, cote = 220) {
+    if (!src || src === IMAGE_VIDE) return null;
+    const charger = u => new Promise(ok => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = () => ok(null); im.src = u; });
+    let im = await charger(src);
+    if (!im) { const m = /lea-photos\/([^/]+)\/(\d+)\.jpg/.exec(src); const v = m && await photoSecours(decodeURIComponent(m[1]), +m[2]); im = v ? await charger(v) : null; }
+    if (!im) return null;
+    try {
+      const k = Math.min(1, cote / Math.max(im.width, im.height)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      return { base64: c.toDataURL('image/jpeg', 0.82), w: c.width, h: c.height };
+    } catch { return null; }
+  }
+  let logoExcel = null;
+  async function logoPourExcel() {
+    if (logoExcel) return logoExcel;
+    try { const r = await fetch('images/logo/logo-excel.png'); const b = await r.blob(); logoExcel = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(b); }); } catch { logoExcel = null; }
+    return logoExcel;
+  }
+
+  async function exporterExcel(nomFichier, feuilles, opts = {}) {
+    try { await chargerScript(URL_EXCELJS); } catch { return toast('Bibliothèque Excel indisponible'); }
+    toast('Préparation du fichier Excel…');
+    const wb = new window.ExcelJS.Workbook();
+    wb.creator = 'Jonas France'; wb.created = new Date();
+    const logo = await logoPourExcel();
+    const idLogo = logo ? wb.addImage({ base64: logo, extension: 'png' }) : null;
+    const police = (o = {}) => ({ name: 'Arial', size: 10, ...o });
+    const fond = c => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: c } });
+    const fin = { style: 'thin', color: { argb: DA.bord } };
+    for (const f of feuilles) {
+      const notice = f.lignes.every(l => l.length <= 1);
+      const tetes = notice ? ['Informations'] : f.lignes[0].map(String);
+      const donnees = notice ? f.lignes.map(l => [l[0]]) : f.lignes.slice(1);
+      const avecPhotos = !notice && Array.isArray(f.photos) && f.photos.some(Boolean) && donnees.length <= 600;
+      const cols = (avecPhotos ? ['Photo'] : []).concat(tetes);
+      const n = cols.length, der = n + 1; // colonnes B..(n+1), marges A et n+2
+      const ws = wb.addWorksheet(f.nom.slice(0, 31), { views: [{ showGridLines: false }], properties: { defaultRowHeight: 17 } });
+      ws.getColumn(1).width = 2; ws.getColumn(der + 1).width = 2;
+      cols.forEach((t, i) => { ws.getColumn(i + 2).width = t === 'Photo' ? 17 : notice ? 110 : (f.largeurs?.[i - (avecPhotos ? 1 : 0)] || Math.min(46, Math.max(10, String(t).length + 3))); });
+      const lettre = i => ws.getColumn(i + 2).letter;
+      const ligne = (r, h) => { const row = ws.getRow(r); if (h) row.height = h; return row; };
+      const fusion = (r, c1, c2) => { if (c2 > c1) ws.mergeCells(r, c1, r, c2); return ws.getCell(r, c1); };
+      const bandeNoire = r => { for (let c = 1; c <= der + 1; c++) ws.getCell(r, c).fill = fond(DA.noir); };
+      // En-tête : bandeau noir + logo, slogan doré, filet doré, titre, sous-titre
+      [14, 30, 30, 30, 14, 22].forEach((h, i) => { ligne(i + 1, h); bandeNoire(i + 1); });
+      if (idLogo != null) {
+        // Logo centré au-dessus du tableau : on cherche la colonne où commence le milieu moins la demi-largeur du logo
+        const largeurs = cols.map((c, i) => ws.getColumn(i + 2).width), total = largeurs.reduce((a, b) => a + b, 0), logoCar = 47;
+        let reste = Math.max(0, (total - logoCar) / 2), col = 1;
+        for (const w of largeurs) { if (reste < w) { col += reste / w; break; } reste -= w; col++; }
+        ws.addImage(idLogo, { tl: { col, row: 0.55 }, ext: { width: 330, height: 92 }, editAs: 'absolute' });
+      }
+      const slogan = fusion(6, 2, der); slogan.value = 'L E A D E R   D U   D I S C O U N T';
+      slogan.font = police({ size: 9, color: { argb: DA.or } }); slogan.alignment = { horizontal: 'center', vertical: 'middle' };
+      ligne(7, 4); for (let c = 1; c <= der + 1; c++) ws.getCell(7, c).fill = fond(DA.or);
+      ligne(8, 16);
+      const titre = fusion(9, 2, der); titre.value = (f.titre || opts.titre || f.nom).toUpperCase();
+      titre.font = police({ size: 22, bold: true }); titre.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; ligne(9, 34);
+      const st = fusion(10, 2, der);
+      st.value = f.sousTitre || opts.sousTitre || `Édité le ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}  ·  Prix exprimés en euros hors taxes`;
+      st.font = police({ color: { argb: DA.gris } }); st.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; ligne(10, 18);
+      let r = 12;
+      // Bloc contact (exports clients)
+      if (f.contact ?? opts.contact) {
+        const k = contactExcel(), mi = 2 + Math.ceil(n / 2), g2 = Math.min(der, mi + 1);
+        const bloc = (c1, c2, lignes) => lignes.forEach(([txt, style], i) => {
+          const c = fusion(r + i, c1, c2); c.value = txt;
+          c.font = police(style || {}); c.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+          for (let cc = c1; cc <= c2; cc++) {
+            ws.getCell(r + i, cc).fill = fond(i === 0 ? DA.noir : DA.creme);
+            if (i === lignes.length - 1) ws.getCell(r + i, cc).border = { bottom: { style: 'medium', color: { argb: DA.or } } };
+          }
+        });
+        bloc(2, mi - 1 >= 2 ? mi - 1 : 2, [
+          ['VOTRE CONTACT COMMERCIAL', { size: 9, bold: true, color: { argb: DA.blanc } }],
+          [k.nom || 'Votre commercial Jonas', { size: 12, bold: true }],
+          [k.fonction || 'Jonas France', { size: 9, italic: true, color: { argb: DA.gris2 } }],
+          [k.tel ? `Tél. : ${k.tel}` : 'Sur WhatsApp ou par téléphone', {}],
+          [k.email ? `E-mail : ${k.email}` : '', {}],
+          [JONAS_SOCIETE.site, { bold: true, color: { argb: DA.or } }]]);
+        bloc(g2, der, [
+          ['JONAS FRANCE', { size: 9, bold: true, color: { argb: DA.blanc } }],
+          ['Siège', { size: 9, bold: true }], [JONAS_SOCIETE.siege, {}],
+          ['Entrepôt', { size: 9, bold: true }], [JONAS_SOCIETE.entrepot, {}],
+          ['Commande, réservation, tarifs : contactez votre commercial', { size: 9, italic: true, color: { argb: DA.gris2 } }]]);
+        [20, 17, 17, 17, 17, 17].forEach((h, i) => ligne(r + i, h));
+        r += 7;
+      }
+      // Tableau
+      const rTete = r;
+      cols.forEach((t, i) => {
+        const c = ws.getCell(rTete, i + 2); c.value = t;
+        c.font = police({ bold: true, color: { argb: DA.blanc } }); c.fill = fond(DA.noir);
+        c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        c.border = { bottom: { style: 'medium', color: { argb: DA.or } } };
+      });
+      ligne(rTete, notice ? 22 : 32);
+      const lettres = Object.fromEntries(cols.map((t, i) => [t, lettre(i)]));
+      const saisie = new Set(f.saisie || []);
+      const texte = t => /désignation|marque|société|e-mail|ville|commercial|famille|rayon|nom|photos|informations|libellé|destinataires|identifiant|mode/i.test(t);
+      const fmtDe = (t, v) => /\(€|€\)|HT \/|TTC \(|€ HT|\(€ HT\)|montant|prix|ca 12|objectif/i.test(t) && typeof v === 'number' ? '#,##0.00 €'
+        : /\(%\)|marge|atteinte|%$/i.test(t) && typeof v === 'number' ? '0.0" %"' : typeof v === 'number' ? (Number.isInteger(v) ? '#,##0' : '#,##0.00') : null;
+      for (let i = 0; i < donnees.length; i++) {
+        const rr = rTete + 1 + i, row = ligne(rr, avecPhotos ? 87 : undefined);
+        cols.forEach((t, j) => {
+          const c = ws.getCell(rr, j + 2);
+          let v = t === 'Photo' ? null : donnees[i][j - (avecPhotos ? 1 : 0)];
+          if (v && typeof v === 'object' && v.f) v = { formula: v.f.replace(/\{r\}/g, rr).replace(/\{([^}]+)\}/g, (m, k) => lettres[k] || m) };
+          c.value = v === '' || v === undefined ? null : v;
+          c.font = police({ bold: (j === (avecPhotos ? 1 : 0) && !notice) || !!f.gras?.includes(t), color: saisie.has(t) ? { argb: DA.bleu } : undefined, ...(f.petit?.includes(t) ? { size: 8, color: { argb: DA.gris2 } } : {}) });
+          c.alignment = { horizontal: notice || texte(t) ? 'left' : 'center', vertical: 'middle', wrapText: true };
+          c.border = { top: fin, left: fin, bottom: fin, right: fin };
+          if (i % 2 === 1) c.fill = fond(DA.zebre);
+          const fm = f.formats?.[t] || fmtDe(t, typeof v === 'object' && v ? 1.5 : v); if (fm) c.numFmt = fm;
+        });
+        if (!notice) row.commit?.();
+      }
+      // Photos des produits
+      if (avecPhotos) {
+        const imgs = await Promise.all(f.photos.map(src => imagePourExcel(src)));
+        imgs.forEach((im, i) => { if (!im) return; const id = wb.addImage({ base64: im.base64, extension: 'jpeg' }); const k = 104 / Math.max(im.w, im.h);
+          ws.addImage(id, { tl: { col: 1.1, row: rTete + i + 0.08 }, ext: { width: Math.round(im.w * k), height: Math.round(im.h * k) }, editAs: 'oneCell' }); });
+      }
+      r = rTete + donnees.length + 1;
+      // Totaux
+      if (f.totaux?.length) {
+        r++;
+        const lignesTot = [];
+        f.totaux.forEach((tt, i) => {
+          lignesTot.push(r);
+          const l = fusion(r, Math.max(2, der - 3), der - 1); l.value = tt.libelle;
+          const fort = tt.fort || i === f.totaux.length - 1 && /TTC/.test(tt.libelle);
+          l.font = police({ bold: true, size: fort ? 11 : 10, color: fort ? { argb: DA.blanc } : undefined }); l.alignment = { horizontal: 'right', vertical: 'middle', indent: 1 };
+          const v = ws.getCell(r, der);
+          v.value = tt.f ? { formula: tt.f.replace(/\{T(\d+)\}/g, (m, k) => `${lettre(n - 1)}${lignesTot[+k - 1]}`).replace(/\{debut\}/g, rTete + 1).replace(/\{fin\}/g, rTete + donnees.length).replace(/\{([^}]+)\}/g, (m, k) => lettres[k] || m) } : tt.valeur;
+          v.font = police({ bold: true, size: fort ? 13 : 10, color: fort ? { argb: DA.or } : tt.saisie ? { argb: DA.bleu } : undefined });
+          v.alignment = { horizontal: 'center', vertical: 'middle' }; if (tt.fmt) v.numFmt = tt.fmt;
+          for (let cc = Math.max(2, der - 3); cc <= der; cc++) { const c = ws.getCell(r, cc); c.border = { bottom: fin }; if (fort) c.fill = fond(DA.noir); }
+          ligne(r, fort ? 24 : 20); r++;
+        });
+      }
+      // Remerciement, note, pied de page
+      if (f.merci || opts.merci) { r++; const m = fusion(r, 2, der); m.value = f.merci || opts.merci; m.font = police({ bold: true }); m.alignment = { horizontal: 'center', wrapText: true }; r++; }
+      if (f.note || opts.note) { const m = fusion(r, 2, der); m.value = f.note || opts.note; m.font = police({ size: 8, italic: true, color: { argb: DA.gris } }); m.alignment = { horizontal: 'center', wrapText: true }; r++; }
+      r++; ligne(r, 6); r++;
+      bandeNoire(r); ligne(r, 22);
+      const pied = fusion(r, 2, der); pied.value = `JONAS FRANCE  ·  Siège : ${JONAS_SOCIETE.siege.replace(' — ', ', ')}  ·  Entrepôt : ${JONAS_SOCIETE.entrepot.replace(' — ', ', ')}  ·  ${JONAS_SOCIETE.site}`;
+      pied.font = police({ size: 8, color: { argb: DA.or } }); pied.alignment = { horizontal: 'center', vertical: 'middle' };
+      // Figer l'en-tête du tableau, filtre, impression paysage sur 1 page de large
+      ws.views = [{ state: 'frozen', ySplit: rTete, showGridLines: false }];
+      if (!notice && donnees.length > 1) ws.autoFilter = { from: { row: rTete, column: 2 }, to: { row: rTete, column: der } };
+      ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: donnees.length <= 12 ? 1 : 0, paperSize: 9, margins: { left: 0.4, right: 0.4, top: 0.3, bottom: 0.3, header: 0.2, footer: 0.2 }, printTitlesRow: `${rTete}:${rTete}` };
+    }
+    const tab = await wb.xlsx.writeBuffer();
     await telechargerFichier(nomFichier, new Blob([tab], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   }
 
@@ -3772,24 +3939,51 @@
   const dateFichier = () => new Date().toISOString().slice(0, 10);
   const arrondi = (n, d = 2) => n == null ? '' : Math.round(n * 10 ** d) / 10 ** d;
 
-  /** Export client : panier (colis, palettes, conteneurs FOB). */
+  /** Export client : panier (colis, palettes, conteneurs FOB) — format « Panier client » Jonas. */
   function exporterPanier() {
-    const lignes = [['Référence', 'EAN', 'Désignation', 'Marque', 'Unité', 'Quantité', 'Pièces par unité', 'Total pièces', 'Prix HT / pièce (€)', 'Montant HT (€)']];
+    const tete = ['Référence', 'EAN', 'Désignation', 'Marque', 'Unité', 'Quantité', 'Pièces / unité', 'Total pièces', 'Prix HT / pièce (€)', 'Montant HT (€)', 'Colis / palette', 'Palettisation', 'Nb palettes'];
+    const lignes = [tete], photos = [];
     [...panier].forEach(([cle, qte]) => {
       const [ref, type] = cle.split('|'); const p = produitsParRef.get(ref); if (!p) return;
-      const { nbPieces, pu } = unite(p, type); const m = montantLigne(p, type, qte);
-      lignes.push([p.ref, p.ean || '', p.designation, p.marque || '', type, qte, nbPieces ?? '', nbPieces != null ? nbPieces * qte : '', arrondi(pu), m == null ? 'à confirmer' : arrondi(m)]);
+      const { nbPieces, pu } = unite(p, type);
+      const colisPal = p.piecesPalette && p.piecesColis ? Math.round(p.piecesPalette / p.piecesColis) : null;
+      const palettisation = p.piecesPalette ? `${fmtNb(p.piecesPalette)} pcs/pal\n${p.cartonsParCouche && p.couches ? `${p.cartonsParCouche} colis × ${p.couches} couches` : colisPal ? `(${colisPal} colis)` : ''}` : 'n.c.';
+      lignes.push([p.ref, chiffres(p.ean) || '', p.designation, p.marque || '', type, qte, nbPieces ?? '', { f: '{Quantité}{r}*{Pièces / unité}{r}' }, pu != null ? Math.round(pu * 100) / 100 : '',
+        { f: '{Total pièces}{r}*{Prix HT / pièce (€)}{r}' }, colisPal ?? 'n.c.', palettisation,
+        { f: type === 'palette' ? '{Quantité}{r}' : type === 'camion' ? `{Quantité}{r}*${CONFIG.palettesParCamion}` : 'IF(ISNUMBER({Colis / palette}{r}),{Quantité}{r}/{Colis / palette}{r},"n.c.")' }]);
+      photos.push(photoPrincipale(p));
     });
-    const feuilles = [{ nom: 'Panier', lignes, largeurs: [14, 16, 44, 16, 9, 9, 10, 11, 12, 12] }];
-    const fobL = [['Port', 'Référence', 'Désignation', 'Cartons', 'Pièces par carton', 'Volume (m³)', 'Prix FOB / pièce ($)', 'Montant ($)']];
-    fob.conteneurs.forEach((c, port) => c.lignes.forEach((n, ref) => {
+    const k = contactExcel();
+    const feuilles = [];
+    if (lignes.length > 1) feuilles.push({
+      nom: 'Panier', titre: 'Panier client', contact: true, lignes, photos,
+      largeurs: [11, 16, 34, 24, 8, 10, 11, 11, 12, 15, 11, 15, 12],
+      saisie: ['Quantité', 'Prix HT / pièce (€)', 'Colis / palette'], petit: ['Palettisation'], gras: ['Montant HT (€)', 'Nb palettes'],
+      formats: { 'Quantité': '#,##0', 'Pièces / unité': '#,##0', 'Total pièces': '#,##0', 'Prix HT / pièce (€)': '#,##0.00 €', 'Montant HT (€)': '#,##0.00 €', 'Colis / palette': '#,##0', 'Nb palettes': '0.00', 'EAN': '@' },
+      sousTitre: `Sélection du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}  ·  Prix exprimés en euros hors taxes`,
+      totaux: [
+        { libelle: 'Nombre de colis', f: 'SUMIF({Unité}{debut}:{Unité}{fin},"colis",{Quantité}{debut}:{Quantité}{fin})', fmt: '#,##0' },
+        { libelle: 'Total pièces', f: 'SUM({Total pièces}{debut}:{Total pièces}{fin})', fmt: '#,##0' },
+        { libelle: 'Nombre de palettes', f: 'SUM({Nb palettes}{debut}:{Nb palettes}{fin})', fmt: '0.00' },
+        { libelle: 'Total HT', f: 'SUM({Montant HT (€)}{debut}:{Montant HT (€)}{fin})', fmt: '#,##0.00 €' },
+        { libelle: `TVA ${Math.round(CONFIG.tva * 1000) / 10} %`, f: `{T4}*${CONFIG.tva}`, fmt: '#,##0.00 €' },
+        { libelle: 'TOTAL TTC', f: '{T4}+{T5}', fmt: '#,##0.00 €', fort: true }],
+      merci: `Merci pour votre confiance !  Pour valider cette commande ou réserver la marchandise, contactez ${k.nom ? `${k.nom}${k.tel ? ' au ' + k.tel : ''}` : 'votre commercial Jonas'}.`,
+      note: 'Valeurs en bleu (quantités, prix, colisage palette) modifiables — les totaux se recalculent automatiquement.'
+    });
+    const fobL = [['Port', 'Référence', 'Désignation', 'Cartons', 'Pièces / carton', 'Volume (m³)', 'Prix FOB / pièce ($)', 'Montant ($)']], fobP = [];
+    fob.conteneurs.forEach((c, port) => c.lignes.forEach((nb, ref) => {
       const p = produitsParRef.get(ref); if (!p) return;
-      const { pu } = prixFobPour(p, n);
-      fobL.push([nomPort(port), ref, p.designation, n, p.piecesColis ?? '', p.fob.volumeCarton ? arrondi(n * p.fob.volumeCarton, 3) : '', pu ?? '', pu != null && p.piecesColis ? arrondi(n * p.piecesColis * pu) : '']);
+      const { pu } = prixFobPour(p, nb);
+      fobL.push([nomPort(port), ref, p.designation, nb, p.piecesColis ?? '', p.fob.volumeCarton ? arrondi(nb * p.fob.volumeCarton, 3) : '', pu ?? '', { f: '{Cartons}{r}*{Pièces / carton}{r}*{Prix FOB / pièce ($)}{r}' }]);
+      fobP.push(photoPrincipale(p));
     }));
-    if (fobL.length > 1) feuilles.push({ nom: 'Conteneurs FOB', lignes: fobL, largeurs: [16, 14, 44, 9, 10, 10, 12, 12] });
-    if (lignes.length + fobL.length <= 2) return toast('Le panier est vide');
-    exporterExcel(`panier-jonas-${dateFichier()}.xlsx`, feuilles);
+    if (fobL.length > 1) feuilles.push({ nom: 'Conteneurs FOB', titre: 'Conteneurs FOB', contact: true, lignes: fobL, photos: fobP, largeurs: [16, 12, 40, 10, 11, 11, 13, 14],
+      saisie: ['Cartons'], formats: { 'Prix FOB / pièce ($)': '#,##0.000 $', 'Montant ($)': '#,##0.00 $', 'Volume (m³)': '0.000' },
+      sousTitre: 'Prix FOB en dollars US au départ du port  ·  MOQ : 1 conteneur complet par port',
+      totaux: [{ libelle: 'Volume total (m³)', f: 'SUM({Volume (m³)}{debut}:{Volume (m³)}{fin})', fmt: '0.00' }, { libelle: 'TOTAL FOB', f: 'SUM({Montant ($)}{debut}:{Montant ($)}{fin})', fmt: '#,##0.00 $', fort: true }] });
+    if (!feuilles.length) return toast('Le panier est vide');
+    exporterExcel(`Panier_Jonas_International_-_${dateFichier()}.xlsx`, feuilles);
   }
 
   /** Export client : catalogue visible (tout, un rayon, ou les arrivages), avec ses prix. */
@@ -3801,18 +3995,23 @@
     const lignes = [['Référence', 'EAN', 'Désignation', 'Marque', 'Rayon', 'Famille', 'Pièces / colis', 'Pièces / palette', 'Prix colis HT / pce (€)', 'Prix palette HT / pce (€)', 'PVC conseillé TTC (€)', 'Marge colis (%)', 'Stock dispo (pces)', 'Arrivage prévu', 'Qté attendue', 'Pastille', 'Quantité à commander', 'Unité (colis / palette)']];
     liste.forEach(p => {
       const m = marge(p);
-      lignes.push([p.ref, p.ean || '', p.designation, p.marque || '', data.rayons.find(x => x.id === p.rayon)?.nom || '', p.sousCategorie || '', p.piecesColis ?? '', p.piecesPalette ?? '',
+      lignes.push([p.ref, chiffres(p.ean) || '', p.designation, p.marque || '', data.rayons.find(x => x.id === p.rayon)?.nom || '', p.sousCategorie || '', p.piecesColis ?? '', p.piecesPalette ?? '',
         arrondi(p.prixUnitaire), arrondi(prixPalette(p)), arrondi(p.pvc), m == null || m <= 0 ? '' : arrondi(m, 1), p.stockDispo ?? '',
         p.arrivage ? (arrivageDate(p.arrivage) ? fmtDateArr(p.arrivage.date) : 'à confirmer') : '', p.arrivage?.qte ?? '', p.badge || '', '', 'colis']);
     });
     if (lignes.length === 1) return toast('Aucun produit à exporter');
-    exporterExcel(`catalogue-jonas-${quoi}-${dateFichier()}.xlsx`, [{ nom: 'Catalogue', lignes, largeurs: [14, 16, 44, 16, 12, 22, 9, 10, 12, 12, 12, 10, 11, 14, 10, 9, 12, 12] },
+    const nomRayon = quoi === 'arrivages' ? 'Arrivages' : 'Rayon ' + (pres.onglets.find(x => x.id === quoi)?.nom || '');
+    exporterExcel(`Catalogue_Jonas_-_${normaliser(nomRayon).replace(/[^a-z0-9]+/g, '-')}_-_${dateFichier()}.xlsx`, [{ nom: 'Catalogue', titre: nomRayon, contact: true, lignes, photos: liste.map(photoPrincipale),
+      largeurs: [12, 16, 36, 16, 12, 18, 9, 10, 12, 12, 12, 10, 11, 13, 10, 9, 12, 12],
+      saisie: ['Quantité à commander', 'Unité (colis / palette)'], formats: { 'EAN': '@' },
+      sousTitre: `Catalogue du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}  ·  Prix HT  ·  Stock arrêté au ${data.stockArreteAu || ''}`,
+      note: 'Remplissez « Quantité à commander » et « Unité » (en bleu), puis importez ce fichier dans « Import / export Excel » : tout part dans le panier.' },
       { nom: 'Mode d\'emploi', lignes: [['Pour commander'], ['Remplissez les colonnes « Quantité à commander » et « Unité » (colis ou palette),'], ['puis importez ce fichier dans « Import / export Excel » : les lignes sont ajoutées au panier.'], [`Prix HT, stock arrêté au ${data.stockArreteAu || ''}.`]], largeurs: [90] }]);
   }
 
   function chargerScript(src) {
     return new Promise((ok, ko) => {
-      if (window.XLSX && src === URL_XLSX) return ok();
+      if ((window.XLSX && src === URL_XLSX) || (window.ExcelJS && src === URL_EXCELJS)) return ok();
       const s = document.createElement('script');
       s.src = src; s.onload = ok; s.onerror = () => ko(new Error('bibliothèque Excel indisponible'));
       document.head.appendChild(s);
