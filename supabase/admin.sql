@@ -311,3 +311,6 @@ grant execute on function public.admin_caisse_statut(bigint, text) to authentica
 --     Migration « site_images_ia » : bucket public site-photos-ia + journal site_images_ia.
 --     Fonction Edge « generer-image » (OpenAI gpt-image-1) : réservée aux administrateurs (est_admin),
 --     clé OpenAI dans le secret OPENAI_API_KEY de la fonction (Supabase → Edge Functions → Secrets).
+
+-- 12. Stock du soir pour le site (migration « site_stock_du_jour ») : fonction publique stock_du_jour()
+--     → { stock_au, stock: { référence: stock disponible } }, lue par le site à chaque ouverture. Aucun prix.

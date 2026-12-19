@@ -43,6 +43,8 @@
     sourceGrilles: 'data/grilles-erp.json',
     // Arrivages prévus (base Supabase lea_arrivages, voir tools/arrivages.sql)
     sourceArrivages: 'data/arrivages.json',
+    // Stock du soir lu en direct dans Supabase (fonction stock_du_jour, sans aucun prix)
+    stockEnDirect: true,
     // Adresse qui reçoit les exports de caisse envoyés automatiquement par les clients (à créer, voir docs/SORTIES-CAISSE.md)
     emailSortiesCaisse: 'caisse@jonas-france.com',
     // Connexion administrateur : Supabase Auth (Google) + fonctions réservées (supabase/admin.sql)
@@ -4644,6 +4646,27 @@
         data.sourceCatalogue = erp.source;
       } catch (err) {
         console.warn('Catalogue ERP indisponible, catalogue de démonstration utilisé.', err);
+      }
+    }
+    // Stock du soir en direct depuis Supabase (table lea_articles, mise à jour chaque nuit) ;
+    // si Supabase ne répond pas, on garde le stock du fichier.
+    if (CONFIG.stockEnDirect) {
+      try {
+        const ctrl = new AbortController(); const minuterie = setTimeout(() => ctrl.abort(), 6000);
+        const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/stock_du_jour', { method: 'POST', signal: ctrl.signal,
+          headers: { apikey: CONFIG.supabase.cle, 'Content-Type': 'application/json' }, body: '{}' });
+        clearTimeout(minuterie);
+        if (!r.ok) throw new Error(r.status);
+        const j = await r.json(), stock = j.stock || {};
+        let n = 0;
+        data.produits.forEach(p => {
+          if (!(p.ref in stock) || p.fobSeulement) return;
+          p.stockDispo = +stock[p.ref] || 0; p.enStock = p.stockDispo > 0; n++;
+        });
+        if (j.stock_au) data.stockArreteAu = new Date(j.stock_au).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(' ', ' à ');
+        data.stockEnDirect = n;
+      } catch (err) {
+        console.warn('Stock en direct indisponible : stock du fichier conservé.', err);
       }
     }
     produitsParRef = new Map(data.produits.map(p => [p.ref, p]));
