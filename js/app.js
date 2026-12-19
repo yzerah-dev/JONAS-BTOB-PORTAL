@@ -4650,52 +4650,8 @@
         console.warn('Catalogue ERP indisponible, catalogue de démonstration utilisé.', err);
       }
     }
-    // Stock du soir en direct depuis Supabase (table lea_articles, mise à jour chaque nuit) ;
-    // si Supabase ne répond pas, on garde le stock du fichier.
-    if (CONFIG.stockEnDirect) {
-      try {
-        const ctrl = new AbortController(); const minuterie = setTimeout(() => ctrl.abort(), 6000);
-        const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/stock_du_jour', { method: 'POST', signal: ctrl.signal,
-          headers: { apikey: CONFIG.supabase.cle, 'Content-Type': 'application/json' }, body: '{}' });
-        clearTimeout(minuterie);
-        if (!r.ok) throw new Error(r.status);
-        const j = await r.json(), stock = j.stock || {};
-        let n = 0;
-        data.produits.forEach(p => {
-          if (!(p.ref in stock) || p.fobSeulement) return;
-          p.stockDispo = +stock[p.ref] || 0; p.enStock = p.stockDispo > 0; n++;
-        });
-        if (j.stock_au) data.stockArreteAu = new Date(j.stock_au).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(' ', ' à ');
-        data.stockEnDirect = n;
-      } catch (err) {
-        console.warn('Stock en direct indisponible : stock du fichier conservé.', err);
-      }
-    }
-    // Photos en direct depuis Supabase (table lea_photos, copiées du Drive par Léa) ;
-    // si Supabase ne répond pas, on garde les photos du fichier.
-    if (CONFIG.photosEnDirect) {
-      try {
-        const ctrl = new AbortController(); const minuterie = setTimeout(() => ctrl.abort(), 8000);
-        const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/photos_du_jour', { method: 'POST', signal: ctrl.signal,
-          headers: { apikey: CONFIG.supabase.cle, 'Content-Type': 'application/json' }, body: '{}' });
-        clearTimeout(minuterie);
-        if (!r.ok) throw new Error(r.status);
-        const j = await r.json(), photos = j.photos || {};
-        const urlPhoto = chemin => CONFIG.supabase.url + '/storage/v1/render/image/public/lea-photos/'
-          + chemin.split('/').map(encodeURIComponent).join('/') + '?width=1000&resize=contain';
-        let n = 0;
-        data.produits.forEach(p => {
-          const chemins = photos[p.ref];
-          if (!chemins) return;
-          const locales = (p.photos || []).filter(x => !/lea-photos\//.test(x));
-          p.photos = [...locales, ...chemins.map(urlPhoto)];
-          delete p.photo; n++;
-        });
-        data.photosEnDirect = n; data.photosMaj = j.maj;
-      } catch (err) {
-        console.warn('Photos en direct indisponibles : photos du fichier conservées.', err);
-      }
-    }
+    // Stock et photos en direct depuis Supabase (sinon on garde ceux du fichier), relus toutes les heures
+    const directInitial = await Promise.all([majStockEnDirect(), majPhotosEnDirect()]);
     produitsParRef = new Map(data.produits.map(p => [p.ref, p]));
     // Arrivages prévus : date et quantité attendue par référence (facultatif)
     try {
@@ -4728,6 +4684,93 @@
     majPanier();
     $('#cart-btn').classList.remove('is-bump');
     router();
+    demarrerRafraichissementDirect(signer(directInitial));
+  }
+
+  /* ---------- Données en direct (Supabase) : stock du soir et photos ---------- */
+  const RAFRAICHIR_DIRECT_MS = 60 * 60 * 1000; // toutes les 60 minutes
+  let signatureDirect = '';
+  const signer = valeurs => valeurs.map(v => v ?? '').join('|');
+
+  async function appelRpc(nom, delai) {
+    const ctrl = new AbortController(); const minuterie = setTimeout(() => ctrl.abort(), delai);
+    try {
+      const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/' + nom, { method: 'POST', signal: ctrl.signal, cache: 'no-store',
+        headers: { apikey: CONFIG.supabase.cle, 'Content-Type': 'application/json' }, body: '{}' });
+      if (!r.ok) throw new Error(r.status);
+      return await r.json();
+    } finally { clearTimeout(minuterie); }
+  }
+
+  /** Stock du soir (table lea_articles, mise à jour chaque nuit). Renvoie la date du stock, ou null. */
+  async function majStockEnDirect() {
+    if (!CONFIG.stockEnDirect) return null;
+    try {
+      const j = await appelRpc('stock_du_jour', 6000), stock = j.stock || {};
+      let n = 0;
+      data.produits.forEach(p => {
+        if (!(p.ref in stock) || p.fobSeulement) return;
+        p.stockDispo = +stock[p.ref] || 0; p.enStock = p.stockDispo > 0; n++;
+      });
+      if (j.stock_au) data.stockArreteAu = new Date(j.stock_au).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(' ', ' à ');
+      data.stockEnDirect = n;
+      return j.stock_au || '';
+    } catch (err) {
+      console.warn('Stock en direct indisponible : stock actuel conservé.', err);
+      return null;
+    }
+  }
+
+  /** Photos (table lea_photos, copiées du Drive). Les photos réglées dans l'admin restent prioritaires. */
+  async function majPhotosEnDirect() {
+    if (!CONFIG.photosEnDirect) return null;
+    try {
+      const j = await appelRpc('photos_du_jour', 8000), photos = j.photos || {};
+      const urlPhoto = chemin => CONFIG.supabase.url + '/storage/v1/render/image/public/lea-photos/'
+        + chemin.split('/').map(encodeURIComponent).join('/') + '?width=1000&resize=contain';
+      let n = 0;
+      data.produits.forEach(p => {
+        const chemins = photos[p.ref];
+        if (!chemins) return;
+        const cible = p._erp || p; // après le démarrage, on met à jour les photos « d'origine »
+        const locales = (cible.photos || []).filter(x => !/lea-photos\//.test(x));
+        cible.photos = [...locales, ...chemins.map(urlPhoto)];
+        if (p._erp) p._erp.photo = undefined; else delete p.photo;
+        n++;
+      });
+      data.photosEnDirect = n; data.photosMaj = j.maj;
+      return j.maj || '';
+    } catch (err) {
+      console.warn('Photos en direct indisponibles : photos actuelles conservées.', err);
+      return null;
+    }
+  }
+
+  /** Relecture horaire : si le stock ou les photos ont changé, on réaffiche la page sans perdre la position. */
+  async function rafraichirDirect() {
+    if (document.hidden) return; // onglet en arrière-plan : on rattrape au retour
+    dernierRafraichissement = Date.now();
+    const [s, ph] = await Promise.all([majStockEnDirect(), majPhotosEnDirect()]);
+    const sig = signer([s, ph]);
+    if (s == null && ph == null) return;
+    if (sig === signatureDirect) return;
+    signatureDirect = sig;
+    appliquerReglages();
+    majPanier();
+    // On ne réaffiche pas pendant une saisie, panier ouvert ou dans l'espace administrateur
+    const occupe = document.activeElement?.matches?.('input, textarea, select') || !$('#drawer').hidden || /^#\/admin/.test(location.hash);
+    if (occupe) return;
+    const y = window.scrollY;
+    router();
+    window.scrollTo(0, y);
+  }
+  let dernierRafraichissement = Date.now();
+  function demarrerRafraichissementDirect(sigInitiale) {
+    signatureDirect = sigInitiale;
+    setInterval(rafraichirDirect, RAFRAICHIR_DIRECT_MS);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && Date.now() - dernierRafraichissement >= RAFRAICHIR_DIRECT_MS) rafraichirDirect();
+    });
   }
 
   demarrer();
