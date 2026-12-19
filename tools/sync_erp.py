@@ -218,7 +218,8 @@ def main():
             'poidsBrut': nombre(x.get('ArticlePoidsBrut')) or None,
             'description': (x.get('Description') or '').strip() or None,
             'etatCommercial': x.get('EtatCommArticle', ''),
-            'stockReel': reel, 'stockDispo': dispo,
+            # Dispo jamais au-dessus du stock physique (le dispo ERP peut inclure la marchandise en route)
+            'stockReel': reel, 'stockDispo': min(dispo, reel),
             'qteAttendue': entier(x.get('QT_ATTENDUE')) or None,
             'dateArrivee': (date_erp(x.get('DateLivraisonEscomptée')) or '') and date_erp(x.get('DateLivraisonEscomptée')).strftime('%d/%m/%Y'),
             'flags': {

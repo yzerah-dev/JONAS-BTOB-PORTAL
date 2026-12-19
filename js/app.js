@@ -149,7 +149,8 @@
     const a = p.arrivage;
     if (!a) return '';
     const quand = arrivageDate(a) ? fmtDateArr(a.date) : null;
-    return `<p class="arrivage ${a.enRoute ? 'arrivage--route' : ''}">${ICONES.camion}<span>${a.enRoute ? 'En route' : 'Commandé'} · ${quand ? `arrivée ${quand}` : 'date à confirmer'}${court ? '' : ` · ${pieces(a.qte)} pces`}</span></p>`;
+    const imminent = !quand && a.date && a.enRoute; // date prévue passée, marchandise en route : arrive d'un jour à l'autre
+    return `<p class="arrivage ${a.enRoute ? 'arrivage--route' : ''}">${ICONES.camion}<span>${a.enRoute ? 'En route' : 'Commandé'} · ${quand ? `arrivée ${quand}` : imminent ? 'arrivée imminente' : 'date à confirmer'}${court ? '' : ` · ${pieces(a.qte)} pces`}</span></p>`;
   }
 
   /** Prix palette = prix colis × 0,95, arrondi au centime (calcul en centimes pour éviter les erreurs d'arrondi). */
@@ -313,8 +314,9 @@
         couches: a.couches ?? k.couches,
         prixUnitaire: a.prixVente ?? k.prixUnitaire ?? null,
         pvc: a.pvcTTC || k.pvc || null,
-        stockDispo: a.stockDispo,
-        enStock: a.stockDispo > 0,
+        // Disponible = jamais plus que le stock physique (l'ERP compte parfois la marchandise en route dans le « dispo »)
+        stockDispo: a.stockReel != null ? Math.min(a.stockDispo ?? 0, a.stockReel) : a.stockDispo,
+        enStock: (a.stockReel != null ? Math.min(a.stockDispo ?? 0, a.stockReel) : a.stockDispo) > 0,
         permanent: k.permanent ?? CONFIG.permanentParDefaut,
         fobSeulement: fobSeul,
         paletteDisponible: (a.piecesPalette ?? k.piecesPalette) != null && k.paletteDisponible !== false,
@@ -1657,7 +1659,8 @@
   function pageProduit(ref) {
     const p = produitsParRef.get(ref);
     // Produit inconnu, ou masqué pour ce client (hors stock non permanent, FOB seulement sans autorisation)
-    if (!p || !visiblePourClient(p) || !(visibleHorsFob(p) || (p.fob && fobAutorise()))) {
+    // Produit en rupture mais attendu (arrivage) : fiche visible, avec la date d'arrivée
+    if (!p || !visiblePourClient(p) || !(visibleHorsFob(p) || (p.arrivage && !p.fobSeulement) || (p.fob && fobAutorise()))) {
       app.innerHTML = `<div class="container"><div class="empty"><strong>Produit indisponible</strong>Cette référence n'est pas proposée actuellement. Votre commercial peut vous renseigner.<br><a href="#/" class="btn btn--black" style="margin-top:14px">Retour à l'accueil</a></div></div>`;
       return;
     }
@@ -4042,10 +4045,10 @@
 
   /* ---------- Arrivages : produits attendus, avec leur date d'arrivée ---------- */
   function pageArrivages(mois) {
-    const nomMois = k => k === 'sans' ? 'Date à confirmer' : new Date(k + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+    const nomMois = k => k === 'sans' ? 'Date à confirmer' : k === 'imminent' ? 'Arrivée imminente' : new Date(k + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
     const liste = data.produits.filter(p => p.arrivage && !p.fobSeulement && visiblePourClient(p))
-      .sort((a, b) => (arrivageDate(a.arrivage) || '9999').localeCompare(arrivageDate(b.arrivage) || '9999'));
-    const cle = p => arrivageDate(p.arrivage) ? p.arrivage.date.slice(0, 7) : 'sans';
+      .sort((a, b) => { const k = p => arrivageDate(p.arrivage) || (p.arrivage.date && p.arrivage.enRoute ? '0000' : '9999'); return k(a).localeCompare(k(b)); });
+    const cle = p => arrivageDate(p.arrivage) ? p.arrivage.date.slice(0, 7) : p.arrivage.date && p.arrivage.enRoute ? 'imminent' : 'sans';
     const tous = [...new Set(liste.map(cle))];
     const choix = tous.includes(mois) ? mois : 'tout';
     const affiches = choix === 'tout' ? liste : liste.filter(p => cle(p) === choix);
@@ -4062,8 +4065,8 @@
         ${affiches.length ? (choix === 'tout' ? tous : [choix]).map(k => {
           const groupe = affiches.filter(p => cle(p) === k);
           return groupe.length ? `<h2 class="section__title arrivages__h2">${esc(nomMois(k))} <small>${groupe.length}</small></h2>
-            <div class="grid">${groupe.slice(0, 60).map(carteArrivage).join('')}</div>
-            ${groupe.length > 60 ? `<p class="bo-hint"><a href="#/arrivages?m=${k}">Voir les ${groupe.length} produits de ${esc(nomMois(k))}</a></p>` : ''}` : '';
+            <div class="grid">${(choix === 'tout' ? groupe.slice(0, 60) : groupe).map(carteArrivage).join('')}</div>
+            ${choix === 'tout' && groupe.length > 60 ? `<p class="bo-hint"><a href="#/arrivages?m=${k}">Voir les ${groupe.length} produits de ${esc(nomMois(k))}</a></p>` : ''}` : '';
         }).join('') : '<div class="empty"><strong>Aucun arrivage prévu</strong>Votre commercial peut vous renseigner.</div>'}
       </div>`;
   }
