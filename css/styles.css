@@ -1648,3 +1648,47 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .pil-stockmag.is-court b { color: var(--rouge); }
 .pil-stockmag--vide { background: #F3F4F6; color: var(--gris-texte); }
 .pil-bandeau--rouge { background: #FFECE9; border-color: var(--rouge); }
+
+/* =========================================================
+   Pilotage lisible : état en étiquette, 4 gros chiffres, détails et réglages repliés
+   ========================================================= */
+.pil-carte { grid-template-columns: 72px minmax(0, 1fr) !important; gap: 10px 12px; padding: 14px; align-items: start; }
+.pil-carte__photo img { width: 72px !important; height: 72px !important; }
+.pil-carte__nom { font-size: 17px; }
+.pil-carte__ref { font-size: 12px; color: var(--gris-texte); margin-top: 2px; }
+.pil-carte__etats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pil-etat { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 900; }
+.pil-etat--rouge { background: var(--rouge); color: var(--blanc); }
+.pil-etat--orange { background: #FFE2B8; color: #8A4B00; }
+.pil-etat--vert { background: #DFF5E6; color: #1E7A3C; }
+.pil-etat--gris { background: #ECEEF1; color: #59636E; }
+.pil-mini { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 999px; background: #F3F4F6; font-size: 12px; font-weight: 700; }
+.pil-kpis { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.pil-kpi { display: grid; justify-items: center; text-align: center; gap: 1px; padding: 10px 4px; border-radius: 10px; background: #F5F6F8; }
+.pil-kpi span { font-size: 11px; font-weight: 800; color: var(--gris-texte); text-transform: uppercase; letter-spacing: .03em; }
+.pil-kpi strong { font-family: var(--font-titre); font-size: 24px; font-weight: 900; line-height: 1.1; }
+.pil-kpi small { font-size: 11.5px; color: var(--gris-texte); min-height: 1em; }
+.pil-kpi.is-rouge { background: #FFE5E1; }
+.pil-kpi.is-rouge strong { color: var(--rouge); }
+.pil-kpi.is-orange { background: #FFF1DC; }
+.pil-kpi.is-orange strong { color: #B05E00; }
+.pil-invite { grid-column: 1 / -1; font-size: 13.5px; padding: 8px 10px; border-radius: 8px; background: #FFF6D6; }
+.pil-details, .pil-reglages { grid-column: 1 / -1; border-top: 1px solid var(--bordure); padding-top: 8px; }
+.pil-details summary, .pil-reglages summary { cursor: pointer; font-weight: 800; font-size: 14px; min-height: 36px; display: flex; align-items: center; }
+.pil-details ul { list-style: none; padding: 0; margin: 4px 0 0; display: grid; gap: 6px; font-size: 14px; line-height: 1.35; }
+.pil-details li b { font-weight: 800; }
+.pil-reglages .pil-carte__champs { border-top: 0; padding-top: 6px; grid-column: auto; }
+@media (min-width: 900px) {
+  .pil-carte { grid-template-columns: 90px minmax(0, 1fr) minmax(0, 1.3fr) !important; }
+  .pil-carte__photo img { width: 90px !important; height: 90px !important; }
+  .pil-kpis { grid-column: 3; grid-row: 1; }
+  .pil-reglages .pil-carte__champs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 359px) { .pil-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 639px) { .pil-kpi strong { font-size: 21px; } .pil-kpi span { font-size: 10px; } }
+@media (min-width: 900px) {
+  .pil-details { grid-column: 1 / 3; }
+  .pil-reglages { grid-column: 3; }
+  .pil-details[open], .pil-reglages[open] { grid-column: 1 / -1; }
+  .pil-invite { grid-column: 1 / -1; }
+}

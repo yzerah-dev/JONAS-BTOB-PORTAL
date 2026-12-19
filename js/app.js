@@ -3337,6 +3337,15 @@
     return { refs, etats, aRecommander: etats.filter(e => e.aRecommander), revenus: etats.filter(e => e.revenu), alertes: etats.filter(e => e.r.alerte) };
   }
 
+  /** Étiquette d'état d'une ligne du pilotage. */
+  function etatPil(e) {
+    if (e.revenu) return '<span class="pil-etat pil-etat--vert">De retour en stock</span>';
+    if (enRupture(e.p)) return '<span class="pil-etat pil-etat--gris">Rupture Jonas</span>';
+    if (e.aRecommander) return '<span class="pil-etat pil-etat--rouge">À recommander</span>';
+    if (e.jours != null && e.jours <= 14) return '<span class="pil-etat pil-etat--orange">Bientôt</span>';
+    return '<span class="pil-etat pil-etat--vert">OK</span>';
+  }
+
   function pagePilotage() {
     const pil = chargerPilotage();
     // Une alerte posée sur un produit en rupture se souvient de la rupture (pour savoir quand il revient)
@@ -3390,7 +3399,7 @@
             ${vendusNonSuivis.length ? `<button type="button" class="btn btn--black" id="caisse-suivre">+ Suivre les ${vendusNonSuivis.length} produits vendus</button>` : ''}
             ${cs.fin ? '<button type="button" class="bo-link" id="caisse-vider">Effacer les ventes</button>' : ''}
           </div>
-          <details class="caisse__auto" ${connexionCaisse() ? '' : 'open'}><summary>🔌 Connecter ma caisse : je donne ma clé API, mes ventes arrivent toutes seules</summary>
+          <details class="caisse__auto"><summary>🔌 Connecter ma caisse : je donne ma clé API, mes ventes arrivent toutes seules</summary>
             ${connexionCaisse() ? `<p class="caisse__ok">✓ ${esc(LOGICIELS_CAISSE[connexionCaisse().logiciel] || connexionCaisse().logiciel)} : ${esc(connexionCaisse().message)}</p>` : ''}
             <form class="caisse__form" id="caisse-cle">
               <label>Mon logiciel de caisse
@@ -3420,35 +3429,48 @@
             return `
             <article class="pil-carte ${e.aRecommander ? 'is-due' : ''} ${e.revenu ? 'is-revenu' : ''}" data-ref="${esc(p.ref)}">
               <a href="#/produit/${encodeURIComponent(p.ref)}" class="pil-carte__photo"><img src="${esc(photoPrincipale(p))}" alt="" loading="lazy"></a>
-              <div class="pil-carte__info">
-                <p class="card__brand">${esc(p.marque || '')}</p>
+              <div class="pil-carte__tete">
                 <a href="#/produit/${encodeURIComponent(p.ref)}" class="pil-carte__nom">${esc(p.designation)}</a>
-                <p class="card__ref">Réf. ${esc(p.ref)} · ${enRupture(p) ? '<b class="pil-retard">en rupture</b>' : `${fmtNb(p.stockDispo)} pces en stock`}${p.arrivage ? ' · ' + ligneArrivage(p, true).replace(/<\/?p[^>]*>/g, '') : ''}</p>
-                ${e.sm ? `<p class="pil-stockmag ${e.stockCourt ? 'is-court' : ''}">🏪 Stock magasin : <strong>${fmtNb(e.sm.qte)} pces</strong>${e.semStock != null ? ` · ${e.semStock < 1 ? 'moins d\'une semaine' : `${Math.floor(e.semStock)} semaine${e.semStock >= 2 ? 's' : ''}`} de ventes` : ''}${e.stockCourt ? ' — <b>à recommander</b>' : ''}<small>${e.sm.source === 'caisse' ? 'Stock de votre caisse' : 'Votre comptage'} du ${new Date(e.sm.depuis).toLocaleDateString('fr-FR')}${e.sm.recu || e.sm.vendu ? ` · + ${fmtNb(e.sm.recu)} reçues Jonas − ${fmtNb(e.sm.vendu)} vendues depuis` : ''}</small></p>`
-                  : e.v ? '<p class="pil-stockmag pil-stockmag--vide">🏪 Stock magasin inconnu : indiquez-le une fois ci-dessous, nous le tenons à jour avec vos ventes.</p>' : ''}
-                ${e.v ? `<p class="pil-caisse">🧾 Ventes en caisse : <strong>${fmtNb(Math.round(e.v.parSemaine))} pces / semaine</strong> (${e.v.semaines} sem.)${e.p.piecesColis ? ` · soit ${(e.v.parSemaine * (e.freq || 14) / 7 / e.p.piecesColis).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} colis par commande à votre rythme` : ''}</p>` : ''}
-                ${h ? `<p class="pil-habitude">Votre habitude : ${h.qte} ${unite}${h.qte > 1 && unite === 'colis' ? '' : h.qte > 1 ? 's' : ''} ${h.freq ? `tous les ${h.freq} jours` : ''} · ${h.nb} commande${h.nb > 1 ? 's' : ''} · dernière le ${new Date(h.derniere).toLocaleDateString('fr-FR')}</p>` : '<p class="pil-habitude">Pas encore commandé : renseignez votre besoin.</p>'}
-                <p class="pil-prochaine">Prochaine commande : ${fmtJ(e)}</p>
+                <p class="pil-carte__ref">Réf. ${esc(p.ref)}${p.marque ? ' · ' + esc(p.marque) : ''}</p>
+                <p class="pil-carte__etats">${etatPil(e)}${r.permanent ? '<span class="pil-mini">📌 Permanent</span>' : ''}${r.alerte ? '<span class="pil-mini">🔔 Alerte</span>' : ''}</p>
+              </div>
+              <div class="pil-kpis">
+                <div class="pil-kpi ${e.stockCourt ? 'is-rouge' : ''}"><span>Stock magasin</span><strong>${e.sm ? fmtNb(e.sm.qte) : '—'}</strong><small>${e.sm ? 'pièces' : 'à saisir'}</small></div>
+                <div class="pil-kpi ${e.stockCourt ? 'is-rouge' : ''}"><span>Tient</span><strong>${e.semStock == null ? '—' : e.semStock < 1 ? '< 1' : Math.floor(e.semStock)}</strong><small>${e.semStock == null ? '' : e.semStock >= 2 ? 'semaines' : 'semaine'}</small></div>
+                <div class="pil-kpi"><span>Ventes</span><strong>${e.v ? fmtNb(Math.round(e.v.parSemaine)) : '—'}</strong><small>${e.v ? 'pces / sem.' : 'pas de caisse'}</small></div>
+                <div class="pil-kpi ${e.jours != null && e.jours < 0 ? 'is-rouge' : e.jours != null && e.jours <= 7 ? 'is-orange' : ''}"><span>Commande</span><strong>${e.jours == null ? '—' : e.jours < 0 ? -e.jours + ' j' : e.jours === 0 ? 'Auj.' : e.jours + ' j'}</strong><small>${e.jours == null ? '' : e.jours < 0 ? 'de retard' : 'le ' + e.prochaine.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</small></div>
+              </div>
+              ${!e.sm && e.v ? `<p class="pil-invite">👉 Indiquez votre stock magasin une fois dans <b>Réglages</b> : nous le tenons à jour.</p>` : ''}
+              <details class="pil-details" ${bo.pilDetail === p.ref ? 'open' : ''}><summary>Détails</summary>
+                <ul>
+                  <li><b>Stock Jonas :</b> ${enRupture(p) ? 'en rupture' : `${fmtNb(p.stockDispo)} pces`}${p.arrivage ? ` · arrivage ${arrivageDate(p.arrivage) ? fmtDateArr(p.arrivage.date) : 'date à confirmer'}` : ''}</li>
+                  ${e.sm ? `<li><b>Stock magasin :</b> ${e.sm.source === 'caisse' ? 'stock de votre caisse' : 'votre comptage'} du ${new Date(e.sm.depuis).toLocaleDateString('fr-FR')}${e.sm.recu || e.sm.vendu ? `, + ${fmtNb(e.sm.recu)} reçues de Jonas, − ${fmtNb(e.sm.vendu)} vendues` : ''}</li>` : ''}
+                  ${e.v && p.piecesColis ? `<li><b>À votre rythme :</b> ${(e.v.parSemaine * (e.freq || 14) / 7 / p.piecesColis).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} colis par commande</li>` : ''}
+                  <li><b>Vos commandes :</b> ${h ? `${h.qte} ${unite} ${h.freq ? `tous les ${h.freq} jours` : ''}, ${h.nb} commande${h.nb > 1 ? 's' : ''}, dernière le ${new Date(h.derniere).toLocaleDateString('fr-FR')}` : 'pas encore commandé'}</li>
+                  ${forecastDe(e) ? `<li><b>Forecast :</b> ${fmtNb(forecastDe(e))} pces / an${e.r.forecast ? '' : ' (d\'après vos ventes)'}</li>` : ''}
+                </ul>
                 ${couverture(e)}
-              </div>
-              <div class="pil-carte__champs">
-                <label class="pil-switch"><input type="checkbox" data-pil="permanent" ${r.permanent ? 'checked' : ''}><span>Permanent</span></label>
-                <label class="pil-switch pil-switch--alerte"><input type="checkbox" data-pil="alerte" ${r.alerte ? 'checked' : ''}><span>🔔 M'alerter du retour en stock</span></label>
-                <label class="pil-champ">Qté par commande
-                  <span class="pil-duo"><input type="number" min="0" inputmode="numeric" data-pil="qte" value="${r.qte ?? ''}" placeholder="${h?.qte ?? ''}">
-                  <select data-pil="unite"><option ${unite === 'colis' ? 'selected' : ''}>colis</option><option value="palette" ${unite === 'palette' ? 'selected' : ''}>palette</option></select></span>
-                </label>
-                ${e.v || e.sm ? `<label class="pil-champ">Stock magasin compté (pièces)
-                  <input type="number" min="0" inputmode="numeric" data-pil-stock value="" placeholder="${e.sm ? fmtNb(e.sm.qte) : 'ex. 48'}">
-                </label>` : ''}
-                <label class="pil-champ">Forecast annuel (pièces)
-                  <input type="number" min="0" inputmode="numeric" data-pil="forecast" value="${r.forecast ?? ''}" placeholder="${e.v?.parAn ?? h?.piecesAn ?? ''}">
-                </label>
-                <label class="pil-champ">Fréquence de commande
-                  <select data-pil="frequence"><option value="">${h?.freq ? `Auto (${FREQUENCES[freqProche(h.freq)].toLowerCase()})` : '—'}</option>${Object.entries(FREQUENCES).map(([j, l]) => `<option value="${j}" ${+r.frequence === +j ? 'selected' : ''}>${l}</option>`).join('')}</select>
-                </label>
-                <button type="button" class="bo-link pil-retirer" data-pil-retirer>Retirer de mon référencement</button>
-              </div>
+              </details>
+              <details class="pil-reglages" ${bo.pilOuvert === p.ref ? 'open' : ''}><summary>⚙ Réglages</summary>
+                <div class="pil-carte__champs">
+                  <label class="pil-switch"><input type="checkbox" data-pil="permanent" ${r.permanent ? 'checked' : ''}><span>📌 Permanent</span></label>
+                  <label class="pil-switch pil-switch--alerte"><input type="checkbox" data-pil="alerte" ${r.alerte ? 'checked' : ''}><span>🔔 Alerte retour en stock</span></label>
+                  <label class="pil-champ">Stock magasin compté
+                    <input type="number" min="0" inputmode="numeric" data-pil-stock value="" placeholder="${e.sm ? fmtNb(e.sm.qte) : 'nb de pièces'}">
+                  </label>
+                  <label class="pil-champ">Qté par commande
+                    <span class="pil-duo"><input type="number" min="0" inputmode="numeric" data-pil="qte" value="${r.qte ?? ''}" placeholder="${h?.qte ?? ''}">
+                    <select data-pil="unite"><option ${unite === 'colis' ? 'selected' : ''}>colis</option><option value="palette" ${unite === 'palette' ? 'selected' : ''}>palette</option></select></span>
+                  </label>
+                  <label class="pil-champ">Forecast annuel (pièces)
+                    <input type="number" min="0" inputmode="numeric" data-pil="forecast" value="${r.forecast ?? ''}" placeholder="${e.v?.parAn ?? h?.piecesAn ?? ''}">
+                  </label>
+                  <label class="pil-champ">Fréquence de commande
+                    <select data-pil="frequence"><option value="">${h?.freq ? `Auto (${FREQUENCES[freqProche(h.freq)].toLowerCase()})` : '—'}</option>${Object.entries(FREQUENCES).map(([j, l]) => `<option value="${j}" ${+r.frequence === +j ? 'selected' : ''}>${l}</option>`).join('')}</select>
+                  </label>
+                  <button type="button" class="bo-link pil-retirer" data-pil-retirer>Retirer de mon référencement</button>
+                </div>
+              </details>
             </article>`; }).join('') || '<div class="empty"><strong>Rien ici pour le moment</strong>Ajoutez des produits avec la recherche ci-dessus, ou depuis une fiche produit.</div>'}
         </div>
         <p class="demo-note">Démo : vos réglages sont enregistrés dans ce navigateur. En production, ils seront transmis à Jonas (prévisions d'achat) et vous recevrez les rappels et alertes par notification ou e-mail.</p>
@@ -3462,10 +3484,12 @@
         if (sc.value === '') return;
         const c = chargerCaisse(); c.stock = c.stock || {};
         c.stock[sc.closest('[data-ref]').dataset.ref] = { qte: +sc.value, jour: new Date().toISOString().slice(0, 10), source: 'comptage' };
-        sauverCaisse(); toast('Stock magasin enregistré : nous le tenons à jour avec vos ventes'); pagePilotage(); return;
+        bo.pilOuvert = sc.closest('[data-ref]').dataset.ref;
+        sauverCaisse(); toast('Stock magasin enregistré'); pagePilotage(); return;
       }
       const t = e.target.closest('[data-pil]'); if (!t) return;
       const ref = t.closest('[data-ref]').dataset.ref, k = t.dataset.pil;
+      bo.pilOuvert = ref;
       maj(ref, k, t.type === 'checkbox' ? t.checked : ['qte', 'forecast', 'frequence'].includes(k) ? (t.value === '' ? '' : +t.value) : t.value);
       toast(k === 'alerte' && t.checked ? 'Alerte activée : vous serez prévenu du retour en stock' : 'Enregistré');
       if (['frequence', 'forecast', 'permanent', 'alerte'].includes(k)) pagePilotage();
