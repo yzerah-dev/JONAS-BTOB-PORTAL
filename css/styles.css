@@ -1969,3 +1969,6 @@ body.is-public main { padding-bottom: 32px; }
 /* Minimum de vente par groupe (ex. min. 80 pces · par 80) */
 .buy__min { display: inline-block; align-self: flex-start; margin-top: 4px; padding: 2px 8px; border-radius: 999px; background: var(--noir); color: var(--blanc); font-size: 11.5px; font-weight: 800; white-space: nowrap; }
 .bo-min input { width: 110px; }
+/* Compteurs en pièces : nombre de colis en petit dessous */
+.stepper output, .line__qte output { display: grid; justify-items: center; line-height: 1.05; }
+.stepper output small, .line__qte output small { font-size: 10.5px; font-weight: 700; color: var(--gris-texte); white-space: nowrap; }

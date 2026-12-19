@@ -25,6 +25,15 @@
 
   /* ---------- Dictionnaire ---------- */
   const D = {
+    // Quantités en pièces
+    '✓ {n} pces · {x}': ['✓ {n} pcs · {x}', '✓ {n} uds · {x}', '✓ {n} pz · {x}', '✓ {n} pçs · {x}', '✓ {n} buc · {x}', '✓ {n} kom · {x}', '✓ {n} قطعة · {x}', '✓ {n} יח׳ · {x}'],
+    '{n} pces': ['{n} pcs', '{n} uds', '{n} pz', '{n} pçs', '{n} buc', '{n} kom', '{n} قطعة', '{n} יח׳'],
+    '+ {n} pces': ['+ {n} pcs', '+ {n} uds', '+ {n} pz', '+ {n} pçs', '+ {n} buc', '+ {n} kom', '+ {n} قطعة', '+ {n} יח׳'],
+    '{n} pces · {x}': ['{n} pcs · {x}', '{n} uds · {x}', '{n} pz · {x}', '{n} pçs · {x}', '{n} buc · {x}', '{n} kom · {x}', '{n} قطعة · {x}', '{n} יח׳ · {x}'],
+    'Ajouter {n} pces — {x}': ['Add {n} pcs — {x}', 'Añadir {n} uds — {x}', 'Aggiungi {n} pz — {x}', 'Adicionar {n} pçs — {x}', 'Adaugă {n} buc — {x}', 'Dodaj {n} kom — {x}', 'إضافة {n} قطعة — {x}', 'הוספת {n} יח׳ — {x}'],
+    'Retirer {n} pces — {x}': ['Remove {n} pcs — {x}', 'Quitar {n} uds — {x}', 'Togli {n} pz — {x}', 'Retirar {n} pçs — {x}', 'Scoate {n} buc — {x}', 'Ukloni {n} kom — {x}', 'إزالة {n} قطعة — {x}', 'הסרת {n} יח׳ — {x}'],
+    '{n} pces ({n} colis de {n}) × {x}': ['{n} pcs ({n} cartons of {n}) × {x}', '{n} uds ({n} cajas de {n}) × {x}', '{n} pz ({n} colli da {n}) × {x}', '{n} pçs ({n} caixas de {n}) × {x}', '{n} buc ({n} baxuri de {n}) × {x}', '{n} kom ({n} kutija od {n}) × {x}', '{n} قطعة ({n} كرتون من {n}) × {x}', '{n} יח׳ ({n} קרטונים של {n}) × {x}'],
+    '{n} pces par commande': ['{n} pcs per order', '{n} uds por pedido', '{n} pz per ordine', '{n} pçs por encomenda', '{n} buc pe comandă', '{n} kom po narudžbi', '{n} قطعة لكل طلب', '{n} יח׳ להזמנה'],
     'Min. {n} pces · par {n}': ['Min. {n} pcs · by {n}', 'Mín. {n} uds · de {n} en {n}', 'Min. {n} pz · a multipli di {n}', 'Mín. {n} un. · de {n} em {n}', 'Min. {n} buc · câte {n}', 'Min. {n} kom · po {n}', 'الحد الأدنى {n} قطعة · بمضاعفات {n}', 'מינ׳ {n} יח׳ · בכפולות {n}'],
     'Colis de {n} pces, vendu par {n} colis (minimum {n} colis)': ['Carton of {n} pcs, sold by {n} cartons (minimum {n} cartons)', 'Caja de {n} uds, se vende por {n} cajas (mínimo {n} cajas)', 'Collo da {n} pz, venduto a {n} colli (minimo {n} colli)', 'Caixa de {n} un., vendida por {n} caixas (mínimo {n} caixas)', 'Bax de {n} buc, vândut câte {n} baxuri (minim {n} baxuri)', 'Kutija od {n} kom, prodaje se po {n} kutija (najmanje {n} kutija)', 'كرتون من {n} قطع، يباع بـ {n} كراتين (الحد الأدنى {n} كراتين)', 'קרטון של {n} יח׳, נמכר ב-{n} קרטונים (מינימום {n} קרטונים)'],
     'Vos horaires de réception': ['Your receiving hours', 'Su horario de recepción', 'I vostri orari di ricevimento', 'O seu horário de receção', 'Programul dvs. de recepție', 'Vaše vrijeme prijema', 'ساعات الاستلام لديك', 'שעות הקבלה שלכם'],

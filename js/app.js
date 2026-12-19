@@ -332,17 +332,18 @@
   }
 
   function comptePanier() {
-    let colis = 0, palettes = 0, camions = 0;
+    let colis = 0, palettes = 0, camions = 0, pces = 0;
     for (const [cle, qte] of panier) {
-      if (cle.endsWith('|colis')) colis += qte;
+      if (cle.endsWith('|colis')) { colis += qte; pces += qte * (produitsParRef.get(cle.split('|')[0])?.piecesColis || 0); }
       else if (cle.endsWith('|palette')) palettes += qte;
       else camions += qte;
     }
-    return { colis, palettes, camions };
+    return { colis, palettes, camions, pces };
   }
 
-  function libelleQuantite(qte, type) {
-    if (type === 'colis') return `${qte} colis`;
+  /** Libellé d'une quantité : en pièces pour la vente au colis (le panier reste stocké en colis), en palettes / camions sinon. */
+  function libelleQuantite(qte, type, p = null) {
+    if (type === 'colis') return p?.piecesColis ? `${pieces(qte * p.piecesColis)} pces` : `${qte} colis`;
     if (type === 'camion') return `${qte} camion${qte > 1 ? 's' : ''}`;
     return `${qte} palette${qte > 1 ? 's' : ''}`;
   }
@@ -511,6 +512,11 @@
   /* =========================================================
      Carte produit (modèle validé)
      ========================================================= */
+  /** Contenu du compteur : pièces (et « n colis » en petit) pour le colis ; palettes / camions sinon. */
+  function affQte(p, type, qte) {
+    if (type !== 'colis' || !p?.piecesColis || !qte) return String(qte);
+    return `${pieces(qte * p.piecesColis)}<small>${qte} colis</small>`;
+  }
   function stepper(p, type) {
     const qte = panier.get(`${p.ref}|${type}`) || 0;
     const ok = peutAjouter(p, type);
@@ -518,10 +524,10 @@
     return `
       <div class="stepper">
         <button type="button" class="minus" data-step="-1" data-ref="${esc(p.ref)}" data-type="${type}"
-          aria-label="Retirer un ${nom} — ${esc(p.designation)}" ${qte === 0 ? 'disabled' : ''}>−</button>
-        <output data-qte="${esc(p.ref)}|${type}" aria-live="polite">${qte}</output>
+          aria-label="Retirer ${type === 'colis' ? pasLibelle(p) : 'un ' + nom} — ${esc(p.designation)}" ${qte === 0 ? 'disabled' : ''}>−</button>
+        <output data-qte="${esc(p.ref)}|${type}" aria-live="polite">${affQte(p, type, qte)}</output>
         <button type="button" class="plus" data-step="1" data-ref="${esc(p.ref)}" data-type="${type}"
-          aria-label="Ajouter un ${nom} — ${esc(p.designation)}" ${ok ? '' : 'disabled'}>+</button>
+          aria-label="Ajouter ${type === 'colis' ? pasLibelle(p) : 'un ' + nom} — ${esc(p.designation)}" ${ok ? '' : 'disabled'}>+</button>
       </div>`;
   }
 
@@ -650,6 +656,12 @@
     const pc = p.piecesColis, minC = Math.max(1, Math.ceil(+m.min / pc)), pasC = Math.max(1, Math.round((+m.pas || +m.min) / pc));
     return { minC, pasC, min: minC * pc, pas: pasC * pc };
   }
+  /** Ce qu'ajoute un clic sur + au colis : « 4 pces », ou le pas du groupe (« 80 pces »). */
+  function pasLibelle(p) {
+    if (!p?.piecesColis) return '1 colis';
+    const r = regleVente(p);
+    return `${pieces(r ? r.pas : p.piecesColis)} pces`;
+  }
   /** Quantité de colis conforme à la règle : 0, le minimum, puis minimum + n × pas (arrondi vers le haut ou le bas). */
   function ajusterColis(p, qte, sens = 1) {
     const r = regleVente(p);
@@ -678,7 +690,7 @@
     if (qte === 0) panier.delete(cle); else panier.set(cle, qte);
     majPanier(ref);
     if (delta > 0) panierActif = panierDeLigne(cle); // le tiroir s'ouvrira sur le panier (stock ou arrivage) du produit ajouté
-    if (!silencieux && delta > 0) toast(`${libelleQuantite(qte, type)} · ${p.designation}${precommandable(p) ? ' · panier arrivage' : ''}`);
+    if (!silencieux && delta > 0) toast(`${libelleQuantite(qte, type, p)} · ${p.designation}${precommandable(p) ? ' · panier arrivage' : ''}`);
   }
 
   /* ---------- Historique de commandes : ERP (Supabase, fonction historique_client) ----------
@@ -841,9 +853,9 @@
     $('#cart-total-mini').textContent = total;
     $('#cart-bar-total').textContent = total;
     $('#drawer-total').textContent = total;
-    const { colis, palettes, camions } = comptePanier();
+    const { colis, palettes, camions, pces } = comptePanier();
     const parts = [];
-    if (colis) parts.push(libelleQuantite(colis, 'colis'));
+    if (colis) parts.push(pces ? `${pieces(pces)} pces` : libelleQuantite(colis, 'colis'));
     if (palettes) parts.push(libelleQuantite(palettes, 'palette'));
     if (camions) parts.push(libelleQuantite(camions, 'camion'));
 
@@ -862,7 +874,7 @@
       ['colis', 'palette', 'camion'].forEach(type => {
         const qte = panier.get(`${r}|${type}`) || 0;
         document.querySelectorAll(`output[data-qte="${CSS.escape(r + '|' + type)}"]`).forEach(o => {
-          o.textContent = qte;
+          o.innerHTML = affQte(produitsParRef.get(r), type, qte);
           const moins = o.previousElementSibling;
           if (moins) moins.disabled = qte === 0;
         });
@@ -888,6 +900,7 @@
     const m = montantLigne(p, type, qte);
     const detail = type === 'camion'
       ? `${libelleQuantite(qte, 'camion')} × ${palettesCamion(p)} palettes · ${pieces(nbPieces)} pces × ${prix(pu)}`
+      : type === 'colis' && nbPieces ? `${pieces(qte * nbPieces)} pces (${qte} colis de ${pieces(nbPieces)}) × ${prix(pu)}`
       : `${libelleQuantite(qte, type)} × ${pieces(nbPieces)} pces × ${prix(pu)}`;
     return `
       <div class="line">
@@ -897,7 +910,7 @@
           <p class="line__detail">${detail}</p>
           <div class="line__qte">
             <button type="button" class="line__step" data-dstep="${esc(cle)}" data-d="-1" aria-label="Retirer un ${type === 'palette' ? 'palette' : type}">−</button>
-            <output>${qte}</output>
+            <output>${affQte(p, type, qte)}</output>
             <button type="button" class="line__step" data-dstep="${esc(cle)}" data-d="1" aria-label="Ajouter un ${type === 'palette' ? 'palette' : type}" ${peutAjouter(p, type) ? '' : 'disabled'}>+</button>
             <button type="button" class="line__remove" data-remove="${esc(cle)}">Retirer</button>
           </div>
@@ -1217,7 +1230,7 @@
         <a href="#/produit/${encodeURIComponent(p.ref)}" class="mini__name">${esc(p.designation)}</a>
         <p class="mini__prix">${prixPce(p.prixUnitaire)}</p>
         <p class="mini__colis">Colis de ${pieces(p.piecesColis)} pces${m != null && m > 0 && margeVisible() ? ` <span class="marge">Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</span>` : ''}</p>
-        ${prixMasques() ? '' : `<button type="button" class="btn btn--red btn--sm mini__add" data-step="1" data-ref="${esc(p.ref)}" data-type="colis" ${ok ? '' : 'disabled'}>+ 1 colis</button>`}
+        ${prixMasques() ? '' : `<button type="button" class="btn btn--red btn--sm mini__add" data-step="1" data-ref="${esc(p.ref)}" data-type="colis" ${ok ? '' : 'disabled'}>+ ${pasLibelle(p)}</button>`}
       </article>`;
   }
 
@@ -2201,7 +2214,7 @@
                 </div>
                 <div class="advice__act">
                   ${c.colis && c.niveau !== 'ok' && !enRupture(c.p)
-                    ? `<button type="button" class="btn btn--black" data-conseil="${esc(c.p.ref)}" data-colis="${c.colis}">+ ${c.colis} colis</button>`
+                    ? `<button type="button" class="btn btn--black" data-conseil="${esc(c.p.ref)}" data-colis="${c.colis}">+ ${libelleQuantite(ajusterColis(c.p, c.colis, 1), 'colis', c.p)}</button>`
                     : ''}
                 </div>
               </article>`;
@@ -2249,7 +2262,8 @@
     // Ajouts au panier
     app.querySelectorAll('[data-conseil]').forEach(b => b.addEventListener('click', () => {
       changerQuantite(b.dataset.conseil, 'colis', +b.dataset.colis, { silencieux: true });
-      toast(`${b.dataset.colis} colis · ${produitsParRef.get(b.dataset.conseil).designation}`);
+      const pc = produitsParRef.get(b.dataset.conseil);
+      toast(`${libelleQuantite(panier.get(pc.ref + '|colis') || 0, 'colis', pc)} · ${pc.designation}`);
     }));
     $('#conseil-all')?.addEventListener('click', () => {
       aCommander.forEach(c => changerQuantite(c.p.ref, 'colis', c.colis, { silencieux: true }));
@@ -4203,7 +4217,7 @@
                 <ul>
                   <li><b>Stock Jonas :</b> ${enRupture(p) ? 'en rupture' : `${fmtNb(p.stockDispo)} pces`}${p.arrivage ? ` · arrivage ${arrivageDate(p.arrivage) ? fmtDateArr(p.arrivage.date) : 'date à confirmer'}` : ''}</li>
                   ${e.sm ? `<li><b>Stock magasin :</b> ${e.sm.source === 'caisse' ? 'stock de votre caisse' : 'votre comptage'} du ${new Date(e.sm.depuis).toLocaleDateString('fr-FR')}${e.sm.recu || e.sm.vendu ? `, + ${fmtNb(e.sm.recu)} reçues de Jonas, − ${fmtNb(e.sm.vendu)} vendues` : ''}</li>` : ''}
-                  ${e.v && p.piecesColis ? `<li><b>À votre rythme :</b> ${(e.v.parSemaine * (e.freq || 14) / 7 / p.piecesColis).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} colis par commande</li>` : ''}
+                  ${e.v && p.piecesColis ? `<li><b>À votre rythme :</b> ${fmtNb(Math.round(e.v.parSemaine * (e.freq || 14) / 7))} pces par commande</li>` : ''}
                   <li><b>Vos commandes :</b> ${h ? `${h.qte} ${unite} ${h.freq ? `tous les ${h.freq} jours` : ''}, ${h.nb} commande${h.nb > 1 ? 's' : ''}, dernière le ${new Date(h.derniere).toLocaleDateString('fr-FR')}` : 'pas encore commandé'}</li>
                   ${forecastDe(e) ? `<li><b>Forecast :</b> ${fmtNb(forecastDe(e))} pces / an${e.r.forecast ? '' : ' (d\'après vos ventes)'}</li>` : ''}
                 </ul>
@@ -4428,7 +4442,7 @@
                 return `<tr>
                   <td><strong>${esc(p ? p.designation : r.ref)}</strong><br><small style="color:var(--gris-texte)">Réf. ${esc(r.ref)}</small></td>
                   <td>${esc(r.commande)}</td>
-                  <td><strong>${libelleQuantite(r.colis, 'colis')}</strong></td>
+                  <td><strong>${libelleQuantite(r.colis, 'colis', p)}</strong></td>
                   <td>${esc(r.prevu)}</td>
                 </tr>`;
               }).join('')}
@@ -4465,10 +4479,10 @@
           </div>
         </div>
         <h2 class="section__title xl-h2">Importer une commande</h2>
-        <p class="bo-hint">Collez vos lignes ou chargez un fichier (.xlsx, .csv) : <strong>référence</strong> ou <strong>EAN</strong>, <strong>quantité</strong>, et éventuellement <strong>colis</strong> ou <strong>palette</strong> (colis par défaut). Le fichier exporté ci-dessus se réimporte tel quel.</p>
+        <p class="bo-hint">Collez vos lignes ou chargez un fichier (.xlsx, .csv) : <strong>référence</strong> ou <strong>EAN</strong>, <strong>quantité</strong>, et éventuellement <strong>pièces</strong>, <strong>colis</strong> ou <strong>palette</strong> (pièces par défaut, arrondies au colis entier). Le fichier exporté ci-dessus se réimporte tel quel.</p>
         <div class="panel">
           <label for="import-text">Vos références</label>
-          <textarea id="import-text" placeholder="MG076;4&#10;12385;2;colis&#10;18885;1;palette&#10;3303210937485;3"></textarea>
+          <textarea id="import-text" placeholder="MG076;48&#10;12385;2;colis&#10;18885;1;palette&#10;3303210937485;36"></textarea>
           <div class="panel__row">
             <button type="button" class="btn btn--red" id="import-go">Ajouter au panier</button>
             <label class="btn btn--outline file-btn">Choisir un fichier
@@ -4490,7 +4504,7 @@
         // Fichier exporté par le site : colonnes « Référence », « Quantité à commander », « Unité »
         const tete = (lignes[0] || []).map(h => normaliser(String(h)));
         const iRef = tete.indexOf('reference'), iQte = tete.findIndex(h => h.startsWith('quantite a commander') || h === 'quantite'), iUnite = tete.findIndex(h => h.startsWith('unite'));
-        if (iRef >= 0 && iQte >= 0) lignes = lignes.slice(1).filter(l => String(l[iQte] ?? '').trim() !== '').map(l => [l[iRef], l[iQte], iUnite >= 0 ? l[iUnite] : 'colis']);
+        if (iRef >= 0 && iQte >= 0) lignes = lignes.slice(1).filter(l => String(l[iQte] ?? '').trim() !== '').map(l => [l[iRef], l[iQte], iUnite >= 0 ? l[iUnite] : (tete[iQte].includes('colis') ? 'colis' : 'pieces')]);
         importerLignes(lignes);
       } catch (err) {
         $('#import-report').innerHTML = `<p class="ko">Impossible de lire ce fichier (${esc(err.message)}).</p>`;
@@ -4933,12 +4947,12 @@
     if (quoi === 'arrivages' && !arrivagesVisibles()) return toast('Arrivages non disponibles pour votre compte');
     if (quoi === 'arrivages') liste = data.produits.filter(p => p.arrivage && !p.fobSeulement && visiblePourClient(p));
     else { const o = pres.onglets.find(x => x.id === quoi && !x.masque); liste = o ? produitsOnglet(o).filter(p => visibleHorsFob(p)) : []; }
-    const lignes = [['Référence', 'EAN', 'Désignation', 'Marque', 'Rayon', 'Famille', 'Pièces / colis', 'Pièces / palette', 'Prix colis HT / pce (€)', 'Prix palette HT / pce (€)', 'PVC conseillé TTC (€)', 'Marge colis (%)', 'Stock dispo (pces)', 'Arrivage prévu', 'Qté attendue', 'Pastille', 'Quantité à commander', 'Unité (colis / palette)']];
+    const lignes = [['Référence', 'EAN', 'Désignation', 'Marque', 'Rayon', 'Famille', 'Pièces / colis', 'Pièces / palette', 'Prix colis HT / pce (€)', 'Prix palette HT / pce (€)', 'PVC conseillé TTC (€)', 'Marge colis (%)', 'Stock dispo (pces)', 'Arrivage prévu', 'Qté attendue', 'Pastille', 'Quantité à commander', 'Unité (pièces / colis / palette)']];
     liste.forEach(p => {
       const m = margeVisible() ? marge(p) : null;
       lignes.push([p.ref, chiffres(p.ean) || '', p.designation, p.marque || '', data.rayons.find(x => x.id === p.rayon)?.nom || '', p.sousCategorie || '', p.piecesColis ?? '', p.piecesPalette ?? '',
         arrondi(p.prixUnitaire), arrondi(prixPalette(p)), arrondi(p.pvc), m == null || m <= 0 ? '' : arrondi(m, 1), p.stockDispo ?? '',
-        p.arrivage ? (arrivageDate(p.arrivage) ? fmtDateArr(p.arrivage.date) : 'à confirmer') : '', p.arrivage?.qte ?? '', p.badge || '', '', 'colis']);
+        p.arrivage ? (arrivageDate(p.arrivage) ? fmtDateArr(p.arrivage.date) : 'à confirmer') : '', p.arrivage?.qte ?? '', p.badge || '', '', 'pièces']);
     });
     // Groupes sans marge : la colonne « Marge » n'existe pas dans leur fichier
     if (!margeVisible()) lignes.forEach(l => l.splice(11, 1));
@@ -4946,10 +4960,10 @@
     const nomRayon = quoi === 'arrivages' ? 'Arrivages' : 'Rayon ' + (pres.onglets.find(x => x.id === quoi)?.nom || '');
     exporterExcel(`Catalogue_Jonas_-_${normaliser(nomRayon).replace(/[^a-z0-9]+/g, '-')}_-_${dateFichier()}.xlsx`, [{ nom: 'Catalogue', titre: nomRayon, contact: true, lignes, photos: liste.map(photoPrincipale),
       largeurs: margeVisible() ? [12, 16, 36, 16, 12, 18, 9, 10, 12, 12, 12, 10, 11, 13, 10, 9, 12, 12] : [12, 16, 36, 16, 12, 18, 9, 10, 12, 12, 12, 11, 13, 10, 9, 12, 12],
-      saisie: ['Quantité à commander', 'Unité (colis / palette)'], formats: { 'EAN': '@' },
+      saisie: ['Quantité à commander', 'Unité (pièces / colis / palette)'], formats: { 'EAN': '@' },
       sousTitre: `Catalogue du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}  ·  Prix HT  ·  Stock arrêté au ${data.stockArreteAu || ''}`,
-      note: 'Remplissez « Quantité à commander » et « Unité » (en bleu), puis importez ce fichier dans « Import / export Excel » : tout part dans le panier.' },
-      { nom: 'Mode d\'emploi', lignes: [['Pour commander'], ['Remplissez les colonnes « Quantité à commander » et « Unité » (colis ou palette),'], ['puis importez ce fichier dans « Import / export Excel » : les lignes sont ajoutées au panier.'], [`Prix HT, stock arrêté au ${data.stockArreteAu || ''}.`]], largeurs: [90] }]);
+      note: 'Remplissez « Quantité à commander » (en pièces par défaut) et « Unité » (en bleu), puis importez ce fichier dans « Import / export Excel » : tout part dans le panier.' },
+      { nom: 'Mode d\'emploi', lignes: [['Pour commander'], ['Remplissez les colonnes « Quantité à commander » et « Unité » (pièces, colis ou palette) ; les pièces sont arrondies au colis entier,'], ['puis importez ce fichier dans « Import / export Excel » : les lignes sont ajoutées au panier.'], [`Prix HT, stock arrêté au ${data.stockArreteAu || ''}.`]], largeurs: [90] }]);
   }
 
   const scriptsCharges = new Map();
@@ -4973,13 +4987,16 @@
       const qte = parseInt(qteTxt, 10);
       if (!Number.isFinite(qte)) return; // ligne d'en-tête ou vide
       const type = /cam/i.test(typeTxt || '') ? 'camion' : /pal/i.test(typeTxt || '') ? 'palette' : 'colis';
+      // Au colis : quantité en pièces par défaut (« pièces », « pces », vide…), en colis si l'unité est « colis »
+      const enColis = type === 'colis' && /colis|carton|ctn/i.test(typeTxt || '');
       const p = produitsParRef.get(code.toUpperCase()) || produitsParRef.get(code) || data.produits.find(x => x.ean === code);
       if (!p || !visibleHorsFob(p)) { rapport.push(`<p class="ko">✗ ${esc(code)} : référence inconnue ou disponible uniquement en FOB</p>`); return; }
       if (qte <= 0) return;
+      const qteUnites = type === 'colis' && !enColis && p.piecesColis ? Math.ceil(qte / p.piecesColis) : qte; // pièces → colis entiers
       if (!peutAjouter(p, type)) { rapport.push(`<p class="ko">✗ ${esc(p.ref)} : ${p.enStock === false ? 'en rupture' : type === 'camion' ? 'non éligible au camion complet' : 'palette en rupture'}</p>`); return; }
-      changerQuantite(p.ref, type, qte, { silencieux: true });
+      changerQuantite(p.ref, type, qteUnites, { silencieux: true });
       ajouts++;
-      rapport.push(`<p>✓ ${libelleQuantite(qte, type)} · ${esc(p.designation)}</p>`);
+      rapport.push(`<p>✓ ${libelleQuantite(panier.get(p.ref + '|' + type) || 0, type, p)} · ${esc(p.designation)}</p>`);
     });
     $('#import-report').innerHTML = rapport.join('') || '<p class="ko">Aucune ligne reconnue.</p>';
     if (ajouts) toast(`${ajouts} ligne${ajouts > 1 ? 's' : ''} ajoutée${ajouts > 1 ? 's' : ''} au panier`);
