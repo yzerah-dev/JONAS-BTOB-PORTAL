@@ -43,6 +43,8 @@
     sourceGrilles: 'data/grilles-erp.json',
     // Arrivages prévus (base Supabase lea_arrivages, voir tools/arrivages.sql)
     sourceArrivages: 'data/arrivages.json',
+    // Showroom : adresse et horaires affichés sur la page d'accueil (demande de rendez-vous)
+    showroom: { adresse: '189 rue d\'Aubervilliers, 75018 Paris', horaires: 'Du lundi au samedi, sur rendez-vous' },
     // Stock du soir lu en direct dans Supabase (fonction stock_du_jour, sans aucun prix)
     stockEnDirect: true,
     // Photos lues en direct dans Supabase (fonction photos_du_jour, table lea_photos)
@@ -571,7 +573,6 @@
   /** Appel d'une fonction Supabase avec la session du compte connecté (catalogue, arrivages…). */
   async function rpcConnecte(nom, corps = {}, delai = 20000) {
     if (!compte.jeton) return null;
-    compte.jeton = (await jetonSession()) || compte.jeton;
     const ctrl = new AbortController(); const minuterie = setTimeout(() => ctrl.abort(), delai);
     try {
       const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/' + nom, { method: 'POST', signal: ctrl.signal, cache: 'no-store',
@@ -610,7 +611,7 @@
     });
   }
   async function chargerHistoriqueErp(numClient) {
-    const jeton = await jetonSession();
+    const jeton = compte.jeton || await jetonSession();
     if (!jeton) return null;
     try {
       const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/historique_client', { method: 'POST', cache: 'no-store',
@@ -1034,6 +1035,7 @@
             ${[0, 1, 2].map(i => `<button type="button" role="tab" aria-label="Visuel ${i + 1}" data-slide="${i}"></button>`).join('')}
           </div>
         </section>
+        <div class="showroom-mini"><span>🏬 <strong>Showroom Jonas</strong> — venez voir les nouveautés et préparer vos commandes avec votre commercial.</span><a href="#/showroom" class="btn btn--red btn--sm">Prendre rendez-vous</a></div>
 
         ${(() => { const r = resumePilotage(); return r.aRecommander.length || r.revenus.length ? `
         <a href="#/pilotage" class="pil-rappel">⏰ <strong>Piloter mon activité</strong> · ${[r.aRecommander.length ? `${r.aRecommander.length} produit${r.aRecommander.length > 1 ? 's' : ''} à recommander` : '', r.revenus.length ? `${r.revenus.length} de retour en stock` : ''].filter(Boolean).join(' · ')} ${ICONES.chevron}</a>` : ''; })()}
@@ -2408,6 +2410,71 @@
 
   /** Caisses connectées par clé API : validation par Jonas, état de la récupération nocturne. */
   const STATUTS_CAISSE = { a_valider: ['À valider', 'warn'], active: ['Active', 'ok'], connecteur_a_faire: ['Connecteur à développer', 'lock'], erreur: ['Erreur', 'off'], suspendue: ['Suspendue', 'off'] };
+  /* ---------- État des connecteurs (Léa + tâches du site) ---------- */
+  const CONNECTEURS = {
+    stock: ['📦', 'Stock', 12], commandes: ['🧾', 'Commandes', 12], lignes_cde: ['🧾', 'Lignes de commande', 12], livraisons: ['🚚', 'Livraisons', 26],
+    arrivages: ['🚢', 'Arrivages', 26], tarifs_prix: ['💶', 'Prix (grilles)', 26], tarifs_pvttc: ['🏷️', 'PVC conseillés', 26], tarifs_clients: ['🧑‍💼', 'Clients', 26]
+  };
+  function panneauConnecteurs() {
+    if (apercuSansConnexion() || !admin.session) return `
+      <div class="panel bo-connecteurs"><h2 class="bo-h2">Connecteurs</h2><p class="bo-hint">Stock (≈ 5 fois par jour), commandes (toutes les 30 min en journée), prix (chaque matin), arrivages (chaque jour), photos : leur dernière mise à jour s'affiche ici une fois connecté avec Google sur le site en ligne. Le site les relit à chaque ouverture et toutes les heures.</p></div>`;
+    if (!admin.connecteurs && !admin.cxChargement) {
+      admin.cxChargement = true;
+      supabaseAdmin().then(sb => sb.rpc('admin_etat_connecteurs')).then(({ data: d, error }) => { admin.connecteurs = error ? { erreur: error.message } : d; })
+        .finally(() => { admin.cxChargement = false; if (bo.vue === 'accueil') rendreAdmin(); });
+      return '<div class="panel bo-connecteurs"><p class="bo-hint">Connecteurs : chargement…</p></div>';
+    }
+    const d = admin.connecteurs || {};
+    const heures = t => t ? (Date.now() - new Date(t)) / 36e5 : Infinity;
+    const quand = t => t ? new Date(t).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'jamais';
+    const etat = (h, limite) => h <= limite ? 'ok' : h <= limite * 2 ? 'retard' : 'ko';
+    const lignes = (d.lea || []).map(c => { const [ico, nom, lim] = CONNECTEURS[c.kind] || ['🔄', c.kind, 26]; return { ico, nom, quand: quand(c.derniere), detail: `${c.sur_24h} passage${c.sur_24h > 1 ? 's' : ''} sur 24 h`, etat: etat(heures(c.derniere), lim) }; });
+    lignes.push({ ico: '🖼️', nom: 'Photos (Drive → Supabase)', quand: quand(d.photos), detail: 'au fil des dépôts', etat: etat(heures(d.photos), 24 * 7) });
+    (d.taches || []).forEach(t => lignes.push({ ico: '⏰', nom: t.jobname === 'recuperer-caisses' ? 'Ventes des caisses connectées' : 'Archivage clients 36 mois', quand: quand(t.derniere), detail: 'chaque nuit', etat: t.status === 'succeeded' ? etat(heures(t.derniere), 26) : 'ko' }));
+    return `
+      <div class="panel bo-connecteurs">
+        <h2 class="bo-h2">Connecteurs <button type="button" class="btn btn--sm btn--outline" data-bo="cx-maj">↻</button></h2>
+        ${d.erreur ? `<p class="bo-warn">${esc(d.erreur)}</p>` : ''}
+        <ul>${lignes.map(l => `<li class="cx cx--${l.etat}"><span aria-hidden="true">${l.ico}</span><strong>${esc(l.nom)}</strong><small>${esc(l.quand)} · ${esc(l.detail)}</small><b>${l.etat === 'ok' ? 'À jour' : l.etat === 'retard' ? 'En retard' : 'À vérifier'}</b></li>`).join('')}</ul>
+        <p class="bo-hint">Le site relit stock, photos, prix, commandes et arrivages à chaque ouverture puis toutes les heures ; le catalogue fusionne la dernière publication avec les articles de Léa.</p>
+      </div>`;
+  }
+
+  /* ---------- Rendez-vous showroom ---------- */
+  function vueRendezVous() {
+    if (apercuSansConnexion() || !admin.session) return `
+      <div class="panel adm-info"><span class="adm-info__ico">🏬</span><h2 class="bo-h2">Rendez-vous showroom</h2>
+      <p>Les demandes de rendez-vous faites depuis le site (visiteurs et clients) apparaissent ici : vous les confirmez ou les annulez.</p>
+      <p class="bo-hint">Visible après la connexion Google d'un administrateur, sur le site en ligne.</p></div>`;
+    if (!admin.rdv && !admin.rdvChargement) {
+      admin.rdvChargement = true;
+      supabaseAdmin().then(sb => sb.from('site_rendez_vous').select('*').order('jour', { ascending: true }).limit(500))
+        .then(({ data: l, error }) => { admin.rdv = error ? [] : l || []; admin.rdvErreur = error?.message; })
+        .finally(() => { admin.rdvChargement = false; if (bo.vue === 'rendezvous') rendreAdmin(); });
+      return '<div class="panel"><p class="bo-hint">Chargement…</p></div>';
+    }
+    const aujourd = new Date().toISOString().slice(0, 10);
+    const l = (admin.rdv || []).filter(r => r.jour >= aujourd || r.statut === 'demande');
+    return `
+      ${admin.rdvErreur ? `<p class="bo-warn">${esc(admin.rdvErreur)}</p>` : ''}
+      <div class="bo-dash">
+        <div class="bo-tuile bo-tuile--rouge"><span class="bo-tuile__ico">🏬</span><strong>${l.filter(r => r.statut === 'demande').length}</strong><span>à confirmer</span></div>
+        <div class="bo-tuile bo-tuile--noir"><span class="bo-tuile__ico">✅</span><strong>${l.filter(r => r.statut === 'confirme').length}</strong><span>confirmés à venir</span></div>
+      </div>
+      <div class="table-wrap"><table class="table bo-prix">
+        <thead><tr><th>Date</th><th>Société</th><th>Contact</th><th>Personnes</th><th>Message</th><th>Statut</th><th></th></tr></thead>
+        <tbody>${l.map(r => `<tr>
+          <td><strong>${new Date(r.jour + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' })}</strong><br><small>${r.creneau === 'matin' ? 'Matin' : 'Après-midi'}</small></td>
+          <td><strong>${esc(r.societe)}</strong>${r.num_client ? `<br><small>client ${esc(r.num_client)}</small>` : '<br><small>prospect</small>'}</td>
+          <td>${esc(r.contact)}<br><small><a href="mailto:${esc(r.email)}">${esc(r.email)}</a>${r.telephone ? ' · ' + esc(r.telephone) : ''}</small></td>
+          <td>${r.personnes ?? '—'}</td><td><small>${esc(r.message || '')}</small></td>
+          <td>${{ demande: 'À confirmer', confirme: 'Confirmé', annule: 'Annulé' }[r.statut] || esc(r.statut)}</td>
+          <td>${r.statut !== 'confirme' ? `<button type="button" class="btn btn--sm btn--red" data-bo="rdv-statut" data-arg="${r.id}:confirme">Confirmer</button>` : ''}
+              ${r.statut !== 'annule' ? `<button type="button" class="btn btn--sm btn--outline" data-bo="rdv-statut" data-arg="${r.id}:annule">Annuler</button>` : ''}</td>
+        </tr>`).join('') || '<tr><td colspan="7">Aucun rendez-vous à venir.</td></tr>'}</tbody>
+      </table></div>`;
+  }
+
   const STATUTS_ADH = { nouvelle: 'Nouvelle', en_cours: 'En cours', acceptee: 'Acceptée', refusee: 'Refusée' };
   function vueAdhesions() {
     if (apercuSansConnexion() || !admin.session) return `
@@ -2637,7 +2704,7 @@
   }
 
   function rendreAdmin() {
-    const vues = { accueil: 'Tableau de bord', clients: 'Clients', adhesions: 'Demandes d\'adhésion', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', reglages: 'Ports & clients', apercu: 'Aperçu client' };
+    const vues = { accueil: 'Tableau de bord', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', reglages: 'Ports & clients', apercu: 'Aperçu client' };
     if (['produits', 'prix'].includes(bo.vue)) chargerGrilles();
     let contenu = '';
 
@@ -2835,6 +2902,7 @@
       const raccourcis = [
         ['clients', '🧑‍💼', 'Clients', 'Groupes, e-mails, connexions, CA, objectifs, référencement'],
         ['adhesions', '✋', 'Demandes d\'adhésion', 'Professionnels qui demandent un compte'],
+        ['rendezvous', '🏬', 'Rendez-vous showroom', 'Demandes de visite à confirmer'],
         ['besoins', '📦', 'Besoins clients', 'Forecasts, permanents, alertes : pour les achats'],
         ['onglets', '🗂️', 'Rayons & emplacements', 'Créer un rayon, changer sa photo, glisser les produits'],
         ['produits', '✏️', 'Fiche produit', 'Photos, pastille, PVC, prix, clients, FOB'],
@@ -2854,6 +2922,7 @@
         <div class="bo-raccourcis">${raccourcis.map(([v, ico, t, d]) => `
           <button type="button" class="bo-raccourci" data-bo="vue" data-arg="${v}"><span aria-hidden="true">${ico}</span><strong>${t}</strong><small>${d}</small></button>`).join('')}
         </div>
+        ${panneauConnecteurs()}
         <div class="panel bo-publier">
           <div><strong>📤 Catalogue du site</strong><small>${data.catalogueSupabase ? `Servi par Supabase, réservé aux comptes connectés (publié le ${esc(new Date(data.catalogueSupabase).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }))}).` : 'Aperçu : catalogue lu dans le fichier local.'} Après <code>tools/sync_erp.py</code>, publiez le nouveau fichier <code>data/catalogue-erp.json</code>.</small></div>
           ${apercuSansConnexion() ? '<span class="bo-hint">Publication possible une fois connecté avec Google, sur le site en ligne.</span>' : '<label class="btn btn--sm btn--black bo-file">⬆ Publier le catalogue<input type="file" accept="application/json,.json" data-bofile="catalogue"></label>'}
@@ -2869,6 +2938,7 @@
     if (bo.vue === 'besoins') contenu = vueBesoins();
     if (bo.vue === 'caisses') contenu = vueCaisses();
     if (bo.vue === 'adhesions') contenu = vueAdhesions();
+    if (bo.vue === 'rendezvous') contenu = vueRendezVous();
 
     if (bo.vue === 'liste') {
       const L = LISTES_ADMIN[bo.liste] || LISTES_ADMIN.enligne;
@@ -3201,6 +3271,14 @@
           toast(error ? 'Impossible' : choix === 'actif' ? 'Client réactivé' : choix === 'archive' ? 'Client archivé' : 'Règle des 36 mois rétablie');
           chargerClients(true);
         });
+        return;
+      }
+      case 'cx-maj': admin.connecteurs = null; rendreAdmin(); return;
+      case 'rdv-statut': {
+        const [id, st] = arg.split(':');
+        supabaseAdmin().then(sb => sb.from('site_rendez_vous').update({ statut: st, traite_par: admin.email, traite_le: new Date().toISOString() }).eq('id', +id))
+          .then(({ error }) => toast(error ? 'Impossible : ' + error.message : st === 'confirme' ? 'Rendez-vous confirmé' : 'Rendez-vous annulé'))
+          .finally(() => { admin.rdv = null; rendreAdmin(); });
         return;
       }
       case 'adh-statut': case 'adh-accepter': {
@@ -4593,6 +4671,72 @@
   /* ---------- Vitrine pour les visiteurs : « Devenez partenaire du leader du discount » ---------- */
   const UNIVERS_VITRINE = [['menage', 'Ménage'], ['maison', 'Maison'], ['cuisine', 'Cuisine'], ['beaute', 'Beauté'], ['textile', 'Textile'],
     ['epicerie', 'Épicerie'], ['bagagerie', 'Bagagerie'], ['bazar', 'Bazar'], ['loisirs', 'Loisirs'], ['divers', 'Divers']];
+  /** Bandeau « Prenez rendez-vous dans notre showroom » (vitrine et accueil client). */
+  function blocShowroom() {
+    return `
+        <section class="container vit-section">
+          <div class="showroom">
+            <div class="showroom__photos" aria-hidden="true">${['maison', 'cuisine', 'textile', 'loisirs'].map(r => `<span style="background-image:url('images/rayons/${r}-telephone.jpg')"></span>`).join('')}</div>
+            <div class="showroom__texte">
+              <p class="vit-sur vit-sur--rouge">Showroom</p>
+              <h2>Prenez rendez-vous dans notre showroom</h2>
+              <p>Venez voir et toucher nos produits, découvrir les nouveautés et les arrivages, et préparer vos commandes avec votre commercial.</p>
+              <ul class="showroom__infos">
+                <li>📍 ${esc(CONFIG.showroom.adresse)}</li>
+                <li>🕘 ${esc(CONFIG.showroom.horaires)}</li>
+              </ul>
+              <a href="#/showroom" class="btn btn--red vit-btn">Prendre rendez-vous</a>
+            </div>
+          </div>
+        </section>`;
+  }
+
+  function pageShowroom() {
+    const demain = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+    const max = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10);
+    const c = compte.etat === 'connecte' ? data.client : null;
+    const champ = (id, label, type = 'text', attrs = '') => `<label class="adh-champ"><span>${label}</span><input id="rdv-${id}" name="${id}" type="${type}" ${attrs}></label>`;
+    app.innerHTML = `
+      <div class="container">
+        <div class="cli-login adh">
+          <p class="vit-sur vit-sur--rouge">Showroom Jonas</p>
+          <h1>Prendre rendez-vous</h1>
+          <p>📍 ${esc(CONFIG.showroom.adresse)}<br>🕘 ${esc(CONFIG.showroom.horaires)}</p>
+          <form id="rdv-form" class="adh__form" novalidate>
+            <div class="adh__duo adh__duo--egal">${champ('jour', 'Date souhaitée *', 'date', `required min="${demain}" max="${max}"`)}
+              <label class="adh-champ"><span>Créneau *</span><select id="rdv-creneau" name="creneau"><option value="matin">Matin</option><option value="apres-midi">Après-midi</option></select></label></div>
+            ${champ('societe', 'Société *', 'text', `required maxlength="120" autocomplete="organization" value="${esc(c?.nom || '')}"`)}
+            ${champ('contact', 'Nom et prénom *', 'text', 'required maxlength="120" autocomplete="name"')}
+            ${champ('email', 'E-mail *', 'email', `required maxlength="160" autocomplete="email" value="${esc(compte.email || '')}"`)}
+            ${champ('telephone', 'Téléphone', 'tel', 'maxlength="30" autocomplete="tel"')}
+            ${champ('personnes', 'Nombre de personnes', 'number', 'min="1" max="20" value="1" inputmode="numeric"')}
+            <label class="adh-champ"><span>Ce que vous souhaitez voir</span><textarea id="rdv-message" name="message" rows="3" maxlength="2000" placeholder="Rayons, nouveautés, arrivages…"></textarea></label>
+            <label class="adh-piege" aria-hidden="true">Ne pas remplir <input name="piege" tabindex="-1" autocomplete="off"></label>
+            <button type="submit" class="btn btn--red btn--block">Demander mon rendez-vous</button>
+            <p class="cli-login__aide">Nous vous confirmons le rendez-vous par e-mail ou par téléphone.</p>
+          </form>
+          <a href="#/" class="adh__retour">← Retour à l'accueil</a>
+        </div>
+      </div>`;
+    $('#rdv-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = new FormData(e.target), v = k => (f.get(k) || '').toString().trim();
+      if (!v('jour') || v('societe').length < 2 || v('contact').length < 2 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('email'))) return toast('Merci de choisir une date et de remplir la société, votre nom et un e-mail valide');
+      const bouton = e.target.querySelector('button[type=submit]'); bouton.disabled = true;
+      try {
+        const headers = { apikey: CONFIG.supabase.cle, 'Content-Type': 'application/json' };
+        if (compte.jeton) headers.Authorization = 'Bearer ' + compte.jeton;
+        const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/demande_rendez_vous', { method: 'POST', headers,
+          body: JSON.stringify({ p_societe: v('societe'), p_contact: v('contact'), p_email: v('email'), p_jour: v('jour'), p_creneau: v('creneau'),
+            p_telephone: v('telephone') || null, p_personnes: v('personnes') === '' ? null : +v('personnes'), p_message: v('message') || null, p_piege: v('piege') || null }) });
+        const j = r.ok ? await r.json() : { ok: false, erreur: 'Service indisponible, réessayez plus tard.' };
+        if (!j.ok) throw new Error(j.erreur);
+        const jour = new Date(v('jour') + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+        e.target.outerHTML = `<p class="cli-login__ok">✅ Demande reçue pour le <strong>${esc(jour)}</strong> (${v('creneau') === 'matin' ? 'matin' : 'après-midi'}). Nous vous confirmons le rendez-vous rapidement.</p>`;
+      } catch (err) { bouton.disabled = false; toast(err.message || 'Envoi impossible'); }
+    });
+  }
+
   function pageVitrine() {
     const cta = (cls = '') => `<div class="vit-cta ${cls}"><a href="#/adhesion" class="btn btn--red vit-btn">Devenir partenaire</a><a href="#/compte" class="btn vit-btn vit-btn--ligne">Déjà client ? Se connecter</a></div>`;
     app.innerHTML = `
@@ -4630,6 +4774,8 @@
           <h2>Tout pour remplir vos rayons</h2>
           <div class="vit-univers">${UNIVERS_VITRINE.map(([id, nom]) => `<a href="#/adhesion" class="vit-univers__carte" style="background-image:url('images/rayons/${id}-telephone.jpg')"><strong>${nom}</strong></a>`).join('')}</div>
         </section>
+
+        ${blocShowroom()}
 
         <section class="container vit-section">
           <h2>Ouvrir votre compte, c'est simple</h2>
@@ -4761,7 +4907,7 @@
     let pageProduits = false;
 
     if (accesFerme() && seg[0] !== 'admin') {
-      if (seg[0] === 'adhesion') pageAdhesion(); else if (seg[0] === 'compte' || compte.etat !== 'anonyme') pageConnexionClient(); else pageVitrine();
+      if (seg[0] === 'adhesion') pageAdhesion(); else if (seg[0] === 'showroom') pageShowroom(); else if (seg[0] === 'compte' || compte.etat !== 'anonyme') pageConnexionClient(); else pageVitrine();
       window.scrollTo(0, 0);
       return;
     }
@@ -4778,6 +4924,7 @@
       case 'reliquats': pageReliquats(); break;
       case 'import': pageImport(); break;
       case 'compte': pageCompte(); break;
+      case 'showroom': pageShowroom(); break;
       case 'admin': pageAdmin(); break;
       case 'stats': prixMasques() ? pageConnexionClient() : pageStats(); pageProduits = true; break;
       case 'arrivages': pageArrivages(params.get('m')); pageProduits = true; break;
@@ -5125,9 +5272,8 @@
 
   async function appelRpc(nom, delai) {
     // Stock et photos réservés aux comptes connectés : jeton de session à jour (renouvelé par Supabase)
-    const jeton = compte.jeton ? (await jetonSession()) || compte.jeton : null;
+    const jeton = compte.jeton; // renouvelé une fois par passage (rafraichirDirect)
     if (!jeton) throw new Error('non connecté');
-    compte.jeton = jeton;
     const ctrl = new AbortController(); const minuterie = setTimeout(() => ctrl.abort(), delai);
     try {
       const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/' + nom, { method: 'POST', signal: ctrl.signal, cache: 'no-store',
@@ -5187,9 +5333,11 @@
   async function rafraichirDirect() {
     if (document.hidden) return; // onglet en arrière-plan : on rattrape au retour
     dernierRafraichissement = Date.now();
-    const [s, ph] = await Promise.all([majStockEnDirect(), majPhotosEnDirect()]);
-    const sig = signer([s, ph]);
-    if (s == null && ph == null) return;
+    // Session renouvelée une seule fois (Supabase prolonge le jeton, valable 1 h)
+    if (compte.jeton) compte.jeton = (await jetonSession()) || compte.jeton;
+    const [s, ph, ar, hi, px] = await Promise.all([majStockEnDirect(), majPhotosEnDirect(), majArrivagesEnDirect(), majHistoriqueEnDirect(), majPrixEnDirect()]);
+    const sig = signer([s, ph, ar, hi, px]);
+    if ([s, ph, ar, hi, px].every(v => v == null)) return;
     if (sig === signatureDirect) return;
     signatureDirect = sig;
     appliquerReglages();
@@ -5200,6 +5348,28 @@
     const y = window.scrollY;
     router();
     window.scrollTo(0, y);
+  }
+  /** Arrivages (lea_arrivages, mis à jour chaque jour par Léa). Renvoie une signature, ou null. */
+  async function majArrivagesEnDirect() {
+    const j = await rpcConnecte('arrivages_site');
+    if (!j?.arrivages) return null;
+    data.produits.forEach(p => { p.arrivage = j.arrivages[p.ref] || undefined; });
+    data.arrivagesMaj = j.majLe;
+    return Object.entries(j.arrivages).map(([r, a]) => r + a.date + a.qte).join().length + ':' + Object.keys(j.arrivages).length;
+  }
+  /** Commandes du client (lea_commandes, mises à jour toutes les 30 min en journée). */
+  async function majHistoriqueEnDirect() {
+    if (!data.historiqueErp) return null;
+    await appliquerHistorique(clientApercu?.numClient || null);
+    return historique.length + ':' + (historique[historique.length - 1]?.numero || '');
+  }
+  /** Prix du groupe du client (lea_prix, mis à jour chaque matin). */
+  async function majPrixEnDirect() {
+    if (compte.etat !== 'connecte') return null;
+    const j = await rpcConnecte('mon_compte');
+    if (!j?.reconnu || j.bloque || !j.prix) return null;
+    compte.prix = j.prix; appliquerPrixClient();
+    return Object.values(j.prix).reduce((t, v) => t + +v, 0).toFixed(2);
   }
   let dernierRafraichissement = Date.now();
   function demarrerRafraichissementDirect(sigInitiale) {

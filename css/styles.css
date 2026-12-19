@@ -1870,3 +1870,27 @@ body.is-public main { padding-bottom: 32px; }
 .bo-publier { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
 .bo-publier > div { display: grid; gap: 4px; max-width: 760px; }
 .bo-publier small { color: var(--gris-texte); }
+
+/* Showroom */
+.showroom { display: grid; grid-template-columns: 1fr; border-radius: 20px; overflow: hidden; background: var(--noir); color: var(--blanc); }
+@media (min-width: 860px) { .showroom { grid-template-columns: 1fr 1fr; } }
+.showroom__photos { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; min-height: 240px; }
+.showroom__photos span { background-size: cover; background-position: center; }
+.showroom__texte { padding: 28px; display: grid; gap: 12px; align-content: center; }
+.showroom__texte h2 { font-family: var(--font-titre); font-size: clamp(26px, 3.6vw, 38px); margin: 0; line-height: 1.1; }
+.showroom__texte p { opacity: .88; line-height: 1.5; }
+.showroom__infos { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; font-weight: 700; }
+.showroom__texte .btn { justify-self: start; }
+.showroom-mini { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; padding: 14px 18px; border-radius: 14px; background: #F6F6F4; border: 1px solid var(--bordure); }
+.adh__duo--egal { grid-template-columns: 1fr 1fr; }
+@media (max-width: 420px) { .adh__duo--egal { grid-template-columns: 1fr; } }
+/* Connecteurs (admin) */
+.bo-connecteurs ul { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.cx { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--bordure); }
+.cx > span { grid-row: span 2; font-size: 22px; }
+.cx small { grid-column: 2; color: var(--gris-texte); }
+.cx b { grid-row: 1 / span 2; grid-column: 3; font-size: 12px; padding: 4px 8px; border-radius: 999px; }
+.cx--ok b { background: #E3F5E6; color: #1B7A35; }
+.cx--retard b { background: #FFF1D6; color: #8A5A00; }
+.cx--ko b { background: #FDE2DE; color: var(--rouge); }
+.bo-connecteurs .bo-h2 { display: flex; align-items: center; gap: 10px; }

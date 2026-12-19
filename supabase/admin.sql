@@ -374,3 +374,12 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     (bouton « Publier le catalogue » du tableau de bord, fichier data/catalogue-erp.json de tools/sync_erp.py).
 --     Le premier chargement (3 955 articles, 18/12/2026) a été fait par une fonction provisoire à jeton, supprimée ensuite.
 -- =========================================================
+
+-- =========================================================
+-- 18. Catalogue vivant, connecteurs, showroom (migration « site_catalogue_vivant_connecteurs_rdv »)
+--     catalogue_site() fusionne à chaque appel la dernière publication avec lea_articles (désignation, EAN,
+--     colisage, stock), lea_pvttc (PVC) et lea_prix (MAA26, équipe seulement) ; les articles en stock chez Léa
+--     absents de la publication sont ajoutés automatiquement (« nouveauLea »).
+--     admin_etat_connecteurs() : dernière exécution des connecteurs de Léa (lea_sync_log), photos, tâches du site.
+--     site_rendez_vous + demande_rendez_vous(...) : demandes de visite du showroom (public), gérées dans l'admin.
+-- =========================================================
