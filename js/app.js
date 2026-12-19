@@ -17,7 +17,7 @@
     // Numéro WhatsApp du commercial, au format international sans « + » (ex. 33612345678).
     numeroWhatsApp: '[NUMÉRO]',
     // Groupes de clients (catégories ERP) qui voient la marge magasin ; modifiable dans l'admin
-    categoriesAvecMarge: ['1MGSA', '2CGSA', '4BOOM'],
+    categoriesAvecMarge: ['1MGSA', '2CGSA', '4BOOM', 'BOM25'],
     // Rayons qui ont une bannière photo (images/rayons/<id>-ordinateur.jpg et -telephone.jpg, voir tools/bannieres_rayons.py)
     bannieresRayons: ['menage', 'maison', 'cuisine', 'beaute', 'textile', 'epicerie', 'bagagerie', 'bazar', 'loisirs', 'divers'],
     // Photos HD de secours quand les photos Supabase sont bloquées (aperçu claude.ai) : voir tools/photos_apercu.py
