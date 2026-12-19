@@ -314,3 +314,24 @@ grant execute on function public.admin_caisse_statut(bigint, text) to authentica
 
 -- 12. Stock du soir pour le site (migration « site_stock_du_jour ») : fonction publique stock_du_jour()
 --     → { stock_au, stock: { référence: stock disponible } }, lue par le site à chaque ouverture. Aucun prix.
+
+-- =========================================================
+-- 13. Photos du jour (lecture publique, sans prix)
+--     Migration « site_photos_du_jour » : chemins des photos de lea_photos,
+--     triés par rang, limités aux références de lea_articles.
+--     Le site les lit au démarrage (CONFIG.photosEnDirect) et garde les photos
+--     du fichier si Supabase ne répond pas.
+-- =========================================================
+create or replace function public.photos_du_jour()
+returns json language sql stable security definer set search_path = public as $$
+  select json_build_object(
+    'maj', (select max(updated_at) from public.lea_photos),
+    'photos', coalesce((
+      select json_object_agg(reference, chemins) from (
+        select ph.reference, json_agg(ph.path order by ph.rang, ph.path) chemins
+        from public.lea_photos ph
+        where ph.reference in (select a.reference from public.lea_articles a)
+        group by ph.reference) t), '{}'::json));
+$$;
+revoke all on function public.photos_du_jour() from public;
+grant execute on function public.photos_du_jour() to anon, authenticated;

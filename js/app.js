@@ -45,6 +45,8 @@
     sourceArrivages: 'data/arrivages.json',
     // Stock du soir lu en direct dans Supabase (fonction stock_du_jour, sans aucun prix)
     stockEnDirect: true,
+    // Photos lues en direct dans Supabase (fonction photos_du_jour, table lea_photos)
+    photosEnDirect: true,
     // Adresse qui reçoit les exports de caisse envoyés automatiquement par les clients (à créer, voir docs/SORTIES-CAISSE.md)
     emailSortiesCaisse: 'caisse@jonas-france.com',
     // Connexion administrateur : Supabase Auth (Google) + fonctions réservées (supabase/admin.sql)
@@ -4667,6 +4669,31 @@
         data.stockEnDirect = n;
       } catch (err) {
         console.warn('Stock en direct indisponible : stock du fichier conservé.', err);
+      }
+    }
+    // Photos en direct depuis Supabase (table lea_photos, copiées du Drive par Léa) ;
+    // si Supabase ne répond pas, on garde les photos du fichier.
+    if (CONFIG.photosEnDirect) {
+      try {
+        const ctrl = new AbortController(); const minuterie = setTimeout(() => ctrl.abort(), 8000);
+        const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/photos_du_jour', { method: 'POST', signal: ctrl.signal,
+          headers: { apikey: CONFIG.supabase.cle, 'Content-Type': 'application/json' }, body: '{}' });
+        clearTimeout(minuterie);
+        if (!r.ok) throw new Error(r.status);
+        const j = await r.json(), photos = j.photos || {};
+        const urlPhoto = chemin => CONFIG.supabase.url + '/storage/v1/render/image/public/lea-photos/'
+          + chemin.split('/').map(encodeURIComponent).join('/') + '?width=1000&resize=contain';
+        let n = 0;
+        data.produits.forEach(p => {
+          const chemins = photos[p.ref];
+          if (!chemins) return;
+          const locales = (p.photos || []).filter(x => !/lea-photos\//.test(x));
+          p.photos = [...locales, ...chemins.map(urlPhoto)];
+          delete p.photo; n++;
+        });
+        data.photosEnDirect = n; data.photosMaj = j.maj;
+      } catch (err) {
+        console.warn('Photos en direct indisponibles : photos du fichier conservées.', err);
       }
     }
     produitsParRef = new Map(data.produits.map(p => [p.ref, p]));
