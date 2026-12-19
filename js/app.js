@@ -3656,6 +3656,7 @@
         <div class="page-head bo-top">
           <div><h1>Espace administrateur</h1><p>Produits, photos, prix, clients, rayons et FOB.${admin.email && !apercuSansConnexion() ? ` · Connecté : ${esc(admin.email)} <button type="button" class="bo-link" data-bo="deconnexion">se déconnecter</button>` : ''}</p></div>
           <div class="bo-top__act">
+            <a href="#/admin/sourcing" class="btn btn--sm btn--red">📱 Sourcing rapide</a>
             <button type="button" class="btn btn--sm btn--black" data-bo="xl-export">⬇ Exporter (Excel / PDF)</button>
             <label class="btn btn--sm btn--black bo-file">⬆ Importer un Excel<input type="file" accept=".xlsx,.xls,.csv" data-bofile="excel"></label>
             <button type="button" class="btn btn--sm btn--outline" data-bo="telecharger">Télécharger les réglages</button>
@@ -4071,6 +4072,7 @@
           <div class="panel__row">
             <button type="button" class="btn btn--red" data-bo="fob-enregistrer">💾 Enregistrer</button>
             <button type="button" class="btn btn--outline" data-bo="fob-nouveau">+ Nouveau</button>
+            <a href="#/admin/sourcing" class="btn btn--black">📱 Sourcing rapide (téléphone)</a>
             ${existe ? `<button type="button" class="btn btn--black" data-bo="prod-edit" data-arg="${esc(f.reference)}">✨ Photos & image IA (pack à la marque)</button>` : ''}
           </div>
         </div>
@@ -4095,6 +4097,138 @@
         </div>
       </div>`;
   }
+  /* ---------- Sourcing rapide depuis le téléphone (#/admin/sourcing) ----------
+     Photo prise avec l'appareil, quelques champs, référence automatique : le produit part dans Direct Usine (site_fob).
+     Port, saison, thématique, rayon, fournisseur et délai sont gardés d'un produit à l'autre. */
+  const sourcing = { photos: [], enCours: false, dernier: null };
+  const CLE_SOURCING = 'jonas-sourcing';
+  const memoSourcing = () => { try { return JSON.parse(localStorage.getItem(CLE_SOURCING) || '{}'); } catch { return {}; } };
+  const refAuto = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `FOB_S${String(d.getFullYear()).slice(2)}${p(d.getMonth() + 1)}${p(d.getDate())}_${Math.random().toString(36).slice(2, 6).toUpperCase()}`; };
+  /** Photo réduite à 1600 px (JPEG) avant envoi : rapide même en 4G. */
+  function reduirePhoto(fichier, max = 1600) {
+    return new Promise((ok, ko) => {
+      const img = new Image(), url = URL.createObjectURL(fichier);
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        c.toBlob(b => b ? ok(b) : ko(new Error('photo illisible')), 'image/jpeg', 0.82);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); ko(new Error('photo illisible')); };
+      img.src = url;
+    });
+  }
+  function pageSourcing() {
+    if (admin.ok !== true) {
+      app.innerHTML = '<div class="container"><div class="empty"><strong>Vérification de l\'accès…</strong></div></div>';
+      verifierAdmin().then(ok => { if (!location.hash.startsWith('#/admin/sourcing')) return; if (ok) pageSourcing(); else pageConnexionAdmin(); });
+      return;
+    }
+    const m = memoSourcing();
+    if (sourcing.dernier) {
+      const d = sourcing.dernier;
+      app.innerHTML = `<div class="container src">
+        <div class="src__ok"><span>✓</span><strong>${esc(d.designation)}</strong><small>Ajouté au Direct Usine · ${esc(d.reference)}</small>${d.alerte ? `<p class="bo-warn">${esc(d.alerte)}</p>` : ''}</div>
+        <button type="button" class="btn btn--red btn--block src__gros" id="src-autre">📷 Ajouter un autre produit</button>
+        <a href="#/produit/${encodeURIComponent(d.reference)}" class="btn btn--outline btn--block">Voir la fiche</a>
+        <button type="button" class="btn btn--black btn--block" id="src-ia">✨ Créer le pack à ma marque (IA)</button>
+        <a href="#/admin" class="btn btn--outline btn--block">Retour à l'admin</a>
+      </div>`;
+      $('#src-autre').addEventListener('click', () => { sourcing.dernier = null; sourcing.photos = []; pageSourcing(); });
+      $('#src-ia').addEventListener('click', () => { bo.vue = 'produits'; bo.ref = d.reference; bo.ancre = 'bo-s-ia'; ia.preset = 'pack_marque'; sourcing.dernier = null; location.hash = '#/admin'; });
+      return;
+    }
+    const opt = (l, v) => l.map(x => `<option value="${esc(x)}" ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
+    app.innerHTML = `
+      <div class="container src">
+        <div class="src__tete"><a href="#/admin" class="src__retour" aria-label="Retour à l'admin">←</a><h1>Sourcing rapide</h1><span>Direct Usine</span></div>
+        <form id="src-form" autocomplete="off">
+          <label class="src__photo">
+            <input type="file" id="src-fichier" accept="image/*" capture="environment" multiple hidden>
+            <span class="src__photo-btn">📷 <strong>Prendre une photo</strong><small>ou choisir dans la galerie · plusieurs possibles</small></span>
+          </label>
+          <div class="src__vignettes" id="src-vignettes"></div>
+          <label class="src__champ">Désignation *<input name="designation" required placeholder="ex. Seau pliable 10 L" enterkeyhint="next"></label>
+          <div class="src__2">
+            <label class="src__champ">Prix FOB ($ / pce) *<input name="prix_fob" inputmode="decimal" required placeholder="0,85"></label>
+            <label class="src__champ">Pièces / carton<input name="pieces_colis" inputmode="numeric" placeholder="48"></label>
+          </div>
+          <p class="src__lab">Carton (cm) <small id="src-vol"></small></p>
+          <div class="src__3">
+            <input name="L" inputmode="decimal" placeholder="Long." aria-label="Longueur du carton (cm)">
+            <input name="l" inputmode="decimal" placeholder="Larg." aria-label="Largeur du carton (cm)">
+            <input name="H" inputmode="decimal" placeholder="Haut." aria-label="Hauteur du carton (cm)">
+          </div>
+          <div class="src__2">
+            <label class="src__champ">MOQ (cartons)<input name="moq" inputmode="numeric" placeholder="—"></label>
+            <label class="src__champ">Délai de chargement (jours)<input name="delai_jours" inputmode="numeric" value="${esc(m.delai_jours ?? '')}" placeholder="ex. 30"></label>
+          </div>
+          <div class="src__2">
+            <label class="src__champ">Port<input name="port" list="dl-src-ports" value="${esc(m.port || '')}" placeholder="ex. Ningbo"></label>
+            <label class="src__champ">Rayon<select name="rayon">${RAYONS_ERP.map(r => `<option value="${r.id}" ${r.id === (m.rayon || 'divers') ? 'selected' : ''}>${esc(r.nom)}</option>`).join('')}</select></label>
+          </div>
+          <div class="src__2">
+            <label class="src__champ">Saison<select name="saison"><option value="">—</option>${opt(CONFIG.saisonsFob, m.saison)}</select></label>
+            <label class="src__champ">Thématique<select name="thematique"><option value="">—</option>${opt(CONFIG.thematiquesFob, m.thematique)}</select></label>
+          </div>
+          <label class="src__champ">Marque<input name="marque" list="dl-src-marques" value="${esc(m.marque || '')}" placeholder="ex. ULTRAnet"></label>
+          <label class="src__champ">Fournisseur <small>(interne, jamais montré aux clients)</small><input name="fournisseur" value="${esc(m.fournisseur || '')}" placeholder="Usine, stand, contact"></label>
+          <label class="src__champ">Note <small>(interne)</small><textarea name="note" rows="2" placeholder="Prix cible, couleurs, remarque…"></textarea></label>
+          <details class="src__plus"><summary>Plus d'options</summary>
+            <label class="src__champ">Référence<input name="reference" value="${esc(refAuto())}"></label>
+            <label class="src__champ">EAN<input name="ean" inputmode="numeric"></label>
+            <label class="src__champ">Prix 20' complet ($ / pce)<input name="prix_20" inputmode="decimal"></label>
+            <label class="src__champ">Description<textarea name="description" rows="2"></textarea></label>
+          </details>
+          <datalist id="dl-src-ports">${data.fob.ports.map(x => `<option value="${esc(x.nom)}">`).join('')}</datalist>
+          <datalist id="dl-src-marques">${marquesConnues().map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+          <button type="submit" class="btn btn--red btn--block src__gros" id="src-ok">✓ Ajouter au Direct Usine</button>
+          ${!admin.session ? '<p class="bo-hint">Aperçu : le produit est gardé dans ce navigateur, les photos ne sont pas envoyées.</p>' : ''}
+        </form>
+      </div>`;
+    const form = $('#src-form');
+    const vignettes = () => { $('#src-vignettes').innerHTML = sourcing.photos.map((p, i) => `<span class="src__vig"><img src="${p.apercu}" alt=""><button type="button" data-src-suppr="${i}" aria-label="Retirer la photo">×</button></span>`).join(''); };
+    vignettes();
+    $('#src-fichier').addEventListener('change', async e => {
+      for (const f of [...e.target.files]) { try { const b = await reduirePhoto(f); sourcing.photos.push({ blob: b, apercu: URL.createObjectURL(b) }); } catch { toast('Photo illisible'); } }
+      e.target.value = ''; vignettes();
+    });
+    $('#src-vignettes').addEventListener('click', e => { const b = e.target.closest('[data-src-suppr]'); if (b) { sourcing.photos.splice(+b.dataset.srcSuppr, 1); vignettes(); } });
+    const majVolume = () => { const v = ['L', 'l', 'H'].map(k => +String(form[k].value).replace(',', '.')); $('#src-vol').textContent = v.every(x => x > 0) ? `= ${(v[0] * v[1] * v[2] / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 4 })} m³` : ''; };
+    ['L', 'l', 'H'].forEach(k => form[k].addEventListener('input', majVolume));
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (sourcing.enCours) return;
+      const v = Object.fromEntries(new FormData(form).entries());
+      const dims = ['L', 'l', 'H'].map(k => +String(v[k] || '').replace(',', '.'));
+      if (!(+String(v.prix_fob).replace(',', '.') > 0)) return toast('Prix FOB obligatoire');
+      sourcing.enCours = true; const bouton = $('#src-ok'); bouton.disabled = true; bouton.textContent = '⏳ Enregistrement…';
+      try {
+        const reference = String(v.reference || refAuto()).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '_');
+        let photos = [], alerte = '';
+        if (admin.session && sourcing.photos.length) {
+          const sb = await supabaseAdmin();
+          for (const [i, ph] of sourcing.photos.entries()) {
+            const chemin = `${reference}/${i + 1}-${Date.now()}.jpg`;
+            const { error } = await sb.storage.from('site-fob').upload(chemin, ph.blob, { contentType: 'image/jpeg', upsert: false });
+            if (error) { alerte = 'Photo non envoyée : ' + error.message; continue; }
+            photos.push(sb.storage.from('site-fob').getPublicUrl(chemin).data.publicUrl);
+          }
+        }
+        const ligne = { ...nettoyerFob({ ...v, reference, photos, volume_carton: dims.every(x => x > 0) ? Math.round(dims[0] * dims[1] * dims[2] / 1e6 * 10000) / 10000 : null }),
+          cree_par: admin.email || null };
+        const err = await enregistrerFob([ligne]);
+        if (err) alerte = (alerte ? alerte + ' · ' : '') + 'Supabase : ' + err;
+        try { localStorage.setItem(CLE_SOURCING, JSON.stringify({ port: v.port, rayon: v.rayon, saison: v.saison, thematique: v.thematique, fournisseur: v.fournisseur, marque: v.marque, delai_jours: v.delai_jours })); } catch { /* facultatif */ }
+        sauverPresentation();
+        sourcing.photos.forEach(p => URL.revokeObjectURL(p.apercu)); sourcing.photos = [];
+        sourcing.dernier = { reference, designation: ligne.designation || reference, alerte };
+        window.scrollTo(0, 0); pageSourcing();
+      } catch (er) { toast('Enregistrement impossible : ' + er.message); bouton.disabled = false; bouton.textContent = '✓ Ajouter au Direct Usine'; }
+      finally { sourcing.enCours = false; }
+    });
+  }
+
   /** Ligne propre pour site_fob (nombres, port, photos). */
   function nettoyerFob(r) {
     const num = v => { const x = +String(v ?? '').replace(',', '.').replace(/[^\d.]/g, ''); return Number.isFinite(x) && String(v ?? '').trim() !== '' ? x : null; };
@@ -4107,7 +4241,9 @@
       volume_carton: num(r.volume_carton), moq: num(r.moq) != null ? Math.round(num(r.moq)) : null,
       saison: String(r.saison || '').trim() || null, thematique: String(r.thematique || '').trim() || null,
       delai_jours: num(r.delai_jours) != null ? Math.round(num(r.delai_jours)) : null,
-      photos: photos.map(x => x.trim()).filter(x => /^https:\/\//.test(x)), description: String(r.description || '').trim() || null, actif: true, maj: new Date().toISOString() };
+      photos: photos.map(x => x.trim()).filter(x => /^https:\/\//.test(x)), description: String(r.description || '').trim() || null,
+      ...(r.fournisseur != null ? { fournisseur: String(r.fournisseur).trim() || null } : {}), ...(r.note != null ? { note: String(r.note).trim() || null } : {}),
+      actif: true, maj: new Date().toISOString() };
   }
   /** Enregistre des lignes FOB : navigateur + Supabase, puis intégration au catalogue. Les champs vides ne remplacent pas l'existant. */
   async function enregistrerFob(lignes) {
@@ -6063,7 +6199,7 @@
       case 'import': pageImport(); break;
       case 'compte': pageCompte(); break;
       case 'showroom': pageShowroom(); break;
-      case 'admin': pageAdmin(); break;
+      case 'admin': if (seg[1] === 'sourcing') pageSourcing(); else pageAdmin(); break;
       case 'stats': prixMasques() ? pageConnexionClient() : pageStats(); pageProduits = true; break;
       case 'pret-a-charger': pagePretACharger(); pageProduits = true; break;
       case 'arrivages': if (arrivagesVisibles()) { pageArrivages(params.get('m')); pageProduits = true; } else pageIntrouvable(); break;

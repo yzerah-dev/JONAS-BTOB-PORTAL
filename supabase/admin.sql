@@ -445,3 +445,9 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     délai de chargement, photos). fob_site() les renvoie aux comptes reconnus. Délai ≤ 30 j = « Prêt à charger ».
 --     Fonction Edge generer-image (v2) : préréglage « pack_marque » (emballage redessiné à la marque choisie, logo facultatif).
 -- =========================================================
+
+-- =========================================================
+-- 28. Sourcing depuis le téléphone (migration « sourcing_mobile ») : #/admin/sourcing
+--     site_fob + colonnes internes fournisseur, note, cree_par (non renvoyées par fob_site) ;
+--     bucket public « site-fob » pour les photos, écriture réservée aux administrateurs (est_admin()).
+-- =========================================================
