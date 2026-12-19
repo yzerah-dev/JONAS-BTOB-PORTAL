@@ -123,7 +123,7 @@
     return n == null ? '<span class="prix-na">Prix sur demande</span>' : `${fmtEuro.format(n)}<small>/pce</small>`;
   }
   /** Prix masqués aux visiteurs non connectés (sauf administrateur et aperçu admin). */
-  const prixMasques = () => !['connecte', 'admin'].includes(compte.etat) && !apercuSansConnexion() && !clientApercu;
+  const prixMasques = () => !['connecte', 'admin'].includes(compte.etat) && !apercuSansConnexion() && !apercuClient() && !clientApercu;
   /** Bloc d'achat d'un visiteur : invitation à se connecter. */
   const blocConnexionPrix = () => `
           <div class="buy buy--single"><a class="buy-login" href="#/compte">🔒 <span><strong>Connectez-vous pour voir vos prix</strong><small>et commander en colis ou palette</small></span></a></div>`;
@@ -618,7 +618,7 @@
     data.prixClient = n;
   }
   /** Site fermé : sans connexion (client reconnu ou équipe Jonas), on ne montre que la connexion et la demande d'adhésion. */
-  const accesFerme = () => !['connecte', 'admin'].includes(compte.etat) && !apercuSansConnexion();
+  const accesFerme = () => !['connecte', 'admin'].includes(compte.etat) && !apercuSansConnexion() && !apercuClient();
   async function connexionClient(mode, email) {
     const sb = await supabaseAdmin();
     const retour = location.origin + location.pathname + '?connexion=1';
@@ -2153,6 +2153,7 @@
      puis connexion Google. Seuls les e-mails actifs de lea_admins passent (fonction est_admin). */
   const admin = { sb: null, session: null, ok: null, email: null };
   const apercuSansConnexion = () => !!window.JONAS_APERCU_ADMIN; // aperçu privé claude.ai uniquement
+  const apercuClient = () => !!window.JONAS_APERCU_CLIENT; // aperçu client claude.ai : client de démonstration « connecté »
   async function supabaseAdmin() {
     if (admin.sb) return admin.sb;
     if (!window.supabase?.createClient) await new Promise((ok, ko) => {
@@ -4673,7 +4674,7 @@
 
   /* ---------- Espace client ---------- */
   function pageCompte() {
-    if (compte.etat !== 'connecte') return pageConnexionClient();
+    if (compte.etat !== 'connecte' && !apercuClient()) return pageConnexionClient();
     const c = data.client;
     app.innerHTML = `
       <div class="container">
