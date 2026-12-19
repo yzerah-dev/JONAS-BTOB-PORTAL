@@ -1951,3 +1951,18 @@ body.is-public main { padding-bottom: 32px; }
 .pdate--ok { border-color: #2BA35A; background: #EAF6EE; }
 .pdate--ok label { color: #1E7A3D; }
 .pdate--info { display: flex; align-items: center; gap: 8px; color: var(--gris-texte); }
+/* Créneau horaire et hayon (obligatoires) */
+.pdate__titre { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0; }
+.pdate__titre strong { font-size: 14px; }
+.pdate__lib { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.pdate__ok { font-style: normal; color: #1E7A3D; font-weight: 900; }
+.pdate--ok .pdate__titre strong { color: #1E7A3D; }
+.pdate__err { color: var(--rouge) !important; font-weight: 700; }
+.pcreneau { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.pcreneau label { display: inline-flex; align-items: center; gap: 6px; }
+.pcreneau select { font: inherit; font-size: 15px; padding: 6px 8px; border: 1.5px solid var(--bordure); border-radius: 6px; background: var(--blanc); color: var(--noir); }
+.pcreneau select.is-vide, .pdate--a-faire input[type=date]:invalid, .pdate--a-faire input[type=date][value=""] { border-color: var(--jaune); }
+.phayon { display: flex; gap: 8px; flex-wrap: wrap; }
+.phayon button { font: inherit; font-weight: 700; font-size: 13px; padding: 8px 14px; border-radius: 999px; border: 1.5px solid var(--noir); background: var(--blanc); color: var(--noir); cursor: pointer; }
+.phayon button[aria-checked="true"] { background: var(--noir); color: var(--blanc); }
+.pdate--ok .pcreneau label { color: var(--noir); }

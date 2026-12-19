@@ -24,6 +24,8 @@
     francoDefaut: 1500,
     // Délai de livraison : au plus tôt J+5 jours ouvrés après la validation du panier (ou après l'arrivée pour un panier arrivage)
     delaiLivraisonOuvres: 5,
+    // Créneau de livraison proposé au client (heure minimale et maximale, par pas de 30 min)
+    heuresLivraison: { de: '06:00', a: '20:00' },
     // Rayons qui ont une bannière photo (images/rayons/<id>-ordinateur.jpg et -telephone.jpg, voir tools/bannieres_rayons.py)
     bannieresRayons: ['menage', 'maison', 'cuisine', 'beaute', 'textile', 'epicerie', 'bagagerie', 'bazar', 'loisirs', 'divers'],
     // Photos HD de secours quand les photos Supabase sont bloquées (aperçu claude.ai) : voir tools/photos_apercu.py
@@ -228,6 +230,13 @@
        après l'arrivée (date à confirmer si l'arrivée n'est pas datée).
      Chaque panier est une livraison : il doit atteindre le franco du groupe du client et se valide séparément. */
   const datesLivraison = new Map(); // clé de panier → date ISO de livraison choisie et validée par le client
+  const creneaux = new Map();       // clé de panier → { debut: 'HH:MM', fin: 'HH:MM', hayon: true | false } (choix obligatoires)
+  /** Créneau complet : heure minimale < heure maximale et hayon renseigné (oui ou non). */
+  function creneauValide(k) {
+    const c = creneaux.get(k) || {};
+    return { ...c, heures: !!(c.debut && c.fin && c.debut < c.fin), hayonOk: typeof c.hayon === 'boolean' };
+  }
+  const libelleCreneau = c => `${c.debut ? c.debut.replace(':', 'h') : '?'}–${c.fin ? c.fin.replace(':', 'h') : '?'}${typeof c.hayon === 'boolean' ? ` · hayon ${c.hayon ? 'oui' : 'non'}` : ''}`;
   let panierActif = null;           // onglet affiché dans le tiroir
   const isoLocal = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const aujourdhui = () => isoLocal(new Date());
@@ -295,7 +304,8 @@
       const montant = Math.round(g.montant * 100) / 100, min = dateMinPanier(g.cle), date = dateValidee(g.cle);
       const manque = Math.max(0, Math.round((franco - montant) * 100) / 100);
       // Validable : franco atteint et date choisie (sauf arrivée non datée : date confirmée par le commercial)
-      return { ...g, montant, manque, min, date, pret: !manque && (date || !min) };
+      const cr = creneauValide(g.cle);
+      return { ...g, montant, manque, min, date, creneau: cr, pret: !manque && !!(date || !min) && cr.heures && cr.hayonOk };
     });
   }
 
@@ -761,8 +771,8 @@
   function sauverPanier() {
     if (!panierCharge) return;
     const actifs = new Set([...panier.keys()].map(panierDeLigne));
-    [...datesLivraison.keys()].forEach(k => { if (!actifs.has(k)) datesLivraison.delete(k); });
-    try { localStorage.setItem(clePanier(), JSON.stringify({ le: new Date().toISOString(), lignes: [...panier], dates: [...datesLivraison] })); } catch { /* navigateur privé ou plein : panier gardé en mémoire */ }
+    [datesLivraison, creneaux].forEach(m => [...m.keys()].forEach(k => { if (!actifs.has(k)) m.delete(k); }));
+    try { localStorage.setItem(clePanier(), JSON.stringify({ le: new Date().toISOString(), lignes: [...panier], dates: [...datesLivraison], creneaux: [...creneaux] })); } catch { /* navigateur privé ou plein : panier gardé en mémoire */ }
   }
   /** Relit le panier enregistré ; renvoie false s'il n'y en a pas (premier passage). */
   function chargerPanier() {
@@ -774,6 +784,8 @@
     j.lignes.forEach(([cle, qte]) => { const [ref] = String(cle).split('|'); if (produitsParRef.has(ref) && +qte > 0) panier.set(cle, +qte); });
     datesLivraison.clear();
     (j.dates || []).forEach(([k, d]) => { if (/^\d{4}-\d{2}-\d{2}$/.test(d)) datesLivraison.set(k, d); });
+    creneaux.clear();
+    (j.creneaux || []).forEach(([k, c]) => { if (c && typeof c === 'object') creneaux.set(k, c); });
     return true;
   }
 
@@ -853,12 +865,34 @@
 
   /** Date de livraison du panier : à choisir et valider par le client (J+5 jours ouvrés minimum). */
   function blocDateLivraison(g) {
-    if (!g.min) return `<div class="pdate pdate--info">${ICONES.camion}<span>Date d'arrivée à confirmer : votre commercial vous confirmera la date de livraison.</span></div>`;
-    return `<div class="pdate ${g.date ? 'pdate--ok' : 'pdate--a-faire'}">
-        <label for="pdate-${esc(g.cle)}">${ICONES.camion}<strong>${g.date ? 'Livraison validée' : 'Validez votre date de livraison'}</strong></label>
-        <input type="date" id="pdate-${esc(g.cle)}" data-pdate="${esc(g.cle)}" min="${g.min}" value="${g.date || ''}">
+    const k = esc(g.cle), cr = g.creneau;
+    const date = !g.min
+      ? `<div class="pdate__ligne pdate--info">${ICONES.camion}<span>Date d'arrivée à confirmer : votre commercial vous confirmera la date de livraison.</span></div>`
+      : `<label for="pdate-${k}" class="pdate__lib">${ICONES.camion}<strong>Date de livraison</strong>${g.date ? '<i class="pdate__ok">✓</i>' : ''}</label>
+        <input type="date" id="pdate-${k}" data-pdate="${k}" min="${g.min}" value="${g.date || ''}">
         <small>${g.cle === 'stock' ? 'Au plus tôt le' : 'Après l\'arrivée, au plus tôt le'} ${fmtDateArr(g.min)} (J+${delaiOuvres()} jours ouvrés), du lundi au vendredi hors jours fériés.</small>
-        ${g.date ? '' : `<button type="button" class="btn btn--sm btn--black" data-pdate-min="${esc(g.cle)}">Valider le ${fmtDateArr(g.min)}</button>`}
+        ${g.date ? '' : `<button type="button" class="btn btn--sm btn--black" data-pdate-min="${k}">Valider le ${fmtDateArr(g.min)}</button>`}`;
+    // Heures proposées par pas de 30 min
+    const h = CONFIG.heuresLivraison, heures = [];
+    for (let m = +h.de.slice(0, 2) * 60 + +h.de.slice(3); m <= +h.a.slice(0, 2) * 60 + +h.a.slice(3); m += 30) heures.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+    const choix = (champ, val, filtre) => `<select data-pcr="${k}" data-champ="${champ}" aria-label="${champ === 'debut' ? 'Heure minimale de livraison' : 'Heure maximale de livraison'}" ${!val ? 'class="is-vide"' : ''}>
+        <option value="">--:--</option>${heures.filter(filtre).map(x => `<option value="${x}" ${x === val ? 'selected' : ''}>${x.replace(':', 'h')}</option>`).join('')}</select>`;
+    const complet = (g.date || !g.min) && cr.heures && cr.hayonOk;
+    return `<div class="pdate ${complet ? 'pdate--ok' : 'pdate--a-faire'}">
+        <p class="pdate__titre"><strong>${complet ? '✓ Livraison validée' : 'Validez votre livraison'}</strong><small>Tous les champs sont obligatoires.</small></p>
+        ${date}
+        <div class="pdate__lib"><strong>Heures de livraison</strong>${cr.heures ? '<i class="pdate__ok">✓</i>' : ''}</div>
+        <div class="pcreneau">
+          <label>Heure minimale ${choix('debut', cr.debut, x => x < h.a)}</label>
+          <label>Heure maximale ${choix('fin', cr.fin, x => !cr.debut || x > cr.debut)}</label>
+        </div>
+        ${cr.debut && cr.fin && !cr.heures ? '<small class="pdate__err">L\'heure maximale doit être après l\'heure minimale.</small>' : ''}
+        <div class="pdate__lib"><strong>Hayon nécessaire ?</strong>${cr.hayonOk ? '<i class="pdate__ok">✓</i>' : ''}</div>
+        <div class="phayon" role="radiogroup" aria-label="Hayon nécessaire">
+          <button type="button" role="radio" data-phayon="${k}" data-v="1" aria-checked="${cr.hayon === true}">Oui, avec hayon</button>
+          <button type="button" role="radio" data-phayon="${k}" data-v="0" aria-checked="${cr.hayon === false}">Non, pas besoin</button>
+        </div>
+        <small>Hayon : camion équipé d'un plateau élévateur, si vous n'avez pas de quai de déchargement.</small>
       </div>`;
   }
 
@@ -908,7 +942,9 @@
     btn.disabled = !g || !g.pret;
     if (bloc) {
       const msg = !g ? '' : g.manque ? `Commande minimum : ${prix(franco)} HT par livraison (franco). Il manque ${prix(g.manque)} HT.`
-        : g.min && !g.date ? 'Choisissez et validez votre date de livraison pour valider ce panier.' : '';
+        : g.min && !g.date ? 'Choisissez et validez votre date de livraison pour valider ce panier.'
+        : !g.creneau.heures ? 'Indiquez l\'heure minimale et l\'heure maximale de livraison.'
+        : !g.creneau.hayonOk ? 'Indiquez si un hayon est nécessaire (oui ou non).' : '';
       bloc.hidden = !msg; bloc.textContent = msg;
     }
 
@@ -4763,14 +4799,14 @@
       lignes.push([p.ref, chiffres(p.ean) || '', p.designation, p.marque || '', type, qte, nbPieces ?? '', { f: '{Quantité}{r}*{Pièces / unité}{r}', v: tp }, puR ?? '',
         { f: '{Total pièces}{r}*{Prix HT / pièce (€)}{r}', v: puR != null ? tp * puR : '' }, colisPal ?? 'n.c.', palettisation,
         { f: type === 'palette' ? '{Quantité}{r}' : type === 'camion' ? `{Quantité}{r}*${CONFIG.palettesParCamion}` : 'IF(ISNUMBER({Colis / palette}{r}),{Quantité}{r}/{Colis / palette}{r},"n.c.")', v: nbPal },
-        (k => `${titrePanier(k)} — ${dateValidee(k) ? 'livraison le ' + fmtJour(dateValidee(k)) : dateMinPanier(k) ? 'date à valider' : 'date à confirmer'}`)(panierDeLigne(cle))]);
+        (k => `${titrePanier(k)} — ${dateValidee(k) ? 'livraison le ' + fmtJour(dateValidee(k)) : dateMinPanier(k) ? 'date à valider' : 'date à confirmer'} · ${libelleCreneau(creneaux.get(k) || {})}`)(panierDeLigne(cle))]);
       photos.push(photoPrincipale(p));
     });
     const k = contactExcel();
     const feuilles = [];
     if (lignes.length > 1) feuilles.push({
       nom: 'Panier', titre: 'Panier client', contact: true, lignes, photos,
-      largeurs: [11, 16, 34, 24, 8, 10, 11, 11, 12, 15, 11, 15, 12, 30],
+      largeurs: [11, 16, 34, 24, 8, 10, 11, 11, 12, 15, 11, 15, 12, 40],
       saisie: ['Quantité', 'Prix HT / pièce (€)', 'Colis / palette'], petit: ['Palettisation'], gras: ['Montant HT (€)', 'Nb palettes'],
       formats: { 'Quantité': '#,##0', 'Pièces / unité': '#,##0', 'Total pièces': '#,##0', 'Prix HT / pièce (€)': '#,##0.00 €', 'Montant HT (€)': '#,##0.00 €', 'Colis / palette': '#,##0', 'Nb palettes': '0.00', 'EAN': '@' },
       sousTitre: `Sélection du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}  ·  Prix exprimés en euros hors taxes`,
@@ -5332,6 +5368,8 @@
     $('#export-panier').addEventListener('click', exporterPanier);
     // Multi-panier : onglets, date de livraison du panier, validation
     $('#drawer-body').addEventListener('change', e => {
+      const kc = e.target.dataset?.pcr;
+      if (kc) { creneaux.set(kc, { ...(creneaux.get(kc) || {}), [e.target.dataset.champ]: e.target.value || undefined }); sauverPanier(); rendreTiroir(); return; }
       const k = e.target.dataset?.pdate; if (!k) return;
       const min = dateMinPanier(k); let v = e.target.value;
       if (!v) { datesLivraison.delete(k); rendreTiroir(); sauverPanier(); return; }
@@ -5342,6 +5380,8 @@
     $('#drawer-body').addEventListener('click', e => {
       const t = e.target.closest('[data-ptab]');
       if (t) { panierActif = t.dataset.ptab; rendreTiroir(); return; }
+      const hy = e.target.closest('[data-phayon]');
+      if (hy) { const k = hy.dataset.phayon; creneaux.set(k, { ...(creneaux.get(k) || {}), hayon: hy.dataset.v === '1' }); sauverPanier(); rendreTiroir(); return; }
       const m = e.target.closest('[data-pdate-min]');
       if (m) { const k = m.dataset.pdateMin; datesLivraison.set(k, dateMinPanier(k)); sauverPanier(); rendreTiroir(); }
     });
@@ -5350,13 +5390,15 @@
       // Franco par livraison et date validée : sinon le panier ne part pas
       if (g.manque) { toast(`Franco non atteint : il manque ${prix(g.manque)} HT`); return; }
       if (g.min && !g.date) { toast('Validez d\'abord votre date de livraison'); return; }
-      // À brancher : envoi du panier à l'ERP / au commercial (lignes + date de livraison g.date).
+      if (!g.creneau.heures) { toast('Indiquez l\'heure minimale et l\'heure maximale de livraison'); return; }
+      if (!g.creneau.hayonOk) { toast('Indiquez si un hayon est nécessaire'); return; }
+      // À brancher : envoi du panier à l'ERP / au commercial (lignes, date g.date, créneau g.creneau.debut–fin, hayon g.creneau.hayon).
       g.lignes.forEach(([cle]) => panier.delete(cle));
-      datesLivraison.delete(g.cle);
+      datesLivraison.delete(g.cle); creneaux.delete(g.cle);
       const titre = titrePanier(g.cle);
       majPanier();
       if (!panier.size) fermerTiroir(); else rendreTiroir();
-      toast(`${titre} transmis à votre commercial${g.date ? ' · livraison le ' + fmtDateArr(g.date) : ''}`);
+      toast(`${titre} transmis à votre commercial${g.date ? ' · livraison le ' + fmtDateArr(g.date) : ''} · ${libelleCreneau(g.creneau)}`);
     });
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
