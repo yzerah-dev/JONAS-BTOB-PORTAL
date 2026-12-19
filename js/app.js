@@ -36,6 +36,8 @@
     contacts: { 'Livraison': '', 'SAV': '', 'Service client': '' },
     // Remise palette : prix palette = prix colis unitaire × 0,95.
     coefPalette: 0.95,
+    // Truck Pal (camion mixte) : encore −5 % sur le prix palette ; minimum 1 camion mixte complet (palettesParCamion)
+    coefTruckPal: 0.95,
     // Camion complet : nombre de palettes par camion (semi-remorque 13,6 m), sauf valeur propre au produit.
     palettesParCamion: 33,
     // Mode Trade Truck (camion complet) : désactivé pour l'instant. Passer à true pour le réafficher.
@@ -173,6 +175,12 @@
     return Math.round(centimes * CONFIG.coefPalette) / 100;
   }
 
+  /** Prix Truck Pal = prix palette × 0,95 (camion mixte), arrondi au centime. */
+  function prixTruckPal(p) {
+    const pp = prixPalette(p);
+    return pp == null ? null : Math.round(Math.round(pp * 100) * CONFIG.coefTruckPal) / 100;
+  }
+
   /** Camion complet : palettes par camion et pièces par camion. */
   function palettesCamion(p) {
     return p.palettesParCamion ?? CONFIG.palettesParCamion;
@@ -186,6 +194,7 @@
     if (type === 'colis') return { nbPieces: p.piecesColis, pu: p.prixUnitaire };
     if (type === 'palette') return { nbPieces: p.piecesPalette, pu: prixPalette(p) };
     if (type === 'cif') return { nbPieces: piecesPaletteCif(p), pu: p.cif?.prix ?? null };
+    if (type === 'truck') return { nbPieces: p.piecesPalette, pu: prixTruckPal(p) };
     return { nbPieces: piecesCamion(p), pu: p.prixCamion ?? null };
   }
 
@@ -234,7 +243,7 @@
     if (type === 'cif') return cifAutorise() && cifDispo(p);
     if (p.enStock === false && !precommandable(p)) return false;
     if (type === 'camion') return CONFIG.tradeTruckActif && !!p.eligibleCamion;
-    return type === 'colis' || p.paletteDisponible;
+    return type === 'colis' || p.paletteDisponible; // palette et truck (camion mixte)
   }
 
   /** Produit en rupture mais attendu (arrivage visible par ce client) : commandable pour une livraison après l'arrivée. */
@@ -284,6 +293,7 @@
   function panierDeLigne(cle) {
     const p = produitsParRef.get(cle.split('|')[0]);
     if (cle.endsWith('|cif')) return 'cif:' + (p?.fob?.port || '?');
+    if (cle.endsWith('|truck')) return 'truck';
     if (!precommandable(p)) return 'stock';
     const d = arrivageDate(p.arrivage);
     return d ? 'arr:' + d : arrivageImminent(p.arrivage) ? 'arr:imminent' : 'arr:?';
@@ -291,12 +301,12 @@
   /** Première date de livraison possible d'un panier (null = arrivée non datée). */
   function dateMinPanier(k) {
     if (k.startsWith('cif:')) return null; // CIF : livraison estimée 3 à 6 mois, pas de date à choisir
-    if (k === 'stock' || k === 'arr:imminent') return ajouterOuvres(aujourdhui(), delaiOuvres());
+    if (k === 'stock' || k === 'truck' || k === 'arr:imminent') return ajouterOuvres(aujourdhui(), delaiOuvres());
     if (k === 'arr:?') return null;
     const arr = k.slice(4);
     return ajouterOuvres(arr > aujourdhui() ? arr : aujourdhui(), delaiOuvres());
   }
-  const titrePanier = k => k === 'stock' ? 'Panier stock' : k === 'arr:imminent' ? 'Panier arrivage · imminent'
+  const titrePanier = k => k === 'stock' ? 'Panier stock' : k === 'truck' ? 'Panier Truck Pal' : k === 'arr:imminent' ? 'Panier arrivage · imminent'
     : k === 'arr:?' ? 'Panier arrivage · date à confirmer' : k === 'fob' ? 'Direct Usine'
     : k.startsWith('cif:') ? `Panier Import · ${nomPort(k.slice(4) === '?' ? null : k.slice(4))}` : `Panier arrivage · ${fmtDateArr(k.slice(4))}`;
   /** Date validée d'un panier si elle est toujours possible (jour ouvré, pas avant le minimum). */
@@ -320,7 +330,7 @@
       g.lignes.push([cle, qte]);
       g.montant += montantLigne(produitsParRef.get(ref), type, qte) || 0;
     }
-    const franco = francoClient(), rang = k => k === 'stock' ? '0' : k === 'arr:imminent' ? '1' : k === 'arr:?' ? '8' : k.startsWith('cif:') ? '9' + k : '2' + k;
+    const franco = francoClient(), rang = k => k === 'stock' ? '0' : k === 'truck' ? '05' : k === 'arr:imminent' ? '1' : k === 'arr:?' ? '8' : k.startsWith('cif:') ? '9' + k : '2' + k;
     return [...groupes.values()].sort((a, b) => rang(a.cle).localeCompare(rang(b.cle))).map(g => {
       if (g.cle.startsWith('cif:')) {
         // CIF : pas de franco ni de date ; minimum 1 conteneur 40' HC complet par port
@@ -332,6 +342,11 @@
       const manque = Math.max(0, Math.round((franco - montant) * 100) / 100);
       // Validable : franco atteint et date choisie (sauf arrivée non datée : date confirmée par le commercial)
       const cr = creneauValide(g.cle);
+      if (g.cle === 'truck') {
+        // Truck Pal : pas de franco, minimum 1 camion mixte complet ; date, créneau et hayon comme le stock
+        const cap = CONFIG.palettesParCamion, palettes = g.lignes.reduce((t, [, q]) => t + q, 0);
+        return { ...g, montant, manque: 0, min, date, creneau: cr, truck: true, palettes, cap, pret: palettes >= cap && !!date && cr.heures && cr.hayonOk };
+      }
       return { ...g, montant, manque, min, date, creneau: cr, pret: !manque && !!(date || !min) && cr.heures && cr.hayonOk };
     });
   }
@@ -361,7 +376,7 @@
     let colis = 0, palettes = 0, camions = 0, pcs = 0;
     for (const [cle, qte] of panier) {
       if (cle.endsWith('|colis')) { colis += qte; pcs += qte * (produitsParRef.get(cle.split('|')[0])?.piecesColis || 0); }
-      else if (cle.endsWith('|palette') || cle.endsWith('|cif')) palettes += qte;
+      else if (cle.endsWith('|palette') || cle.endsWith('|cif') || cle.endsWith('|truck')) palettes += qte;
       else camions += qte;
     }
     return { colis, palettes, camions, pcs };
@@ -371,7 +386,7 @@
   function libelleQuantite(qte, type, p = null) {
     if (type === 'colis') return p?.piecesColis ? `${pieces(qte * p.piecesColis)} pcs` : `${qte} colis`;
     if (type === 'camion') return `${qte} camion${qte > 1 ? 's' : ''}`;
-    return `${qte} palette${qte > 1 ? 's' : ''}${type === 'cif' ? ' Import' : ''}`;
+    return `${qte} palette${qte > 1 ? 's' : ''}${type === 'cif' ? ' Import' : type === 'truck' ? ' Truck Pal' : ''}`;
   }
 
   /* =========================================================
@@ -540,14 +555,14 @@
      ========================================================= */
   /** Contenu du compteur : pièces (« 160 pcs ») pour le colis, « 2 pal » pour la palette, nombre de camions sinon. */
   function affQte(p, type, qte) {
-    if ((type === 'palette' || type === 'cif') && qte) return `${qte} <small>pal</small>`;
+    if ((type === 'palette' || type === 'cif' || type === 'truck') && qte) return `${qte} <small>pal</small>`;
     if (type !== 'colis' || !p?.piecesColis || !qte) return String(qte);
     return `${pieces(qte * p.piecesColis)} <small>pcs</small>`;
   }
   function stepper(p, type) {
     const qte = panier.get(`${p.ref}|${type}`) || 0;
     const ok = peutAjouter(p, type);
-    const nom = type === 'cif' ? 'palette CIF' : type;
+    const nom = type === 'cif' ? 'palette Import' : type === 'truck' ? 'palette Truck Pal' : type;
     return `
       <div class="stepper">
         <button type="button" class="minus" data-step="-1" data-ref="${esc(p.ref)}" data-type="${type}"
@@ -660,8 +675,16 @@
       })}</div>`;
     }
     if (modeAchat === 'tradepal') {
-      // Truck Pal : ligne palette (avec − / +) puis rappel du camion mixte (palettes de références différentes)
-      return `<div class="buy">${lignePalette}${ligneAchat({
+      // Truck Pal : palette au prix camion mixte (palette −5 %), puis rappel du camion mixte
+      const pTruck = prixTruckPal(p);
+      const ligneTruck = ligneAchat({
+        cls: 'palette', titre: 'Palette Truck Pal (camion mixte)', qte: qtePces(ICONES.palette, p.piecesPalette),
+        prixHtml: ruptPalette ? '<span class="buy__note">Rupture</span>' : `<span class="buy__price">${prixPce(pTruck)}</span>`,
+        sous: ruptPalette ? '' : pastilleMarge(p, pTruck),
+        sr: `Palette Truck Pal de ${pieces(p.piecesPalette)} pièces${ruptPalette ? ', en rupture' : ''}`,
+        selecteur: stepper(p, 'truck')
+      });
+      return `<div class="buy">${ligneTruck}${ligneAchat({
         cls: 'info', titre: `Camion mixte (${CONFIG.palettesParCamion} palettes, références au choix)`,
         qte: `${ICONES.camion}<span>Camion mixte</span>`,
         prixHtml: `<span class="buy__note">${CONFIG.palettesParCamion} pal.</span>`,
@@ -908,7 +931,7 @@
     // Sélecteurs des cartes visibles
     const refs = ref ? [ref] : [...produitsParRef.keys()];
     refs.forEach(r => {
-      ['colis', 'palette', 'camion', 'cif'].forEach(type => {
+      ['colis', 'palette', 'camion', 'cif', 'truck'].forEach(type => {
         const qte = panier.get(`${r}|${type}`) || 0;
         document.querySelectorAll(`output[data-qte="${CSS.escape(r + '|' + type)}"]`).forEach(o => {
           o.innerHTML = affQte(produitsParRef.get(r), type, qte);
@@ -963,7 +986,7 @@
       ? `<div class="pdate__ligne pdate--info">${ICONES.camion}<span>Date d'arrivée à confirmer : votre commercial vous confirmera la date de livraison.</span></div>`
       : `<label for="pdate-${k}" class="pdate__lib">${ICONES.camion}<strong>Date de livraison</strong>${g.date ? '<i class="pdate__ok">✓</i>' : ''}</label>
         <input type="date" id="pdate-${k}" data-pdate="${k}" min="${g.min}" value="${g.date || ''}">
-        <small>${g.cle === 'stock' ? 'Au plus tôt le' : 'Après l\'arrivée, au plus tôt le'} ${fmtDateArr(g.min)} (J+${delaiOuvres()} jours ouvrés), du lundi au vendredi hors jours fériés.</small>
+        <small>${g.cle === 'stock' || g.cle === 'truck' ? 'Au plus tôt le' : 'Après l\'arrivée, au plus tôt le'} ${fmtDateArr(g.min)} (J+${delaiOuvres()} jours ouvrés), du lundi au vendredi hors jours fériés.</small>
         ${g.date ? '' : `<button type="button" class="btn btn--sm btn--black" data-pdate-min="${k}">Valider le ${fmtDateArr(g.min)}</button>`}`;
     // Heures proposées par pas de 30 min
     const h = CONFIG.heuresLivraison, heures = [];
@@ -1016,14 +1039,15 @@
   }
 
   /** Jauge du camion en cours de remplissage avec les palettes du panier. */
-  function jaugeCamion(nbPalettes) {
+  function jaugeCamion(nbPalettes, mixte = false) {
     const cap = CONFIG.palettesParCamion;
     const pleins = Math.floor(nbPalettes / cap), reste = nbPalettes % cap;
+    const vu = pleins && !reste ? cap : reste; // camion pile plein : 33 / 33, jauge pleine
     return `
       <div class="truck">
-        <div class="truck__head"><strong>${pleins ? `${pleins} camion${pleins > 1 ? 's' : ''} mixte${pleins > 1 ? 's' : ''} plein${pleins > 1 ? 's' : ''} + camion en cours` : 'Camion mixte en cours'}</strong><span>${reste} / ${cap} palettes</span></div>
-        <div class="truck__bar">${Array.from({ length: cap }, (_, k) => `<i class="${k < reste ? 'on' : ''}"></i>`).join('')}</div>
-        <p class="dsec__sub">${reste ? `Encore ${cap - reste} palette${cap - reste > 1 ? 's' : ''} pour compléter le camion mixte (références au choix).` : 'Camion mixte complet.'}</p>
+        <div class="truck__head"><strong>${mixte ? (pleins ? `${pleins} camion${pleins > 1 ? 's' : ''} mixte${pleins > 1 ? 's' : ''} plein${pleins > 1 ? 's' : ''}${reste ? ' + camion en cours' : ''}` : 'Camion mixte en cours') : pleins ? `${pleins} camion${pleins > 1 ? 's' : ''} plein${pleins > 1 ? 's' : ''} + camion en cours` : 'Camion en cours'}</strong><span>${vu} / ${cap} palettes</span></div>
+        <div class="truck__bar">${Array.from({ length: cap }, (_, k) => `<i class="${k < vu ? 'on' : ''}"></i>`).join('')}</div>
+        <p class="dsec__sub">${reste ? (mixte ? `Encore ${cap - reste} palette${cap - reste > 1 ? 's' : ''} pour compléter le camion mixte (références au choix).` : `Encore ${cap - reste} palette${cap - reste > 1 ? 's' : ''} pour compléter le camion.`) : mixte ? 'Camion mixte complet.' : 'Camion complet.'}</p>
       </div>`;
   }
 
@@ -1047,6 +1071,7 @@
     btn.disabled = !g || !g.pret;
     if (bloc) {
       const msg = !g ? '' : g.cif ? (g.pret ? '' : `Minimum 1 conteneur 40' HC complet : encore ${g.cap - g.palettes} palette${g.cap - g.palettes > 1 ? 's' : ''} à ajouter (${g.palettes} / ${g.cap}).`)
+        : g.truck && g.palettes < g.cap ? `Minimum 1 camion mixte complet : encore ${g.cap - g.palettes} palette${g.cap - g.palettes > 1 ? 's' : ''} à ajouter (${g.palettes} / ${g.cap}).`
         : g.manque ? `Commande minimum : ${prix(franco)} HT par livraison (franco). Il manque ${prix(g.manque)} HT.`
         : g.min && !g.date ? 'Choisissez et validez votre date de livraison pour valider ce panier.'
         : !g.creneau.heures ? 'Indiquez l\'heure minimale et l\'heure maximale de livraison.'
@@ -1077,17 +1102,19 @@
       </section>
       <p class="dsec__sub drawer__aide">Minimum de commande : 1 conteneur 40' HC (${g.cap} palettes), produits d'un même port de départ, mélange de références libre. Hors franco.</p>`;
     } else if (g) {
-      const ordre = { colis: 0, palette: 1, camion: 2 };
+      const ordre = { colis: 0, palette: 1, truck: 1, camion: 2 };
       const ls = [...g.lignes].sort((a, b) => ordre[a[0].split('|')[1]] - ordre[b[0].split('|')[1]]);
       const nbPal = ls.filter(([c]) => c.endsWith('|palette')).reduce((t, [, q]) => t + q, 0);
       html += `<section class="dsec dsec--livr">
-        ${g.cle !== 'stock' ? '<p class="dsec__sub">Précommande : ces produits arrivent prochainement et sont livrés à part, après leur arrivée.</p>' : ''}
+        ${g.truck ? `<p class="dsec__sub">Truck Pal : palettes du stock France en camion mixte, prix palette −5 % supplémentaires. Minimum 1 camion complet (${g.cap} palettes), références au choix.</p>`
+          : g.cle !== 'stock' ? '<p class="dsec__sub">Précommande : ces produits arrivent prochainement et sont livrés à part, après leur arrivée.</p>' : ''}
+        ${g.truck ? jaugeCamion(g.palettes, true) : ''}
         ${blocDateLivraison(g)}
-        ${jaugeFranco(g, franco)}
-        ${nbPal ? jaugeCamion(nbPal) : ''}
+        ${g.truck ? '' : jaugeFranco(g, franco)}
+        ${!g.truck && nbPal ? jaugeCamion(nbPal) : ''}
         ${ls.map(ligneTiroir).join('')}
       </section>`;
-      if (paniers.length > 1) html += `<p class="dsec__sub drawer__aide">Chaque panier est une livraison séparée : il se valide à part et doit atteindre le franco de ${prix(franco)} HT.</p>`;
+      if (paniers.length > 1) html += `<p class="dsec__sub drawer__aide">Chaque panier est une livraison séparée : il se valide à part${g.truck ? '' : ` et doit atteindre le franco de ${prix(franco)} HT`}.</p>`;
     }
     corps.innerHTML = html;
   }
@@ -5184,10 +5211,10 @@
       const colisPal = p.piecesPalette && p.piecesColis ? Math.round(p.piecesPalette / p.piecesColis) : null;
       const palettisation = p.piecesPalette ? `${fmtNb(p.piecesPalette)} pcs/pal\n${p.cartonsParCouche && p.couches ? `${p.cartonsParCouche} colis × ${p.couches} couches` : colisPal ? `(${colisPal} colis)` : ''}` : 'n.c.';
       const puR = pu != null ? Math.round(pu * 100) / 100 : null, tp = (nbPieces || 0) * qte;
-      const nbPal = type === 'palette' || type === 'cif' ? qte : type === 'camion' ? qte * CONFIG.palettesParCamion : colisPal ? qte / colisPal : 'n.c.';
+      const nbPal = type === 'palette' || type === 'cif' || type === 'truck' ? qte : type === 'camion' ? qte * CONFIG.palettesParCamion : colisPal ? qte / colisPal : 'n.c.';
       lignes.push([p.ref, chiffres(p.ean) || '', p.designation, p.marque || '', type, qte, nbPieces ?? '', { f: '{Quantité}{r}*{Pièces / unité}{r}', v: tp }, puR ?? '',
         { f: '{Total pièces}{r}*{Prix HT / pièce (€)}{r}', v: puR != null ? tp * puR : '' }, colisPal ?? 'n.c.', palettisation,
-        { f: type === 'palette' || type === 'cif' ? '{Quantité}{r}' : type === 'camion' ? `{Quantité}{r}*${CONFIG.palettesParCamion}` : 'IF(ISNUMBER({Colis / palette}{r}),{Quantité}{r}/{Colis / palette}{r},"n.c.")', v: nbPal },
+        { f: type === 'palette' || type === 'cif' || type === 'truck' ? '{Quantité}{r}' : type === 'camion' ? `{Quantité}{r}*${CONFIG.palettesParCamion}` : 'IF(ISNUMBER({Colis / palette}{r}),{Quantité}{r}/{Colis / palette}{r},"n.c.")', v: nbPal },
         (k => `${titrePanier(k)} — ${dateValidee(k) ? 'livraison le ' + fmtJour(dateValidee(k)) : dateMinPanier(k) ? 'date à valider' : 'date à confirmer'} · ${libelleCreneau(creneaux.get(k) || {})}`)(panierDeLigne(cle))]);
       photos.push(photoPrincipale(p));
     });
@@ -5793,6 +5820,7 @@
     $('#checkout-btn').addEventListener('click', () => {
       const g = paniersListe().find(x => x.cle === panierActif); if (!g) return;
       if (g.cif && !g.pret) { toast(`Minimum 1 conteneur 40' HC : encore ${g.cap - g.palettes} palettes`); return; }
+      if (g.truck && g.palettes < g.cap) { toast(`Minimum 1 camion mixte : encore ${g.cap - g.palettes} palettes`); return; }
       // Franco par livraison et date validée : sinon le panier ne part pas
       if (g.manque) { toast(`Franco non atteint : il manque ${prix(g.manque)} HT`); return; }
       if (g.min && !g.date) { toast('Validez d\'abord votre date de livraison'); return; }
