@@ -1894,3 +1894,20 @@ body.is-public main { padding-bottom: 32px; }
 .cx--retard b { background: #FFF1D6; color: #8A5A00; }
 .cx--ko b { background: #FDE2DE; color: var(--rouge); }
 .bo-connecteurs .bo-h2 { display: flex; align-items: center; gap: 10px; }
+
+/* ---------- Langues ---------- */
+.langue select {
+  appearance: none; -webkit-appearance: none; width: auto; max-width: 9.5em; height: 44px; padding: 0 10px; border: 1px solid var(--bordure); border-radius: var(--radius-sm);
+  background: var(--blanc); font: inherit; font-size: 14px; font-weight: 700; color: var(--noir); cursor: pointer; text-overflow: clip; overflow: hidden; white-space: nowrap;
+}
+.langue select:focus-visible { outline: 3px solid var(--rouge); outline-offset: 2px; }
+@media (max-width: 639px) { .langue select { height: 40px; width: 3.1em; padding: 0 6px; font-size: 16px; } }
+/* Écriture de droite à gauche (arabe, hébreu) */
+[dir="rtl"] body { text-align: right; }
+[dir="rtl"] .badge { left: auto; right: 10px; }
+[dir="rtl"] .reassort-tag { left: auto; right: 8px; }
+[dir="rtl"] .port-tag { right: auto; left: 10px; }
+[dir="rtl"] .vit-hero::after { background: linear-gradient(-100deg, rgba(17,17,17,.96) 0%, rgba(17,17,17,.8) 45%, rgba(17,17,17,.35) 100%); }
+[dir="rtl"] .vit-hero__texte { margin-left: auto; margin-right: max(var(--gutter), calc((100vw - var(--container)) / 2 + var(--gutter))); }
+[dir="rtl"] .icon-btn.is-connecte::after { right: auto; left: 6px; }
+@media (max-width: 639px) { [dir="rtl"] .grid > .card .reassort-tag { left: auto; right: 4px; } }
