@@ -2092,3 +2092,27 @@ body.is-public main { padding-bottom: 32px; }
 .src__ok span { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: #1E7A3D; color: #fff; font-size: 28px; font-weight: 900; }
 .src__ok strong { font-size: 18px; }
 .src .btn--block { margin-bottom: 10px; }
+/* Appli : invitation à installer, scanner de codes-barres */
+.appli-invite { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin: 12px 0; border-radius: 14px; background: #111; color: #fff; }
+.appli-invite img { border-radius: 10px; flex: none; }
+.appli-invite span { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.appli-invite small { color: rgba(255,255,255,.7); font-size: 12px; }
+.appli-invite:empty, [data-invite-appli]:empty { display: none; }
+@media (min-width: 1024px) { .appli-invite--accueil { display: none; } }
+.appli-ios ol { margin: 10px 0 16px; padding-left: 20px; display: grid; gap: 10px; line-height: 1.4; }
+.appli-ios__ico { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: #EEF2F6; font-size: 15px; }
+.search__scan { display: grid; place-items: center; width: 40px; height: 40px; margin-right: 4px; color: var(--noir); }
+.search__scan svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
+.search__scan[hidden] { display: none; }
+.sheet-scan { margin: 10px 0 4px; }
+.scan { max-width: 560px; padding-top: 14px; padding-bottom: 40px; }
+.scan__aide { color: var(--gris-texte); margin: 0 0 12px; }
+.scan__video { position: relative; border-radius: 16px; overflow: hidden; background: #000; min-height: 120px; display: grid; place-items: center; }
+.scan__video video { width: 100%; max-height: 62vh; object-fit: cover; display: block; }
+.scan__cadre { position: absolute; inset: 30% 12%; border: 3px solid var(--jaune); border-radius: 12px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); pointer-events: none; }
+.scan__non { color: #fff; padding: 20px; text-align: center; }
+.scan__video .btn { margin: 20px; }
+.scan__manuel { display: flex; gap: 8px; margin-top: 14px; }
+.scan__manuel input { flex: 1; font: inherit; font-size: 16px; padding: 12px; border: 1.5px solid var(--bordure); border-radius: 10px; min-height: 48px; }
+/* Appli native : marge haute de l'encoche gérée par le système */
+body.is-natif { padding-top: env(safe-area-inset-top); }

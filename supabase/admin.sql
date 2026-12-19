@@ -451,3 +451,9 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     site_fob + colonnes internes fournisseur, note, cree_par (non renvoyées par fob_site) ;
 --     bucket public « site-fob » pour les photos, écriture réservée aux administrateurs (est_admin()).
 -- =========================================================
+
+-- =========================================================
+-- 29. Appli (migration « otp_essais ») : connexion par code à 6 chiffres (fonction lien-connexion v4, champ « code »),
+--     5 essais faux au plus par compte et par quart d'heure (site_comptes.otp_essais, otp_essai_le).
+--     Le modèle d'e-mail « Magic Link » de Supabase doit contenir {{ .Token }} pour afficher le code.
+-- =========================================================

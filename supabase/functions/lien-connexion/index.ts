@@ -19,8 +19,8 @@ function masquer(email: string) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ erreur: "Méthode non autorisée" }, 405);
-  let login = "", retour = "";
-  try { const b = await req.json(); login = String(b.login ?? "").trim(); retour = String(b.retour ?? ""); } catch { return json({ erreur: "Requête invalide" }, 400); }
+  let login = "", retour = "", code = "";
+  try { const b = await req.json(); login = String(b.login ?? "").trim(); retour = String(b.retour ?? ""); code = String(b.code ?? "").replace(/\D/g, ""); } catch { return json({ erreur: "Requête invalide" }, 400); }
   if (!login || login.length > 120) return json({ erreur: "Identifiant manquant" }, 400);
   if (!/^https:\/\/[^\s]+$/.test(retour) && !/^http:\/\/localhost(:\d+)?\//.test(retour)) retour = "";
 
@@ -41,11 +41,28 @@ Deno.serve(async (req) => {
   const { data: k } = await admin.from("lea_clients").select("bloque").eq("num_client", compte.num_client).maybeSingle();
   if (k?.bloque) return json({ trouve: true, bloque: true });
 
+  const email = String(compte.email).trim().toLowerCase();
+  const anon = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { auth: { persistSession: false, flowType: "implicit" } });
+
+  // 2e étape (appli et site) : code à 6 chiffres reçu par e-mail → session ouverte sans quitter l'appli
+  if (code) {
+    // Au plus 5 codes faux par compte et par quart d'heure (contre les essais en série)
+    const { data: c } = await admin.from("site_comptes").select("otp_essais, otp_essai_le").eq("num_client", compte.num_client).maybeSingle();
+    const recent = c?.otp_essai_le && Date.now() - new Date(c.otp_essai_le).getTime() < 15 * 60 * 1000;
+    const essais = recent ? (c?.otp_essais || 0) : 0;
+    if (essais >= 5) return json({ erreur: "Trop d'essais : demandez un nouveau code dans 15 minutes." }, 429);
+    const { data, error: ev } = await anon.auth.verifyOtp({ email, token: code, type: "email" });
+    if (ev || !data.session) {
+      await admin.from("site_comptes").update({ otp_essais: essais + 1, otp_essai_le: new Date().toISOString() }).eq("num_client", compte.num_client);
+      return json({ erreur: "Code incorrect ou expiré" }, 400);
+    }
+    await admin.from("site_comptes").update({ otp_essais: 0, otp_essai_le: null }).eq("num_client", compte.num_client);
+    return json({ ok: true, access_token: data.session.access_token, refresh_token: data.session.refresh_token });
+  }
+
   // E-mail partagé par plusieurs magasins : c'est ce compte-ci qui s'ouvrira (mon_compte prend la dernière demande)
   await admin.from("site_comptes").update({ derniere_demande: new Date().toISOString() }).eq("num_client", compte.num_client);
 
-  const email = String(compte.email).trim().toLowerCase();
-  const anon = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { auth: { persistSession: false, flowType: "implicit" } });
   const { error: e2 } = await anon.auth.signInWithOtp({ email, options: { shouldCreateUser: true, ...(retour ? { emailRedirectTo: retour } : {}) } });
   if (e2) return json({ erreur: /rate|seconds/i.test(e2.message) ? "Trop de demandes : réessayez dans une minute." : "Envoi impossible pour le moment." }, 429);
   return json({ trouve: true, masque: masquer(email) });

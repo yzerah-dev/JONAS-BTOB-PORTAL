@@ -1167,6 +1167,7 @@
           <input type="search" id="sheet-q" placeholder="Produit, référence, gencod…" aria-label="Rechercher" autocomplete="off" enterkeyhint="search">
           <button type="submit" class="search__btn" aria-label="Rechercher"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
         </form>
+        ${scannerDispo() ? '<a href="#/scanner" class="btn btn--black btn--block sheet-scan">📷 Scanner un code-barres</a>' : ''}
         <div id="sheet-res" class="sheet-res"><p class="sheet-astuce">Tapez un nom, une référence ou scannez un gencod (EAN).</p></div>`;
       const champ = $('#sheet-q'), res = $('#sheet-res');
       champ.addEventListener('input', () => {
@@ -1490,6 +1491,7 @@
     app.innerHTML = `
       <div class="container">
         <p class="welcome"><strong>Bienvenue ${esc(c.civilite)} ${esc(c.nom)},</strong><span>ravi de vous revoir.</span></p>
+        <div data-invite-appli class="appli-invite--accueil">${boutonInstallation()}</div>
 
         <!-- Grand carrousel pleine largeur, juste sous le bienvenue -->
         ${carrouselAccueil()}
@@ -5904,6 +5906,101 @@
     if (ajouts) toast(`${ajouts} ligne${ajouts > 1 ? 's' : ''} ajoutée${ajouts > 1 ? 's' : ''} au panier`);
   }
 
+  /* =========================================================
+     Appli : installation (iPhone / Samsung), hors ligne, appli native (Capacitor) et scanner de codes-barres
+     ========================================================= */
+  const appli = { invite: null };
+  const estNatif = () => !!window.Capacitor?.isNativePlatform?.();
+  const estInstallee = () => estNatif() || window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+  const estIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  /** Scanner disponible : appli native (ML Kit) ou navigateur avec BarcodeDetector (Chrome Android). */
+  const scannerNatif = () => estNatif() && !!window.Capacitor?.Plugins?.BarcodeScanner;
+  const scannerDispo = () => scannerNatif() || ('BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia);
+  function initAppli() {
+    // Service worker : ouverture hors ligne (pas dans les aperçus claude.ai ni dans l'appli native)
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !estNatif() && !window.JONAS_APERCU_CLIENT && !window.JONAS_APERCU_ADMIN)
+      navigator.serviceWorker.register('sw.js').catch(() => { /* facultatif */ });
+    window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); appli.invite = e; majInviteInstallation(); });
+    window.addEventListener('appinstalled', () => { appli.invite = null; toast('Appli Jonas installée'); majInviteInstallation(); });
+    document.querySelectorAll('[data-scanner]').forEach(el => { el.hidden = !scannerDispo(); });
+    if (estNatif()) document.body.classList.add('is-natif');
+  }
+  /** Bouton « Installer l'appli » : Android (invite du navigateur) ou iPhone (mode d'emploi Safari). */
+  function boutonInstallation() {
+    if (estInstallee()) return '';
+    if (!appli.invite && !estIOS()) return '';
+    return `<div class="appli-invite"><img src="images/icon-192.png" alt="" width="44" height="44">
+      <span><strong>L'appli Jonas sur votre téléphone</strong><small>Icône sur l'écran d'accueil, plein écran, ouverture même sans réseau.</small></span>
+      <button type="button" class="btn btn--red btn--sm" data-installer>Installer</button></div>`;
+  }
+  function majInviteInstallation() { document.querySelectorAll('[data-invite-appli]').forEach(el => { el.innerHTML = boutonInstallation(); }); }
+  async function installerAppli() {
+    if (appli.invite) { appli.invite.prompt(); const r = await appli.invite.userChoice.catch(() => null); if (r?.outcome === 'accepted') appli.invite = null; majInviteInstallation(); return; }
+    // iPhone : Apple n'a pas d'invite automatique → mode d'emploi
+    const fond = document.createElement('div');
+    fond.className = 'fmt-fond';
+    fond.innerHTML = `<div class="fmt appli-ios" role="dialog" aria-modal="true" aria-label="Installer l'appli Jonas">
+      <h2>Installer l'appli Jonas</h2>
+      <ol><li>Dans <strong>Safari</strong>, touchez <span class="appli-ios__ico">⬆︎</span> <strong>Partager</strong> (en bas de l'écran).</li>
+        <li>Choisissez <strong>« Sur l'écran d'accueil »</strong>.</li><li>Touchez <strong>Ajouter</strong> : l'icône Jonas apparaît sur votre écran.</li></ol>
+      <button type="button" class="btn btn--black btn--block" data-fermer>J'ai compris</button></div>`;
+    document.body.appendChild(fond);
+    fond.addEventListener('click', e => { if (e.target === fond || e.target.closest('[data-fermer]')) fond.remove(); });
+  }
+  document.addEventListener('click', e => { if (e.target.closest('[data-installer]')) installerAppli(); });
+
+  /** Produit correspondant à un code scanné (EAN, référence). */
+  function produitDuCode(code) {
+    const c = String(code || '').trim(), n = chiffres(c);
+    return produitsParRef.get(c) || produitsParRef.get(c.toUpperCase()) || (n.length >= 8 ? data.produits.find(p => chiffres(p.ean) === n || chiffres(p.ean).endsWith(n) || n.endsWith(chiffres(p.ean) || '§')) : null);
+  }
+  function resultatScan(code) {
+    const p = produitDuCode(code);
+    if (p) { toast('✓ ' + p.designation); location.hash = '#/produit/' + encodeURIComponent(p.ref); return true; }
+    toast('Code ' + code + ' : produit introuvable'); location.hash = '#/recherche?q=' + encodeURIComponent(code); return false;
+  }
+  let fluxScanner = null;
+  function arreterScanner() { if (fluxScanner) { fluxScanner.getTracks().forEach(t => t.stop()); fluxScanner = null; } }
+  /** Page Scanner : appareil photo, lecture du code-barres (EAN) → fiche produit. Saisie manuelle possible. */
+  async function pageScanner() {
+    arreterScanner();
+    app.innerHTML = `
+      <div class="container scan">
+        <div class="src__tete"><a href="#/" class="src__retour" aria-label="Retour">←</a><h1>Scanner</h1><span>Code-barres</span></div>
+        <p class="scan__aide">Visez le code-barres du produit en rayon : la fiche s'ouvre, prête à recommander.</p>
+        <div class="scan__video" id="scan-zone">${scannerDispo() ? '<video id="scan-video" playsinline muted></video><span class="scan__cadre"></span>' : '<p class="scan__non">Le scanner n\'est pas disponible dans ce navigateur. Il fonctionne dans l\'appli Jonas et sur Chrome (Android). Saisissez le code ci-dessous.</p>'}</div>
+        <form class="scan__manuel" id="scan-form"><input type="text" inputmode="numeric" id="scan-code" placeholder="Saisir l'EAN ou la référence" autocomplete="off"><button type="submit" class="btn btn--red">OK</button></form>
+      </div>`;
+    $('#scan-form').addEventListener('submit', e => { e.preventDefault(); const v = $('#scan-code').value.trim(); if (v) resultatScan(v); });
+    if (!scannerDispo()) return;
+    if (scannerNatif()) {
+      // Appli native : scanner plein écran ML Kit (@capacitor-mlkit/barcode-scanning)
+      $('#scan-zone').innerHTML = '<button type="button" class="btn btn--black btn--block src__gros" id="scan-natif">📷 Ouvrir le scanner</button>';
+      const lancer = async () => {
+        try {
+          const B = window.Capacitor.Plugins.BarcodeScanner;
+          const perm = await B.requestPermissions(); if (perm.camera !== 'granted' && perm.camera !== 'limited') return toast('Autorisez l\'appareil photo dans les réglages');
+          const { barcodes } = await B.scan();
+          if (barcodes?.[0]?.rawValue) resultatScan(barcodes[0].rawValue);
+        } catch (er) { toast('Scanner : ' + er.message); }
+      };
+      $('#scan-natif').addEventListener('click', lancer); lancer(); return;
+    }
+    // Navigateur : caméra + BarcodeDetector
+    try {
+      const detecteur = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'] });
+      fluxScanner = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      const v = $('#scan-video'); v.srcObject = fluxScanner; await v.play();
+      const boucle = async () => {
+        if (!fluxScanner || !document.body.contains(v)) return arreterScanner();
+        try { const r = await detecteur.detect(v); if (r[0]?.rawValue) { navigator.vibrate?.(60); arreterScanner(); return resultatScan(r[0].rawValue); } } catch { /* image suivante */ }
+        setTimeout(boucle, 250);
+      };
+      boucle();
+    } catch { $('#scan-zone').innerHTML = '<p class="scan__non">Accès à l\'appareil photo refusé. Autorisez-le dans les réglages du navigateur, ou saisissez le code ci-dessous.</p>'; }
+  }
+  window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/scanner')) arreterScanner(); });
+
   /* ---------- Espace client ---------- */
   function pageCompte() {
     if (compte.etat !== 'connecte' && !apercuClient()) return pageConnexionClient();
@@ -5911,6 +6008,7 @@
     app.innerHTML = `
       <div class="container">
         <div class="page-head"><h1>Espace client</h1><p>${esc(c.nom)}</p></div>
+        <div data-invite-appli>${boutonInstallation()}</div>
         <div class="panel">
           <div class="info-list">
             <div><span>N° client</span><strong>${esc(c.numClient)}</strong></div>
@@ -6153,7 +6251,30 @@
           if (!j.trouve) { bouton.disabled = false; toast('N° client ou identifiant inconnu, ou sans e-mail enregistré : contactez votre commercial Jonas'); return; }
           adresse = j.masque;
         }
-        e.target.outerHTML = `<p class="cli-login__ok">✉️ Lien envoyé à <strong>${esc(adresse)}</strong>. Ouvrez l'e-mail et cliquez sur le lien pour vous connecter.</p>`;
+        e.target.outerHTML = `<p class="cli-login__ok">✉️ Lien envoyé à <strong>${esc(adresse)}</strong>. Ouvrez l'e-mail et cliquez sur le lien pour vous connecter.</p>
+          <form id="cli-code" class="cli-login__form cli-login__code">
+            <label for="cli-code-val">Ou saisissez le code à 6 chiffres reçu dans l'e-mail</label>
+            <input id="cli-code-val" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456" required>
+            <button type="submit" class="btn btn--black">Valider le code</button>
+          </form>`;
+        $('#cli-code').addEventListener('submit', async ev => {
+          ev.preventDefault();
+          const code = $('#cli-code-val').value.replace(/\D/g, ''); const b2 = ev.target.querySelector('button'); b2.disabled = true;
+          try {
+            const sb = await supabaseAdmin();
+            if (/@/.test(saisie)) {
+              const { error } = await sb.auth.verifyOtp({ email: saisie.toLowerCase(), token: code, type: 'email' });
+              if (error) throw new Error('code incorrect ou expiré');
+            } else {
+              const r = await fetch(CONFIG.supabase.url + '/functions/v1/lien-connexion', { method: 'POST',
+                headers: { 'Content-Type': 'application/json', apikey: CONFIG.supabase.cle }, body: JSON.stringify({ login: saisie, code }) });
+              const j = await r.json().catch(() => ({}));
+              if (!j.ok) throw new Error((j.erreur || 'code incorrect').replace(/^./, c => c.toLowerCase()));
+              await sb.auth.setSession({ access_token: j.access_token, refresh_token: j.refresh_token });
+            }
+            location.hash = '#/'; location.reload();
+          } catch (er) { b2.disabled = false; toast('Connexion impossible : ' + er.message); }
+        });
       } catch (err) { bouton.disabled = false; toast('Envoi impossible : ' + err.message); }
     });
   }
@@ -6194,6 +6315,7 @@
       case 'recherche': pageRecherche(params.get('q') || ''); pageProduits = true; break;
       case 'marque': pageMarque(seg[1] || ''); pageProduits = true; break;
       case 'reassort': prixMasques() ? pageConnexionClient() : pageReassort(); pageProduits = true; break;
+      case 'scanner': prixMasques() ? pageConnexionClient() : pageScanner(); break;
       case 'fob': appliquerMode('fob'); location.replace('#/catalogue'); return; // ancienne adresse
       case 'reliquats': pageReliquats(); break;
       case 'import': pageImport(); break;
@@ -6487,6 +6609,7 @@
   }
 
   async function demarrer() {
+    initAppli();
     try {
       const rep = await fetch('produits.json', { cache: 'no-cache' });
       if (!rep.ok) throw new Error(rep.status);
