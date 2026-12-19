@@ -26,12 +26,21 @@ async function prixGroupe(categorie: string, refs: string[]) {
   return Object.fromEntries((data || []).map((x) => [x.reference, +x.pv_ht]));
 }
 
+// PVP conseillé TTC (catalogue du site), pour afficher la marge du magasin aux groupes GSA
+async function pvpCatalogue(refs: string[]) {
+  const { data } = await service.from("site_catalogue_articles").select("ref, donnees").in("ref", refs);
+  return Object.fromEntries((data || []).map((x: any) => [x.ref, +x.donnees?.pvcTTC || 0]).filter((x) => x[1] > 0));
+}
+const estGsa = (g: string) => /GSA/i.test(g || "");
+const TVA = 0.2;
+
 // Bouton compatible avec toutes les messageries : la couleur est portée par la cellule (bgcolor) et le lien
 const bouton = (href: string, texte: string, couleur: string, large = false) =>
   `<table cellpadding="0" cellspacing="0" border="0"${large ? ' width="100%"' : ""}><tr><td align="center" bgcolor="${couleur}" style="background-color:${couleur};border-radius:10px">` +
   `<a href="${esc(href)}" style="display:block;background-color:${couleur};border:1px solid ${couleur};border-radius:10px;color:#ffffff;font:800 15px Arial,sans-serif;text-decoration:none;padding:13px 20px;text-align:center">${texte}</a></td></tr></table>`;
 
-async function courriel(o: Offre, d: { num_client: string; societe?: string; categorie: string }, prix: Record<string, number>) {
+async function courriel(o: Offre, d: { num_client: string; societe?: string; categorie: string }, prix: Record<string, number>, pvp: Record<string, number> = {}) {
+  const gsa = estGsa(d.categorie);
   const site = (o.site_url || "").replace(/\/+$/, "");
   const abs = (u?: string) => !u ? "" : /^https?:\/\//.test(u) ? u : `${site}/${u.replace(/^\.?\//, "")}`;
   const lien = (q: string) => `${site}/#/offre/${o.id}?g=${encodeURIComponent(d.categorie)}&c=${encodeURIComponent(d.num_client)}${q}`;
@@ -40,12 +49,18 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   const validite = o.valide_jusqu ? new Date(o.valide_jusqu + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : "";
   const cartes = o.lignes.map((l) => {
     const p = prix[l.ref];
+    const v = pvp[l.ref] || l.pvc || 0;
+    const m = p && v ? ((v / (1 + TVA) - p) / (v / (1 + TVA))) * 100 : null;
     return `<td width="50%" valign="top" style="padding:8px">
       <table width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="border:1px solid #E5E7EB;border-radius:12px;background-color:#ffffff">
         <tr><td align="center" style="padding:12px"><img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="220" style="width:100%;max-width:220px;height:auto;border:0;display:block"></td></tr>
         <tr><td style="padding:0 14px 4px;font:700 15px Arial,sans-serif;color:#111">${esc(l.designation || l.ref)}</td></tr>
-        <tr><td style="padding:0 14px 8px;font:12px Arial,sans-serif;color:#6B7682">Réf. ${esc(l.ref)}${l.pieces ? ` · colis de ${l.pieces} pcs` : ""}${l.pvc ? ` · PVC conseillé ${euro(l.pvc)}` : ""}</td></tr>
+        <tr><td style="padding:0 14px 8px;font:12px Arial,sans-serif;color:#6B7682">Réf. ${esc(l.ref)}${l.pieces ? ` · colis de ${l.pieces} pcs` : ""}${!gsa && v ? ` · PVC conseillé ${euro(v)}` : ""}</td></tr>
         <tr><td style="padding:0 14px 10px;font:900 22px Arial,sans-serif;color:#111">${p ? `${euro(p)}<span style="font:600 12px Arial,sans-serif;color:#6B7682"> HT / pce</span>` : `<span style="font:700 14px Arial,sans-serif">Prix sur demande</span>`}</td></tr>
+        ${gsa && v ? `<tr><td style="padding:0 14px 12px"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+          <td bgcolor="#F3F4F6" style="background-color:#F3F4F6;border-radius:8px 0 0 8px;padding:8px 10px;font:12px Arial,sans-serif;color:#374151">PVP conseillé<br><b style="font:800 15px Arial,sans-serif;color:#111">${euro(v)} TTC</b></td>
+          ${m != null && m > 0 ? `<td bgcolor="#E7F6EC" style="background-color:#E7F6EC;border-radius:0 8px 8px 0;padding:8px 10px;font:12px Arial,sans-serif;color:#166534">Votre marge<br><b style="font:800 15px Arial,sans-serif;color:#166534">${m.toLocaleString("fr-FR", { maximumFractionDigits: 0 })} %</b></td>` : ""}
+        </tr></table></td></tr>` : ""}
         <tr><td style="padding:0 14px 14px">${bouton(lien(`&add=${encodeURIComponent(l.ref)}`), "Ajouter au panier", "#E3301F", true)}</td></tr>
       </table></td>`;
   });
@@ -69,7 +84,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
       <a href="${esc(desinscription)}" style="color:#6B7682">Ne plus recevoir les offres par e-mail</a>
     </td></tr>
   </table></td></tr></table></body></html>`;
-  const texte = `${o.titre}\n\n${o.intro || ""}\n\n` + o.lignes.map((l) => `- ${l.designation || l.ref} (réf. ${l.ref}) : ${prix[l.ref] ? euro(prix[l.ref]) + " HT / pce" : "prix sur demande"} → ${lien(`&add=${encodeURIComponent(l.ref)}`)}`).join("\n")
+  const texte = `${o.titre}\n\n${o.intro || ""}\n\n` + o.lignes.map((l) => `- ${l.designation || l.ref} (réf. ${l.ref}) : ${prix[l.ref] ? euro(prix[l.ref]) + " HT / pce" : "prix sur demande"}${gsa && (pvp[l.ref] || l.pvc) ? ` · PVP ${euro(pvp[l.ref] || l.pvc!)} TTC` : ""} → ${lien(`&add=${encodeURIComponent(l.ref)}`)}`).join("\n")
     + `\n\nTout commander : ${lien("&tout=1")}\n\nNe plus recevoir les offres : ${desinscription}`;
   return { html, texte };
 }
@@ -99,10 +114,11 @@ Deno.serve(async (req) => {
   if (!o) return rep({ ok: false, message: "Offre introuvable" }, 404);
   if (!/^https:\/\//.test(o.site_url || "") && !/^http:\/\/localhost/.test(o.site_url || "")) return rep({ ok: false, message: "Adresse du site manquante : enregistrez l'offre depuis le site en ligne" }, 400);
   const refs = (o.lignes as Ligne[]).map((l) => l.ref);
+  const pvp = await pvpCatalogue(refs);
 
   if (b.action === "apercu") {
     const g = String(b.categorie || o.categories[0] || "");
-    const { html } = await courriel(o, { num_client: "APERCU", societe: "Magasin exemple", categorie: g }, await prixGroupe(g, refs));
+    const { html } = await courriel(o, { num_client: "APERCU", societe: "Magasin exemple", categorie: g }, await prixGroupe(g, refs), pvp);
     return rep({ ok: true, html });
   }
 
@@ -114,7 +130,7 @@ Deno.serve(async (req) => {
     const g = String(b.categorie || o.categories[0] || "");
     const dest = String(b.email || "").trim();
     if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(dest)) return rep({ ok: false, message: "Adresse de test invalide" }, 400);
-    const { html, texte } = await courriel(o, { num_client: "TEST", societe: "Test", categorie: g }, await prixGroupe(g, refs));
+    const { html, texte } = await courriel(o, { num_client: "TEST", societe: "Test", categorie: g }, await prixGroupe(g, refs), pvp);
     try { await s.client.send({ from: de, to: dest, subject: `[TEST] ${o.titre}`, content: texte, html }); } catch (e) { return rep({ ok: false, message: "Envoi Gmail refusé : " + (e as Error).message }, 502); }
     finally { await s.client.close().catch(() => {}); }
     return rep({ ok: true });
@@ -139,7 +155,7 @@ Deno.serve(async (req) => {
       const g = k?.categorie || o.categories[0];
       prixCache[g] = prixCache[g] || await prixGroupe(g, refs);
       try {
-        const { html, texte } = await courriel(o, { num_client: d.num_client, societe: k?.societe || "", categorie: g }, prixCache[g]);
+        const { html, texte } = await courriel(o, { num_client: d.num_client, societe: k?.societe || "", categorie: g }, prixCache[g], pvp);
         await s.client.send({ from: de, to: d.email, subject: o.titre, content: texte, html });
         await service.from("site_offres_envois").update({ statut: "envoye", envoye_le: new Date().toISOString(), erreur: null }).eq("offre_id", o.id).eq("num_client", d.num_client);
         envoyes++;

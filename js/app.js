@@ -6250,6 +6250,14 @@
     const validite = o.valide_jusqu ? new Date(o.valide_jusqu + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) : '';
     const lignes = o.lignes || [];
     const prixDe = l => connecte ? produitsParRef.get(l.ref)?.prixUnitaire : o.prix?.[l.ref];
+    // GSA : toujours le PVP conseillé et la marge magasin
+    const gsa = /GSA/i.test(g || '');
+    const pvpDe = l => l.pvc || produitsParRef.get(l.ref)?.pvc || null;
+    const blocPvp = l => {
+      const v = pvpDe(l), px = prixDe(l); if (!gsa || !v) return '';
+      const m = px != null ? ((v / (1 + CONFIG.tva) - px) / (v / (1 + CONFIG.tva))) * 100 : null;
+      return `<span class="offre__pvp">PVP ${prix(v)} TTC${m != null && m > 0 ? ` · <em>Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</em>` : ''}</span>`;
+    };
     app.innerHTML = `
       <div class="container offre">
         <div class="offre__tete">
@@ -6265,7 +6273,7 @@
           : `<div class="offre__liste">${lignes.map(l => `
             <article class="offre__produit">
               <img src="${esc(l.photo || IMAGE_VIDE)}" alt="" loading="lazy">
-              <div><strong>${esc(l.designation || l.ref)}</strong><small>Réf. ${esc(l.ref)}${l.pieces ? ` · colis de ${l.pieces} pcs` : ''}${l.pvc ? ` · PVC ${prix(l.pvc)}` : ''}</small></div>
+              <div><strong>${esc(l.designation || l.ref)}</strong><small>Réf. ${esc(l.ref)}${l.pieces ? ` · colis de ${l.pieces} pcs` : ''}${!gsa && l.pvc ? ` · PVC ${prix(l.pvc)}` : ''}</small>${blocPvp(l)}</div>
               <b>${prixDe(l) != null ? prixPce(prixDe(l)) : '<span class="prix-na">Prix sur demande</span>'}</b>
             </article>`).join('')}</div>`}
       </div>`;
