@@ -345,3 +345,11 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     - sans connexion : refusé (réservé au rôle authenticated) → le site garde l'historique de démonstration.
 --     Définition complète : voir la migration appliquée dans Supabase.
 -- =========================================================
+
+-- =========================================================
+-- 15. Connexion client (migration « site_mon_compte »)
+--     mon_compte() : le client connecté (Google ou lien e-mail, Supabase Auth) est reconnu par son e-mail,
+--     qui doit être saisi par Jonas dans le listing clients (site_comptes.email, via admin_maj_compte).
+--     Renvoie n° client, société, groupe tarifaire et les prix HT de ce groupe (lea_prix) ; met à jour
+--     derniere_connexion. Client bloqué ou e-mail inconnu : rien. Réservé au rôle authenticated.
+-- =========================================================

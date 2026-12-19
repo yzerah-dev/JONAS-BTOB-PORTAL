@@ -528,10 +528,58 @@
      reçoit celles de ce client. Sans connexion : historique de démonstration. */
   let historiqueDemo = [];
   const fmtJour = d => d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('fr-FR') : '';
-  async function jetonSession() {
+  /** Retour d'une connexion (Google ou lien reçu par e-mail) : l'adresse contient ?code=… */
+  const retourConnexion = () => /[?&]code=/.test(location.search) || /access_token=/.test(location.hash);
+  async function sessionSupabase() {
     const cle = 'sb-' + new URL(CONFIG.supabase.url).hostname.split('.')[0] + '-auth-token';
-    try { if (!localStorage.getItem(cle)) return null; } catch { return null; } // pas de session : inutile de charger Supabase
-    try { const sb = await supabaseAdmin(); const { data: { session } } = await sb.auth.getSession(); return session?.access_token || null; } catch { return null; }
+    if (!retourConnexion()) { try { if (!localStorage.getItem(cle)) return null; } catch { return null; } } // pas de session : inutile de charger Supabase
+    try { const sb = await supabaseAdmin(); const { data: { session } } = await sb.auth.getSession(); return session || null; } catch { return null; }
+  }
+  async function jetonSession() { return (await sessionSupabase())?.access_token || null; }
+
+  /* ---------- Connexion client (Supabase Auth : Google ou lien par e-mail) ----------
+     Le client est reconnu par son e-mail de connexion, qui doit être celui saisi par Jonas dans le
+     listing clients (espace admin). Il reçoit alors son n° client, son groupe et les prix de ce groupe
+     (fonction mon_compte). Sans connexion, le site reste consultable avec les prix indicatifs. */
+  const compte = { etat: 'anonyme', email: null, info: null }; // anonyme | connecte | inconnu | bloque
+  async function chargerCompteClient() {
+    const s = await sessionSupabase();
+    if (!s) { compte.etat = 'anonyme'; return; }
+    compte.email = s.user?.email || null;
+    try {
+      const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/mon_compte', { method: 'POST', cache: 'no-store',
+        headers: { apikey: CONFIG.supabase.cle, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: '{}' });
+      const j = r.ok ? await r.json() : null;
+      if (!j || !j.reconnu) { compte.etat = 'inconnu'; return; }
+      if (j.bloque) { compte.etat = 'bloque'; return; }
+      compte.etat = 'connecte'; compte.info = { num_client: j.num_client, societe: j.societe, categorie: j.categorie };
+      data.client = { ...data.client, civilite: '', nom: j.societe || 'Client ' + j.num_client, numClient: j.num_client, categorie: j.categorie || data.client.categorie, connecte: true };
+      // Prix de vente HT du groupe du client (les produits FOB gardent leur prix FOB)
+      const prix = j.prix || {};
+      let n = 0;
+      data.produits.forEach(p => {
+        const v = prix[p.ref];
+        if (v == null || p.fobSeulement) return;
+        p.prixUnitaire = +v; if (p._erp) p._erp.prixUnitaire = +v; n++;
+      });
+      data.prixClient = n;
+    } catch (err) { console.warn('Compte client indisponible.', err); compte.etat = 'anonyme'; }
+  }
+  async function connexionClient(mode, email) {
+    const sb = await supabaseAdmin();
+    const retour = location.origin + location.pathname + '?connexion=1';
+    if (mode === 'google') return sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: retour } });
+    return sb.auth.signInWithOtp({ email, options: { emailRedirectTo: retour, shouldCreateUser: true } });
+  }
+  async function deconnexionClient() {
+    try { await (await supabaseAdmin()).auth.signOut(); } catch { /* ignoré */ }
+    location.href = location.pathname + '#/compte'; location.reload();
+  }
+  function majIconeCompte() {
+    document.querySelectorAll('a[href="#/compte"].icon-btn').forEach(a => {
+      a.classList.toggle('is-connecte', compte.etat === 'connecte');
+      a.setAttribute('aria-label', compte.etat === 'connecte' ? `Espace client — connecté (${data.client.nom})` : 'Espace client — se connecter');
+    });
   }
   async function chargerHistoriqueErp(numClient) {
     const jeton = await jetonSession();
@@ -4397,23 +4445,66 @@
 
   /* ---------- Espace client ---------- */
   function pageCompte() {
+    if (compte.etat !== 'connecte') return pageConnexionClient();
     const c = data.client;
     app.innerHTML = `
       <div class="container">
-        <div class="page-head"><h1>Espace client</h1><p>${esc(c.civilite)} ${esc(c.nom)}</p></div>
+        <div class="page-head"><h1>Espace client</h1><p>${esc(c.nom)}</p></div>
         <div class="panel">
           <div class="info-list">
-            <div><span>Commercial dédié</span><strong>[NOM DU COMMERCIAL]</strong></div>
-            <div><span>Conditions</span><strong>Prix colis & palette HT</strong></div>
+            <div><span>N° client</span><strong>${esc(c.numClient)}</strong></div>
+            <div><span>Connecté avec</span><strong>${esc(compte.email || '')}</strong></div>
+            <div><span>Conditions</span><strong>Vos prix colis & palette HT</strong></div>
             <div><span>Mise à jour du stock</span><strong>Chaque soir à 20 h</strong></div>
           </div>
           <div class="panel__row">
             <a href="#/pilotage" class="btn btn--red">Piloter mon activité</a>
             <a href="#/stats" class="btn btn--black">Mes statistiques</a>
             <a href="#/reassort" class="btn btn--red">Réassort Express</a>
+            <button type="button" class="btn btn--outline" id="cli-deconnexion">Se déconnecter</button>
           </div>
         </div>
       </div>`;
+    $('#cli-deconnexion').addEventListener('click', deconnexionClient);
+  }
+
+  function pageConnexionClient() {
+    const msg = {
+      inconnu: `<p class="cli-login__alerte">Vous êtes connecté avec <strong>${esc(compte.email || '')}</strong>, mais cette adresse n'est reliée à aucun compte client Jonas. Demandez à votre commercial de l'enregistrer, puis reconnectez-vous.</p>`,
+      bloque: '<p class="cli-login__alerte">Votre compte est suspendu. Contactez votre commercial Jonas.</p>'
+    }[compte.etat] || '';
+    app.innerHTML = `
+      <div class="container">
+        <div class="cli-login">
+          <h1>Connexion client</h1>
+          <p>Connectez-vous pour voir <strong>vos prix</strong>, vos commandes, vos statistiques et piloter votre activité.</p>
+          ${msg}
+          ${compte.etat === 'anonyme' ? `
+          <button type="button" class="btn btn--black cli-login__google" id="cli-google"><span aria-hidden="true">G</span> Continuer avec Google</button>
+          <div class="cli-login__ou"><span>ou</span></div>
+          <form id="cli-email" class="cli-login__form">
+            <label for="cli-email-adr">Votre e-mail professionnel</label>
+            <input id="cli-email-adr" type="email" required autocomplete="email" placeholder="vous@magasin.fr">
+            <button type="submit" class="btn btn--red">Recevoir mon lien de connexion</button>
+          </form>
+          <p class="cli-login__aide">Utilisez l'adresse e-mail communiquée à votre commercial Jonas. Pas encore client ? Contactez-nous.</p>`
+          : '<button type="button" class="btn btn--outline" id="cli-deconnexion">Se déconnecter</button>'}
+        </div>
+      </div>`;
+    $('#cli-deconnexion')?.addEventListener('click', deconnexionClient);
+    $('#cli-google')?.addEventListener('click', async () => {
+      try { const { error } = await connexionClient('google'); if (error) throw error; } catch (e) { toast('Connexion impossible : ' + e.message); }
+    });
+    $('#cli-email')?.addEventListener('submit', async e => {
+      e.preventDefault();
+      const email = $('#cli-email-adr').value.trim();
+      const bouton = e.target.querySelector('button'); bouton.disabled = true;
+      try {
+        const { error } = await connexionClient('email', email);
+        if (error) throw error;
+        e.target.outerHTML = `<p class="cli-login__ok">✉️ Lien envoyé à <strong>${esc(email)}</strong>. Ouvrez l'e-mail et cliquez sur le lien pour vous connecter.</p>`;
+      } catch (err) { bouton.disabled = false; toast('Envoi impossible : ' + err.message); }
+    });
   }
 
   function pageTexte(titre) {
@@ -4738,6 +4829,9 @@
     // Stock et photos en direct depuis Supabase (sinon on garde ceux du fichier), relus toutes les heures
     const directInitial = await Promise.all([majStockEnDirect(), majPhotosEnDirect()]);
     produitsParRef = new Map(data.produits.map(p => [p.ref, p]));
+    // Compte client connecté : n° client, groupe tarifaire et prix du groupe
+    await chargerCompteClient();
+    if (/[?&]connexion=/.test(location.search)) history.replaceState(null, '', location.pathname + '#/compte');
     // Arrivages prévus : date et quantité attendue par référence (facultatif)
     try {
       const ar = await fetch(CONFIG.sourceArrivages, { cache: 'no-cache' });
@@ -4764,11 +4858,12 @@
     appliquerReglages();
     construireNavigation();
 
-    if (!chargerPanier()) CONFIG.panierInitial.forEach(l => { if (produitsParRef.has(l.ref)) panier.set(`${l.ref}|${l.type}`, l.qte); });
+    if (!chargerPanier() && compte.etat !== 'connecte') CONFIG.panierInitial.forEach(l => { if (produitsParRef.has(l.ref)) panier.set(`${l.ref}|${l.type}`, l.qte); });
     // Panier modifié dans un autre onglet : on suit
     window.addEventListener('storage', e => { if (e.key === clePanier()) { chargerPanier(); majPanier(); } });
 
     initEvenements();
+    majIconeCompte();
     initAssistant();
     majPanier();
     $('#cart-btn').classList.remove('is-bump');

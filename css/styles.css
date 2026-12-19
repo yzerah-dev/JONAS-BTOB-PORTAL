@@ -1769,3 +1769,19 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
   .grid > .card .reassort-tag { left: 4px; bottom: 4px; font-size: 10px; padding: 2px 6px; }
   .grid > .card .reassort-tag--jamais { font-size: 9px; padding: 2px 5px; }
 }
+
+/* Connexion client */
+.cli-login { max-width: 460px; margin: 40px auto; padding: 28px; border: 1px solid var(--bordure); border-radius: 18px; background: var(--blanc); display: grid; gap: 14px; }
+.cli-login h1 { font-size: 30px; }
+.cli-login__google { width: 100%; justify-content: center; gap: 10px; }
+.cli-login__google span { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--blanc); color: var(--noir); font-weight: 900; }
+.cli-login__ou { display: flex; align-items: center; gap: 10px; color: #6B6B6B; font-size: 13px; }
+.cli-login__ou::before, .cli-login__ou::after { content: ''; flex: 1; height: 1px; background: var(--bordure); }
+.cli-login__form { display: grid; gap: 8px; }
+.cli-login__form label { font-weight: 700; font-size: 14px; }
+.cli-login__form input { padding: 12px 14px; border: 1.5px solid var(--noir); border-radius: 10px; font: inherit; }
+.cli-login__aide { font-size: 13px; color: #6B6B6B; }
+.cli-login__alerte { padding: 12px 14px; border-radius: 10px; background: #FFF4E5; border: 1px solid #F0C27B; }
+.cli-login__ok { padding: 12px 14px; border-radius: 10px; background: #EEF8EF; border: 1px solid #9BD3A2; }
+.icon-btn.is-connecte { position: relative; }
+.icon-btn.is-connecte::after { content: ''; position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: #1FA855; border: 2px solid var(--blanc); }
