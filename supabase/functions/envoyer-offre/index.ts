@@ -26,6 +26,11 @@ async function prixGroupe(categorie: string, refs: string[]) {
   return Object.fromEntries((data || []).map((x) => [x.reference, +x.pv_ht]));
 }
 
+// Bouton compatible avec toutes les messageries : la couleur est portée par la cellule (bgcolor) et le lien
+const bouton = (href: string, texte: string, couleur: string, large = false) =>
+  `<table cellpadding="0" cellspacing="0" border="0"${large ? ' width="100%"' : ""}><tr><td align="center" bgcolor="${couleur}" style="background-color:${couleur};border-radius:10px">` +
+  `<a href="${esc(href)}" style="display:block;background-color:${couleur};border:1px solid ${couleur};border-radius:10px;color:#ffffff;font:800 15px Arial,sans-serif;text-decoration:none;padding:13px 20px;text-align:center">${texte}</a></td></tr></table>`;
+
 async function courriel(o: Offre, d: { num_client: string; societe?: string; categorie: string }, prix: Record<string, number>) {
   const site = (o.site_url || "").replace(/\/+$/, "");
   const abs = (u?: string) => !u ? "" : /^https?:\/\//.test(u) ? u : `${site}/${u.replace(/^\.?\//, "")}`;
@@ -36,29 +41,29 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   const cartes = o.lignes.map((l) => {
     const p = prix[l.ref];
     return `<td width="50%" valign="top" style="padding:8px">
-      <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E5E7EB;border-radius:12px;background:#fff">
+      <table width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="border:1px solid #E5E7EB;border-radius:12px;background-color:#ffffff">
         <tr><td align="center" style="padding:12px"><img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="220" style="width:100%;max-width:220px;height:auto;border:0;display:block"></td></tr>
         <tr><td style="padding:0 14px 4px;font:700 15px Arial,sans-serif;color:#111">${esc(l.designation || l.ref)}</td></tr>
         <tr><td style="padding:0 14px 8px;font:12px Arial,sans-serif;color:#6B7682">Réf. ${esc(l.ref)}${l.pieces ? ` · colis de ${l.pieces} pcs` : ""}${l.pvc ? ` · PVC conseillé ${euro(l.pvc)}` : ""}</td></tr>
         <tr><td style="padding:0 14px 10px;font:900 22px Arial,sans-serif;color:#111">${p ? `${euro(p)}<span style="font:600 12px Arial,sans-serif;color:#6B7682"> HT / pce</span>` : `<span style="font:700 14px Arial,sans-serif">Prix sur demande</span>`}</td></tr>
-        <tr><td style="padding:0 14px 14px"><a href="${esc(lien(`&add=${encodeURIComponent(l.ref)}`))}" style="display:block;text-align:center;background:#E3301F;color:#fff;font:800 14px Arial,sans-serif;text-decoration:none;padding:12px;border-radius:10px">Ajouter au panier</a></td></tr>
+        <tr><td style="padding:0 14px 14px">${bouton(lien(`&add=${encodeURIComponent(l.ref)}`), "Ajouter au panier", "#E3301F", true)}</td></tr>
       </table></td>`;
   });
   const rangees = []; for (let i = 0; i < cartes.length; i += 2) rangees.push(`<tr>${cartes[i]}${cartes[i + 1] || '<td width="50%"></td>'}</tr>`);
-  const html = `<!doctype html><html lang="fr"><body style="margin:0;background:#F3F4F6">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#F3F4F6"><tr><td align="center" style="padding:20px 10px">
+  const html = `<!doctype html><html lang="fr"><body style="margin:0;background-color:#F3F4F6">
+  <table width="100%" cellpadding="0" cellspacing="0" bgcolor="#F3F4F6" style="background-color:#F3F4F6"><tr><td align="center" style="padding:20px 10px">
   <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
-    <tr><td style="background:#111;padding:18px 22px;border-radius:14px 14px 0 0"><img src="${esc(abs("images/logo/logo-jonas-blanc.png"))}" alt="JONAS International" width="150" style="display:block;border:0"></td></tr>
-    <tr><td style="background:#fff;padding:22px">
+    <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:18px 22px;border-radius:14px 14px 0 0;border-bottom:4px solid #E3301F"><img src="${esc(abs("images/logo/logo-jonas-noir.png"))}" alt="JONAS International" width="150" style="display:block;border:0"></td></tr>
+    <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:22px">
       <p style="margin:0 0 6px;font:800 12px Arial,sans-serif;letter-spacing:.12em;color:#E3301F">OFFRE RÉSERVÉE AUX CLIENTS JONAS</p>
       <h1 style="margin:0 0 10px;font:900 26px Arial,sans-serif;color:#111">${esc(o.titre)}</h1>
       ${d.societe ? `<p style="margin:0 0 8px;font:15px Arial,sans-serif;color:#111">Bonjour ${esc(d.societe)},</p>` : ""}
       ${o.intro ? `<p style="margin:0 0 12px;font:15px/1.5 Arial,sans-serif;color:#374151">${esc(o.intro).replace(/\n/g, "<br>")}</p>` : ""}
       ${validite ? `<p style="margin:0 0 14px;font:700 13px Arial,sans-serif;color:#111">⏳ Offre valable jusqu'au ${validite}</p>` : ""}
-      <a href="${esc(lien("&tout=1"))}" style="display:inline-block;background:#111;color:#fff;font:800 15px Arial,sans-serif;text-decoration:none;padding:14px 22px;border-radius:10px">Tout ajouter au panier et commander</a>
+      ${bouton(lien("&tout=1"), "Tout ajouter au panier et commander", "#111111")}
     </td></tr>
-    <tr><td style="background:#F3F4F6;padding:6px 0"><table width="100%" cellpadding="0" cellspacing="0">${rangees.join("")}</table></td></tr>
-    <tr><td style="background:#fff;padding:18px 22px;border-radius:0 0 14px 14px;font:12px/1.5 Arial,sans-serif;color:#6B7682">
+    <tr><td bgcolor="#F3F4F6" style="background-color:#F3F4F6;padding:6px 0"><table width="100%" cellpadding="0" cellspacing="0">${rangees.join("")}</table></td></tr>
+    <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:18px 22px;border-radius:0 0 14px 14px;font:12px/1.5 Arial,sans-serif;color:#6B7682">
       Prix en euros hors taxes, selon vos conditions et dans la limite des stocks disponibles. Commande validée sur le site après connexion à votre espace client.<br>
       Jonas International — leader du discount depuis 1980.<br>
       <a href="${esc(desinscription)}" style="color:#6B7682">Ne plus recevoir les offres par e-mail</a>
