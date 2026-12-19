@@ -679,8 +679,8 @@
       const pTruck = prixTruckPal(p);
       const ligneTruck = ligneAchat({
         cls: 'palette', titre: 'Palette Truck Pal (camion mixte)', qte: qtePces(ICONES.palette, p.piecesPalette),
-        prixHtml: ruptPalette ? '<span class="buy__note">Rupture</span>' : `<span class="buy__price">${prixPce(pTruck)}</span>`,
-        sous: ruptPalette ? '' : pastilleMarge(p, pTruck),
+        prixHtml: ruptPalette ? '<span class="buy__note">Rupture</span>' : `<span class="buy__prix-truck">${p.prixUnitaire != null && pTruck != null ? `<s class="buy__barre" title="Prix au colis">${fmtEuro.format(p.prixUnitaire)}</s>` : ''}<span class="buy__price">${prixPce(pTruck)}</span></span>`,
+        sous: ruptPalette ? '' : (p.prixUnitaire && pTruck ? `<span class="buy__eco">−${Math.round((1 - pTruck / p.prixUnitaire) * 100)} %<span class="buy__eco-txt"> vs colis</span></span>` : '') + pastilleMarge(p, pTruck),
         sr: `Palette Truck Pal de ${pieces(p.piecesPalette)} pièces${ruptPalette ? ', en rupture' : ''}`,
         selecteur: stepper(p, 'truck')
       });

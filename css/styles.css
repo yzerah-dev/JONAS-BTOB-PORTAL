@@ -1994,3 +1994,8 @@ body.is-public main { padding-bottom: 32px; }
 /* 4 modes d'achat sur téléphone : libellés plus compacts */
 @media (max-width: 639px) { .modes .mode strong { font-size: 13px; line-height: 1.15; } }
 @media (max-width: 359px) { .modes .mode strong { font-size: 11.5px; } .modes .mode { padding-left: 4px; padding-right: 4px; } }
+/* Truck Pal : prix colis barré à côté du prix camion mixte */
+.buy__prix-truck { display: inline-flex; align-items: baseline; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.buy__barre { font-size: 13px; font-weight: 700; opacity: .65; text-decoration-thickness: 2px; text-decoration-color: var(--rouge); white-space: nowrap; }
+.buy__eco { display: inline-block; align-self: flex-start; justify-self: start; width: max-content; padding: 2px 7px; border-radius: 999px; background: var(--rouge); color: var(--blanc); font-size: 11px; font-weight: 800; white-space: nowrap; }
+@media (max-width: 639px) { .grid .buy__eco { font-size: 10px; padding: 1px 6px; justify-self: start; width: max-content; } .grid .buy__eco-txt { display: none; } }
