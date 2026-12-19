@@ -335,3 +335,13 @@ returns json language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.photos_du_jour() from public;
 grant execute on function public.photos_du_jour() to anon, authenticated;
+
+-- =========================================================
+-- 14. Historique de commandes du client (migration « site_historique_client »)
+--     historique_client(p_num_client) : commandes ERP (lea_commandes + lea_lignes_cde), hors devis,
+--     quantités annulées déduites, pièces converties en colis / palettes (lea_articles), SANS aucun prix.
+--     - client connecté : ses propres commandes (e-mail du compte = site_comptes.email) ;
+--     - administrateur : celles du client demandé (aperçu « comme le client ») ;
+--     - sans connexion : refusé (réservé au rôle authenticated) → le site garde l'historique de démonstration.
+--     Définition complète : voir la migration appliquée dans Supabase.
+-- =========================================================

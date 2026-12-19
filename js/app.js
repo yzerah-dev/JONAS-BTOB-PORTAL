@@ -523,6 +523,37 @@
     if (!silencieux && delta > 0) toast(`${libelleQuantite(qte, type)} · ${p.designation}`);
   }
 
+  /* ---------- Historique de commandes : ERP (Supabase, fonction historique_client) ----------
+     Un client connecté reçoit ses propres commandes ; un administrateur en aperçu « comme un client »
+     reçoit celles de ce client. Sans connexion : historique de démonstration. */
+  let historiqueDemo = [];
+  const fmtJour = d => d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('fr-FR') : '';
+  async function jetonSession() {
+    const cle = 'sb-' + new URL(CONFIG.supabase.url).hostname.split('.')[0] + '-auth-token';
+    try { if (!localStorage.getItem(cle)) return null; } catch { return null; } // pas de session : inutile de charger Supabase
+    try { const sb = await supabaseAdmin(); const { data: { session } } = await sb.auth.getSession(); return session?.access_token || null; } catch { return null; }
+  }
+  async function chargerHistoriqueErp(numClient) {
+    const jeton = await jetonSession();
+    if (!jeton) return null;
+    try {
+      const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/historique_client', { method: 'POST', cache: 'no-store',
+        headers: { apikey: CONFIG.supabase.cle, Authorization: 'Bearer ' + jeton, 'Content-Type': 'application/json' },
+        body: JSON.stringify(numClient ? { p_num_client: numClient } : {}) });
+      if (!r.ok) return null;
+      const j = await r.json();
+      return j && Array.isArray(j.commandes) ? j : null;
+    } catch { return null; }
+  }
+  async function appliquerHistorique(numClient) {
+    const j = await chargerHistoriqueErp(numClient);
+    if (j) {
+      historique = j.commandes.map(c => ({ numero: c.numero, date: String(c.date).slice(0, 10), lignes: c.lignes || [] }));
+      data.historiqueErp = { depuis: j.depuis, numClient: j.num_client, nb: historique.length };
+    } else { historique = historiqueDemo; data.historiqueErp = null; }
+    return !!j;
+  }
+
   /* ---------- Panier enregistré dans le navigateur (survit au rechargement et à la fermeture) ---------- */
   const clePanier = () => 'jonas-panier-' + (data.client?.numClient || 'client');
   let panierCharge = false; // on n'écrit rien tant que le panier enregistré n'a pas été relu
@@ -1795,7 +1826,7 @@
         <div class="page-head">
           <h1>Mes statistiques</h1>
           <p>Vos commandes des 6 derniers mois et nos conseils de réassort.</p>
-          <p class="demo-note">Données de démonstration : l'historique réel viendra de l'ERP.</p>
+          ${data.historiqueErp ? `<p class="demo-note">Commandes enregistrées dans l'ERP depuis le ${esc(fmtJour(data.historiqueErp.depuis))}.</p>` : '<p class="demo-note">Données de démonstration : connectez-vous pour voir vos vraies commandes.</p>'}
         </div>
 
         <div class="kpis">
@@ -3065,7 +3096,9 @@
       case 'c-apercu': {
         const c = (admin.clients || []).find(x => x.num_client === arg);
         clientApercu = { ...data.client, numClient: arg, categorie: c?.categorie || null, nom: c?.societe || '', libelle: `${c?.societe || 'client'} (${arg}, ${c?.categorie || 'sans groupe'})` };
-        appliquerReglages(); majApercu(); location.hash = '#/'; return;
+        appliquerReglages(); majApercu(); location.hash = '#/';
+        appliquerHistorique(arg).then(ok => { if (clientApercu?.numClient === arg) { router(); if (ok) toast(`Historique ERP chargé : ${historique.length} commande${historique.length > 1 ? 's' : ''}`); } });
+        return;
       }
       case 'deconnexion': supabaseAdmin().then(sb => sb.auth.signOut()).finally(() => { admin.ok = null; admin.session = null; admin.email = null; location.hash = '#/'; }); return;
       case 'grp-new': {
@@ -3104,7 +3137,9 @@
           const cat = arg.slice(4);
           clientApercu = { ...data.client, categorie: cat, numClient: null, libelle: 'catégorie ' + cat };
         }
-        appliquerReglages(); majApercu(); location.hash = '#/'; return;
+        appliquerReglages(); majApercu(); location.hash = '#/';
+        appliquerHistorique(clientApercu.numClient).then(() => router());
+        return;
       }
       case 'copier': {
         const texte = JSON.stringify(pres, null, 2);
@@ -3764,7 +3799,9 @@
 
   /* ---------- Réassort Express ---------- */
   function pageReassort() {
-    const lignes = CONFIG.historique.filter(h => produitsParRef.has(h.ref) && visiblePourClient(produitsParRef.get(h.ref)));
+    const derniere = data.historiqueErp ? [...historique].sort((a, b) => b.date.localeCompare(a.date))[0] : null;
+    const source = derniere ? [...new Map(derniere.lignes.map(l => [`${l.ref}|${l.type}`, l])).values()] : CONFIG.historique;
+    const lignes = source.filter(h => produitsParRef.has(h.ref) && visiblePourClient(produitsParRef.get(h.ref)));
     app.innerHTML = `
       <div class="container">
         <div class="page-head">
@@ -4565,7 +4602,7 @@
       if (!e.target.id || !e.target.id.startsWith('bo-')) return;
       if (e.target.open) bo.ouverts.add(e.target.id); else bo.ouverts.delete(e.target.id);
     }, true);
-    document.addEventListener('click', e => { if (e.target.closest('#apercu-stop')) { clientApercu = null; appliquerReglages(); majApercu(); router(); } });
+    document.addEventListener('click', e => { if (e.target.closest('#apercu-stop')) { clientApercu = null; appliquerReglages(); majApercu(); router(); appliquerHistorique(null).then(() => router()); } });
 
     // Recherche
     $('#search-form').addEventListener('submit', e => {
@@ -4712,6 +4749,8 @@
       const h = await fetch('historique.json', { cache: 'no-cache' });
       historique = h.ok ? (await h.json()).commandes || [] : [];
     } catch { historique = []; }
+    historiqueDemo = historique;
+    await appliquerHistorique(null); // vraies commandes si un compte est connecté
 
     // Sélecteur de mode d'achat, en haut de toutes les pages (en-tête + barre compacte)
     document.querySelectorAll('[data-modes]').forEach(el => { el.innerHTML = selecteurMode(); });
