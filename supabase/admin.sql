@@ -396,3 +396,10 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     site_reglages (clé arrivages_categories = ["1MGSA", …]) : réglée depuis l'admin › Ports & clients.
 --     arrivages_site() ne renvoie les arrivages qu'à l'équipe Jonas et aux clients de ces groupes ({autorise:false} sinon).
 -- =========================================================
+
+-- =========================================================
+-- 21. Franco par livraison (migration « franco_par_groupe »)
+--     site_reglages (clé franco_par_groupe = {"defaut":1500,"groupes":{"2CGSA":2500}}) : réglée depuis l'admin › Ports & clients.
+--     mon_compte() renvoie en plus « franco » : montant du groupe du client, sinon montant par défaut.
+--     Le panier regroupe les lignes par date de livraison ; chaque livraison doit atteindre ce franco (commande bloquée sinon).
+-- =========================================================

@@ -1917,3 +1917,23 @@ body.is-public main { padding-bottom: 32px; }
 .arrivages__collage span { background: #fff; display: grid; place-items: center; overflow: hidden; }
 .arrivages__collage img { position: static; width: 100%; height: 100%; object-fit: contain; padding: 8px; }
 @media (max-width: 639px) { .arrivages__collage { grid-template-columns: repeat(3, 1fr); } .arrivages__collage span:nth-child(n+4) { display: none; } }
+
+/* Précommande sur arrivage, dates de livraison et franco par livraison */
+.badge--PRECO { background: var(--jaune); color: var(--noir); }
+.preco-note { font-size: 13px; color: var(--gris-texte); margin: 4px 0 10px; }
+.dsec--livr .dsec__title { display: flex; align-items: center; gap: 6px; letter-spacing: .06em; }
+.dsec--livr .dsec__title svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.franco { display: grid; gap: 5px; padding: 9px 12px; border-radius: 8px; font-size: 13px; }
+.franco__head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.franco__bar { height: 8px; border-radius: 4px; background: rgba(0,0,0,.1); overflow: hidden; }
+.franco__bar i { display: block; height: 100%; border-radius: 4px; background: currentColor; }
+.franco--manque { background: #FDF0EF; color: var(--rouge); }
+.franco--ok { background: #EAF6EE; color: #1E7A3D; }
+.line__livr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 6px; font-size: 12.5px; color: var(--gris-texte); }
+.line__livr label { display: inline-flex; align-items: center; gap: 6px; }
+.line__livr input[type=date] { font: inherit; padding: 3px 6px; border: 1px solid var(--bordure); border-radius: 6px; color: var(--noir); background: var(--blanc); }
+.line__livr-raz { font: inherit; font-size: 12px; background: none; border: 0; padding: 0; color: var(--noir); text-decoration: underline; cursor: pointer; }
+.line__arr { display: inline-flex; align-items: center; gap: 4px; color: var(--noir); font-weight: 700; }
+.line__arr svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.drawer__franco { color: var(--rouge); font-weight: 700; }
+.drawer__aide { padding-top: 10px; }

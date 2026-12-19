@@ -20,6 +20,8 @@
     categoriesAvecMarge: ['1MGSA', '2CGSA', '4BOOM', 'BOM25'],
     // Arrivages : réservés à ces groupes de clients (réglage dans l'admin › Ports & clients ; enregistré aussi dans Supabase)
     arrivagesCategories: ['2CGSA'],
+    // Franco par livraison (€ HT) : montant par défaut si le groupe du client n'en a pas (admin › Ports & clients ; enregistré dans Supabase)
+    francoDefaut: 1500,
     // Rayons qui ont une bannière photo (images/rayons/<id>-ordinateur.jpg et -telephone.jpg, voir tools/bannieres_rayons.py)
     bannieresRayons: ['menage', 'maison', 'cuisine', 'beaute', 'textile', 'epicerie', 'bagagerie', 'bazar', 'loisirs', 'divers'],
     // Photos HD de secours quand les photos Supabase sont bloquées (aperçu claude.ai) : voir tools/photos_apercu.py
@@ -209,9 +211,56 @@
    * sa ligne est marquée « prix à confirmer ».
    */
   function peutAjouter(p, type) {
-    if (p.enStock === false) return false;
+    if (p.enStock === false && !precommandable(p)) return false;
     if (type === 'camion') return CONFIG.tradeTruckActif && !!p.eligibleCamion;
     return type === 'colis' || p.paletteDisponible;
+  }
+
+  /** Produit en rupture mais attendu (arrivage visible par ce client) : commandable pour une livraison après l'arrivée. */
+  const precommandable = p => !!(p && p.enStock === false && p.arrivage && !p.fobSeulement);
+
+  /* ---------- Dates de livraison et franco par livraison ----------
+     Chaque ligne du panier a une date de livraison souhaitée (« » = dès que possible).
+     Un produit attendu ne peut pas être livré avant son arrivée. Les lignes sont regroupées
+     par livraison ; chaque livraison doit atteindre le franco du groupe du client. */
+  const livraisons = new Map(); // « REF|type » → date ISO choisie par le client
+  const aujourdhui = () => new Date().toISOString().slice(0, 10);
+  const lendemain = iso => new Date(new Date(iso + 'T12:00:00').getTime() + 864e5).toISOString().slice(0, 10);
+  /** Première date de livraison possible : demain pour le stock ; le lendemain de l'arrivée pour un produit attendu (null = date d'arrivée à confirmer). */
+  function dateMinLivraison(p) {
+    if (!precommandable(p)) return lendemain(aujourdhui());
+    const d = arrivageDate(p.arrivage);
+    if (d) return lendemain(d);
+    return arrivageImminent(p.arrivage) ? lendemain(aujourdhui()) : null;
+  }
+  /** Clé de livraison d'une ligne : date choisie (jamais avant la date minimale), sinon « asap » ou « arrivage » (date à confirmer). */
+  function livraisonLigne(cle) {
+    const p = produitsParRef.get(cle.split('|')[0]);
+    const min = dateMinLivraison(p), choix = livraisons.get(cle);
+    if (choix && (!min || choix >= min)) return choix;
+    if (precommandable(p)) return min || 'arrivage';
+    return 'asap';
+  }
+  const libelleLivraison = k => k === 'asap' ? 'Livraison dès que possible' : k === 'arrivage' ? 'Livraison à l\'arrivage (date à confirmer)' : `Livraison le ${fmtDateArr(k)}`;
+  /** Franco par livraison (€ HT) du groupe du client. */
+  function francoClient() {
+    if (!clientApercu && compte.etat === 'connecte' && compte.franco != null) return +compte.franco || 0;
+    const f = pres.franco || {}, cat = clientCourant()?.categorie;
+    return +(f.groupes?.[cat] ?? f.defaut ?? CONFIG.francoDefaut) || 0;
+  }
+  /** Livraisons du panier (hors FOB), triées par date : lignes, montant HT, manque pour le franco. */
+  function livraisonsPanier() {
+    const groupes = new Map();
+    for (const [cle, qte] of panier) {
+      const k = livraisonLigne(cle);
+      if (!groupes.has(k)) groupes.set(k, { cle: k, lignes: [], montant: 0 });
+      const g = groupes.get(k), [ref, type] = cle.split('|');
+      g.lignes.push([cle, qte]);
+      g.montant += montantLigne(produitsParRef.get(ref), type, qte) || 0;
+    }
+    const franco = francoClient(), rang = k => k === 'asap' ? '0' : k === 'arrivage' ? '9' : '1' + k;
+    return [...groupes.values()].sort((a, b) => rang(a.cle).localeCompare(rang(b.cle)))
+      .map(g => ({ ...g, montant: Math.round(g.montant * 100) / 100, manque: Math.max(0, Math.round((franco - g.montant) * 100) / 100) }));
   }
 
   /** Montant d'une ligne de panier, ou null si le prix ou le nombre de pièces manque. */
@@ -452,9 +501,9 @@
     const m = marge(p);
     const refEan = refEtEan(p);
     return `
-      <article class="card ${enRupture(p) ? 'is-rupture' : ''}">
+      <article class="card ${enRupture(p) && !precommandable(p) ? 'is-rupture' : ''}">
         <div class="card__photo">
-          ${enRupture(p) ? '<span class="badge badge--RUPTURE">RUPTURE</span>'
+          ${precommandable(p) ? '<span class="badge badge--PRECO">PRÉCOMMANDE</span>' : enRupture(p) ? '<span class="badge badge--RUPTURE">RUPTURE</span>'
             : p.badge ? `<span class="badge badge--${esc(p.badge)}">${esc(p.badge)}</span>` : ''}
           <a href="#/produit/${encodeURIComponent(p.ref)}" class="card__link" aria-label="Voir la fiche — ${esc(p.designation)}">
             <img src="${esc(photoPrincipale(p))}" alt="${esc(p.designation)}" loading="lazy" width="700" height="700">
@@ -580,6 +629,7 @@
       compte.etat = 'connecte'; compte.info = { num_client: j.num_client, societe: j.societe, categorie: j.categorie };
       data.client = { ...data.client, civilite: '', nom: j.societe || 'Client ' + j.num_client, numClient: j.num_client, categorie: j.categorie || data.client.categorie, connecte: true };
       compte.prix = j.prix || {}; // appliqués au catalogue par appliquerPrixClient()
+      compte.franco = j.franco ?? null; // franco par livraison du groupe du client (site_reglages.franco_par_groupe)
     } catch (err) { console.warn('Compte client indisponible.', err); compte.etat = 'anonyme'; }
   }
   /** Appel d'une fonction Supabase avec la session du compte connecté (catalogue, arrivages…). */
@@ -673,7 +723,8 @@
   let panierCharge = false; // on n'écrit rien tant que le panier enregistré n'a pas été relu
   function sauverPanier() {
     if (!panierCharge) return;
-    try { localStorage.setItem(clePanier(), JSON.stringify({ le: new Date().toISOString(), lignes: [...panier] })); } catch { /* navigateur privé ou plein : panier gardé en mémoire */ }
+    [...livraisons.keys()].forEach(c => { if (!panier.has(c)) livraisons.delete(c); });
+    try { localStorage.setItem(clePanier(), JSON.stringify({ le: new Date().toISOString(), lignes: [...panier], livraisons: [...livraisons] })); } catch { /* navigateur privé ou plein : panier gardé en mémoire */ }
   }
   /** Relit le panier enregistré ; renvoie false s'il n'y en a pas (premier passage). */
   function chargerPanier() {
@@ -683,6 +734,8 @@
     if (!j || !Array.isArray(j.lignes)) return false;
     panier.clear();
     j.lignes.forEach(([cle, qte]) => { const [ref] = String(cle).split('|'); if (produitsParRef.has(ref) && +qte > 0) panier.set(cle, +qte); });
+    livraisons.clear();
+    (j.livraisons || []).forEach(([cle, d]) => { if (panier.has(cle) && /^\d{4}-\d{2}-\d{2}$/.test(d)) livraisons.set(cle, d); });
     return true;
   }
 
@@ -749,6 +802,7 @@
         <div>
           <p class="line__name"><a href="#/produit/${encodeURIComponent(ref)}">${esc(p.designation)}</a></p>
           <p class="line__detail">${detail}</p>
+          ${champLivraison(cle, p)}
           <div class="line__qte">
             <button type="button" class="line__step" data-dstep="${esc(cle)}" data-d="-1" aria-label="Retirer un ${type === 'palette' ? 'palette' : type}">−</button>
             <output>${qte}</output>
@@ -757,6 +811,26 @@
           </div>
         </div>
         <div class="line__total">${m == null ? '<span class="line__tbc">Prix à<br>confirmer</span>' : prix(m)}</div>
+      </div>`;
+  }
+
+  /** Choix de la date de livraison d'une ligne (jamais avant l'arrivée d'un produit attendu). */
+  function champLivraison(cle, p) {
+    const min = dateMinLivraison(p), choix = livraisons.get(cle);
+    const attendu = precommandable(p);
+    const perso = choix && (!min || choix >= min) ? choix : '';
+    const val = perso || (attendu && min ? min : ''); // produit attendu : sa date d'arrivée par défaut
+    const note = attendu ? `<span class="line__arr">${ICONES.camion} ${p.arrivage.enRoute ? 'En route' : 'Commandé'} · ${arrivageDate(p.arrivage) ? 'arrivée ' + fmtDateArr(p.arrivage.date) : arrivageImminent(p.arrivage) ? 'arrivée imminente' : 'date à confirmer'}</span>` : '';
+    return `<div class="line__livr">${note}<label>Livraison <input type="date" data-livr="${esc(cle)}" value="${val}" ${min ? `min="${min}"` : 'disabled title="Date d\'arrivée à confirmer : livraison dès l\'arrivage"'}></label>${perso ? `<button type="button" class="line__livr-raz" data-livr-raz="${esc(cle)}">${attendu ? 'Dès l\'arrivage' : 'Dès que possible'}</button>` : ''}</div>`;
+  }
+
+  /** Jauge du franco d'une livraison. */
+  function jaugeFranco(g, franco) {
+    if (!franco) return '';
+    const pct = Math.min(100, Math.round(g.montant / franco * 100));
+    return `<div class="franco ${g.manque ? 'franco--manque' : 'franco--ok'}">
+        <div class="franco__head"><strong>${g.manque ? `Plus que ${prix(g.manque)} HT pour le franco` : '✓ Franco atteint'}</strong><span>${prix(g.montant)} / ${prix(franco)} HT</span></div>
+        <div class="franco__bar"><i style="width:${pct}%"></i></div>
       </div>`;
   }
 
@@ -779,10 +853,17 @@
   function rendreTiroir() {
     const corps = $('#drawer-body');
     const lignes = [...panier];
-    const parType = t => lignes.filter(([c]) => c.endsWith('|' + t));
-    const colis = parType('colis'), palettes = parType('palette'), camions = parType('camion');
     const ports = data.fob.ports.map(p => p.id).filter(id => fob.conteneurs.get(id)?.lignes.size);
-    $('#checkout-btn').disabled = panier.size === 0;
+    const livs = livraisonsPanier(), franco = francoClient();
+    const sousFranco = livs.filter(g => g.manque > 0);
+    $('#checkout-btn').disabled = panier.size === 0 || sousFranco.length > 0;
+    const bloc = $('#drawer-franco');
+    if (bloc) {
+      bloc.hidden = !sousFranco.length;
+      bloc.textContent = sousFranco.length === 1 && livs.length === 1
+        ? `Commande minimum : ${prix(franco)} HT par livraison (franco). Il manque ${prix(sousFranco[0].manque)} HT.`
+        : `${sousFranco.length} livraison${sousFranco.length > 1 ? 's' : ''} sous le franco de ${prix(franco)} HT : complétez-les ou regroupez-les sur une même date.`;
+    }
 
     // Montant FOB (en $, hors total €)
     const totalFob = ports.reduce((t, id) => t + bilanConteneur(id).montant, 0);
@@ -794,16 +875,19 @@
       return;
     }
     let html = '';
-    if (colis.length) html += sectionTiroir('Au colis', colis.map(ligneTiroir).join(''));
-    if (palettes.length) {
-      const nb = palettes.reduce((t, [, q]) => t + q, 0);
-      html += sectionTiroir(`À la palette · ${libelleQuantite(nb, 'palette')}`, jaugeCamion(nb) + palettes.map(ligneTiroir).join(''));
-    }
-    if (camions.length) {
-      const nb = camions.reduce((t, [, q]) => t + q, 0);
-      html += sectionTiroir(`Trade Truck · ${libelleQuantite(nb, 'camion')}`, camions.map(ligneTiroir).join(''),
-        `1 camion = ${CONFIG.palettesParCamion} palettes d'un même produit.`);
-    }
+    // Une section par livraison : sous-total, franco, puis lignes au colis, à la palette (jauge camion) et Trade Truck
+    const ordre = { colis: 0, palette: 1, camion: 2 };
+    livs.forEach(g => {
+      const ls = [...g.lignes].sort((a, b) => ordre[a[0].split('|')[1]] - ordre[b[0].split('|')[1]]);
+      const nbPal = ls.filter(([c]) => c.endsWith('|palette')).reduce((t, [, q]) => t + q, 0);
+      html += `<section class="dsec dsec--livr">
+        <h3 class="dsec__title">${ICONES.camion}<span>${libelleLivraison(g.cle)}</span></h3>
+        ${jaugeFranco(g, franco)}
+        ${nbPal ? jaugeCamion(nbPal) : ''}
+        ${ls.map(ligneTiroir).join('')}
+      </section>`;
+    });
+    if (livs.length) html += `<p class="dsec__sub drawer__aide">Choisissez une date de livraison par ligne : les lignes à la même date forment une livraison. Franco : ${prix(franco)} HT par livraison.</p>`;
     if (ports.length) {
       html += sectionTiroir(`Conteneurs FOB · ${ports.length}`, ports.map(panneauConteneur).join(''),
         'Prix FOB en dollars US au départ du port. MOQ : 1 conteneur complet par port, réservé séparément.');
@@ -1706,7 +1790,7 @@
 
           <div class="pdp">
             <div class="gal">
-              <div class="pdp__photo ${enRupture(p) ? 'is-rupture' : ''}">
+              <div class="pdp__photo ${enRupture(p) && !precommandable(p) ? 'is-rupture' : ''}">
                 ${p.exemple ? '<span class="badge badge--EX">EXEMPLE</span>'
                   : enRupture(p) ? '<span class="badge badge--RUPTURE">RUPTURE</span>'
                   : p.badge ? `<span class="badge badge--${esc(p.badge)}">${esc(p.badge)}</span>` : ''}
@@ -1735,6 +1819,7 @@
 
               <div class="pdp__buy">
                 ${enFob ? blocAchatFob(p)
+                  : precommandable(p) ? `${ligneArrivage(p)}<p class="preco-note">Précommande : livraison à partir du ${dateMinLivraison(p) ? fmtDateArr(dateMinLivraison(p)) : 'jour de l\'arrivée'}. Vous choisissez la date dans le panier.</p>${blocAchat(p)}`
                   : visibleHorsFob(p) ? blocAchat(p)
                   : !p.fobSeulement && enRupture(p) ? `<div class="empty"><strong>En rupture de stock</strong>${p.arrivage ? ligneArrivage(p) : 'Activez l\'alerte : nous vous prévenons dès son retour.'}</div>`
                   : `<div class="empty">Ce produit se commande en FOB.<br><button type="button" class="btn btn--black" data-mode="fob" style="margin-top:12px">Passer en mode FOB</button></div>`}
@@ -2190,6 +2275,12 @@
       const { data: estAdmin, error } = await sb.rpc('est_admin');
       admin.ok = !error && estAdmin === true;
       if (admin.ok && compte.etat !== 'connecte' && compte.etat !== 'admin') { compte.etat = 'admin'; appliquerReglages(); }
+      if (admin.ok && !admin.reglagesLus) {
+        admin.reglagesLus = true; // réglages partagés (Supabase) : franco par groupe
+        sb.from('site_reglages').select('cle,valeur').in('cle', ['franco_par_groupe', 'arrivages_categories']).then(({ data: r }) => (r || []).forEach(x => {
+          if (x.cle === 'franco_par_groupe') pres.franco = x.valeur; else if (Array.isArray(x.valeur)) pres.arrivagesCategories = x.valeur;
+        }));
+      }
       admin.erreur = error ? 'Fonctions administrateur absentes de la base (supabase/admin.sql à installer).' : null;
     } catch (e) { admin.ok = false; admin.erreur = 'Connexion impossible : ' + e.message; }
     return admin.ok;
@@ -3054,6 +3145,14 @@
             <div class="bo-cats">${pres.categoriesClients.map(c => `<label class="bo-check"><input type="checkbox" data-boc="cat-arrivages" value="${esc(c)}" ${(pres.arrivagesCategories || CONFIG.arrivagesCategories).includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
           </div>
           <div class="panel">
+            <h2 class="bo-h2">Franco par livraison</h2>
+            <p class="bo-hint">Montant HT minimum de chaque livraison. Sous le franco, la commande est bloquée. Laisser vide un groupe = montant par défaut ; 0 = pas de franco.</p>
+            <div class="bo-grid2">
+              <label class="bo-field">Par défaut (€ HT)<input type="number" min="0" step="50" data-boc="franco" data-arg="" value="${esc(String((pres.franco || {}).defaut ?? CONFIG.francoDefaut))}"></label>
+              ${pres.categoriesClients.map(c => `<label class="bo-field">${esc(c)}<input type="number" min="0" step="50" data-boc="franco" data-arg="${esc(c)}" placeholder="${esc(String((pres.franco || {}).defaut ?? CONFIG.francoDefaut))}" value="${esc(String((pres.franco || {}).groupes?.[c] ?? ''))}"></label>`).join('')}
+            </div>
+          </div>
+          <div class="panel">
             <h2 class="bo-h2">Contact sur les fichiers Excel</h2>
             <p class="bo-hint">Affiché dans le bloc « Votre contact commercial » des exports (panier, catalogue, référencement).</p>
             <div class="bo-grid2">
@@ -3475,6 +3574,16 @@
         // Enregistré aussi dans Supabase : c'est lui qui décide ce que reçoit chaque client connecté
         if (admin.session) supabaseAdmin().then(sb => sb.from('site_reglages').upsert({ cle: 'arrivages_categories', valeur: pres.arrivagesCategories, maj: new Date().toISOString() }))
           .then(({ error }) => toast(error ? 'Réglage local seulement : ' + error.message : 'Arrivages : groupes enregistrés'));
+        break;
+      }
+      case 'franco': {
+        const f = { defaut: CONFIG.francoDefaut, groupes: {}, ...(pres.franco || {}) }; f.groupes = { ...(f.groupes || {}) };
+        const v = String(el.value).trim() === '' ? null : Math.max(0, +String(el.value).replace(',', '.') || 0);
+        if (!arg) f.defaut = v ?? CONFIG.francoDefaut; else if (v == null) delete f.groupes[arg]; else f.groupes[arg] = v;
+        pres.franco = f;
+        // Enregistré dans Supabase : mon_compte renvoie à chaque client le franco de son groupe
+        if (admin.session) supabaseAdmin().then(sb => sb.from('site_reglages').upsert({ cle: 'franco_par_groupe', valeur: f, maj: new Date().toISOString() }))
+          .then(({ error }) => toast(error ? 'Réglage local seulement : ' + error.message : 'Franco enregistré'));
         break;
       }
       case 'contact-xl': pres.contactExcel = { ...(pres.contactExcel || {}), [arg]: el.value.trim() }; break;
@@ -4594,7 +4703,7 @@
   /** Export client : panier (colis, palettes, conteneurs FOB) — format « Panier client » Jonas. */
   function exporterPanier() {
     if (prixMasques()) { toast('Connectez-vous pour exporter votre panier'); location.hash = '#/compte'; return; }
-    const tete = ['Référence', 'EAN', 'Désignation', 'Marque', 'Unité', 'Quantité', 'Pièces / unité', 'Total pièces', 'Prix HT / pièce (€)', 'Montant HT (€)', 'Colis / palette', 'Palettisation', 'Nb palettes'];
+    const tete = ['Référence', 'EAN', 'Désignation', 'Marque', 'Unité', 'Quantité', 'Pièces / unité', 'Total pièces', 'Prix HT / pièce (€)', 'Montant HT (€)', 'Colis / palette', 'Palettisation', 'Nb palettes', 'Livraison'];
     const lignes = [tete], photos = [];
     [...panier].forEach(([cle, qte]) => {
       const [ref, type] = cle.split('|'); const p = produitsParRef.get(ref); if (!p) return;
@@ -4605,14 +4714,15 @@
       const nbPal = type === 'palette' ? qte : type === 'camion' ? qte * CONFIG.palettesParCamion : colisPal ? qte / colisPal : 'n.c.';
       lignes.push([p.ref, chiffres(p.ean) || '', p.designation, p.marque || '', type, qte, nbPieces ?? '', { f: '{Quantité}{r}*{Pièces / unité}{r}', v: tp }, puR ?? '',
         { f: '{Total pièces}{r}*{Prix HT / pièce (€)}{r}', v: puR != null ? tp * puR : '' }, colisPal ?? 'n.c.', palettisation,
-        { f: type === 'palette' ? '{Quantité}{r}' : type === 'camion' ? `{Quantité}{r}*${CONFIG.palettesParCamion}` : 'IF(ISNUMBER({Colis / palette}{r}),{Quantité}{r}/{Colis / palette}{r},"n.c.")', v: nbPal }]);
+        { f: type === 'palette' ? '{Quantité}{r}' : type === 'camion' ? `{Quantité}{r}*${CONFIG.palettesParCamion}` : 'IF(ISNUMBER({Colis / palette}{r}),{Quantité}{r}/{Colis / palette}{r},"n.c.")', v: nbPal },
+        (k => k === 'asap' ? 'Dès que possible' : k === 'arrivage' ? 'À l\'arrivage' : fmtJour(k))(livraisonLigne(cle))]);
       photos.push(photoPrincipale(p));
     });
     const k = contactExcel();
     const feuilles = [];
     if (lignes.length > 1) feuilles.push({
       nom: 'Panier', titre: 'Panier client', contact: true, lignes, photos,
-      largeurs: [11, 16, 34, 24, 8, 10, 11, 11, 12, 15, 11, 15, 12],
+      largeurs: [11, 16, 34, 24, 8, 10, 11, 11, 12, 15, 11, 15, 12, 16],
       saisie: ['Quantité', 'Prix HT / pièce (€)', 'Colis / palette'], petit: ['Palettisation'], gras: ['Montant HT (€)', 'Nb palettes'],
       formats: { 'Quantité': '#,##0', 'Pièces / unité': '#,##0', 'Total pièces': '#,##0', 'Prix HT / pièce (€)': '#,##0.00 €', 'Montant HT (€)': '#,##0.00 €', 'Colis / palette': '#,##0', 'Nb palettes': '0.00', 'EAN': '@' },
       sousTitre: `Sélection du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}  ·  Prix exprimés en euros hors taxes`,
@@ -5172,9 +5282,23 @@
       majPanier(cle.split('|')[0]);
     });
     $('#export-panier').addEventListener('click', exporterPanier);
+    // Date de livraison d'une ligne du panier
+    $('#drawer-body').addEventListener('change', e => {
+      const cle = e.target.dataset?.livr; if (!cle) return;
+      const min = e.target.min, v = e.target.value;
+      if (v && (!min || v >= min)) livraisons.set(cle, v); else { livraisons.delete(cle); if (v) toast('Date trop tôt : livraison possible à partir du ' + fmtDateArr(min)); }
+      majPanier(cle.split('|')[0]);
+    });
+    $('#drawer-body').addEventListener('click', e => {
+      const b = e.target.closest('[data-livr-raz]'); if (!b) return;
+      livraisons.delete(b.dataset.livrRaz); majPanier(b.dataset.livrRaz.split('|')[0]);
+    });
     $('#checkout-btn').addEventListener('click', () => {
-      // À brancher : envoi de la commande à l'ERP / au commercial.
-      panier.clear();
+      // Franco par livraison : commande bloquée tant qu'une livraison est en dessous
+      const sous = livraisonsPanier().filter(g => g.manque > 0);
+      if (sous.length) { toast(`Franco non atteint : ${libelleLivraison(sous[0].cle)}, il manque ${prix(sous[0].manque)} HT`); return; }
+      // À brancher : envoi de la commande à l'ERP / au commercial (avec la date de livraison de chaque ligne).
+      panier.clear(); livraisons.clear();
       majPanier();
       fermerTiroir();
       toast('Commande transmise à votre commercial');
