@@ -2006,3 +2006,13 @@ body.is-public main { padding-bottom: 32px; }
 .une-admin { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
 .une-admin small { display: block; min-height: 1.2em; font-size: 11.5px; color: var(--gris-texte); }
 .rangee--arrivages .arrivage { margin: 2px 0; font-size: 11.5px; }
+/* Accueil : grand carrousel pleine largeur d'écran, juste sous le message de bienvenue */
+.hero--plein { width: 100vw; margin-left: calc(50% - 50vw); border-radius: 0; margin-top: 14px; }
+@media (min-width: 720px) {
+  .hero--plein .slide { min-height: 0; height: clamp(380px, 36vw, 520px); }
+  .hero--plein .slide__img img { position: absolute; inset: 0; }
+  .hero--plein .slide__text { padding-left: max(44px, calc(50vw - 600px)); }
+  .hero--plein .slide__cta { left: max(44px, calc(50vw - 600px)); }
+  .hero--plein .slide__title { font-size: clamp(40px, 4.4vw, 64px); }
+}
+.hero--plein .hero__dots { right: auto; left: 50%; transform: translateX(-50%); bottom: 12px; }

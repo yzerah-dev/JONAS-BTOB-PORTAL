@@ -1383,6 +1383,41 @@
       <div class="container">
         <p class="welcome"><strong>Bienvenue ${esc(c.civilite)} ${esc(c.nom)},</strong><span>ravi de vous revoir.</span></p>
 
+        <!-- Grand carrousel pleine largeur, juste sous le bienvenue -->
+        <section class="hero hero--plein" aria-roledescription="carrousel" aria-label="À la une">
+        <div class="hero__track" id="hero-track">
+          <div class="slide slide--jaune" role="group" aria-roledescription="diapositive" aria-label="1 sur 3">
+            <div class="slide__text">
+              <span class="slide__tag">TOP UB</span>
+              <h2 class="slide__title">Le ménage à prix choc</h2>
+              <div class="slide__pastille" aria-label="À partir de 0,50 € HT par pièce"><small>À PARTIR DE</small><b>0,50&nbsp;€</b><small>HT / PIÈCE</small></div>
+            </div>
+            <div class="slide__img"><img src="images/hero/hero-tampons.jpg" alt="Tampon à récurer inox en action"></div>
+            <a href="#/selection/top-ub" class="btn btn--red slide__cta">DÉCOUVRIR ${ICONES.fleche}</a>
+          </div>
+          <div class="slide slide--noir" role="group" aria-roledescription="diapositive" aria-label="2 sur 3">
+            <div class="slide__text">
+              <span class="slide__tag">IMBATTABLES</span>
+              <h2 class="slide__title">Prix bas toute l'année</h2>
+            </div>
+            <div class="slide__img"><img src="images/hero/hero-housse-sol.jpg" alt="Housse de balai microfibre" loading="lazy"></div>
+            <a href="#/selection/imbattables" class="btn btn--red slide__cta">DÉCOUVRIR ${ICONES.fleche}</a>
+          </div>
+          <div class="slide slide--rouge" role="group" aria-roledescription="diapositive" aria-label="3 sur 3">
+            <div class="slide__text">
+              <span class="slide__tag">NOUVEAUTÉ</span>
+              <h2 class="slide__title">Vinaigre ménager citron</h2>
+              <p class="slide__sub">Les Secrets de Mamie Georgette</p>
+            </div>
+            <div class="slide__img slide__img--contain"><img src="images/produits/MG076.jpg" alt="Vinaigre ménager citron 1 L" loading="lazy"></div>
+            <a href="#/recherche?q=MG076" class="btn btn--red slide__cta">DÉCOUVRIR ${ICONES.fleche}</a>
+          </div>
+        </div>
+        <div class="hero__dots" id="hero-dots" role="tablist" aria-label="Choisir un visuel">
+          ${[0, 1, 2].map(i => `<button type="button" role="tab" aria-label="Visuel ${i + 1}" data-slide="${i}"></button>`).join('')}
+        </div>
+        </section>
+
         <!-- 1. Nouveautés dès l'entrée -->
         ${rangeeProduits('Nouveautés', 'nouveautes', p => p.badge === 'NEW' || p.flags?.nouveaute || (data.selections?.nouveautes || []).includes(p.ref))}
 
@@ -1396,41 +1431,7 @@
         <!-- Les collections du moment : carrousel puis offres -->
         <section class="section">
           <h2 class="section__title">Les collections du moment</h2>
-          <!-- Carrousel principal -->
-        <section class="hero" aria-roledescription="carrousel" aria-label="À la une">
-          <div class="hero__track" id="hero-track">
-            <div class="slide slide--jaune" role="group" aria-roledescription="diapositive" aria-label="1 sur 3">
-              <div class="slide__text">
-                <span class="slide__tag">TOP UB</span>
-                <h2 class="slide__title">Le ménage à prix choc</h2>
-                <div class="slide__pastille" aria-label="À partir de 0,50 € HT par pièce"><small>À PARTIR DE</small><b>0,50&nbsp;€</b><small>HT / PIÈCE</small></div>
-              </div>
-              <div class="slide__img"><img src="images/hero/hero-tampons.jpg" alt="Tampon à récurer inox en action"></div>
-              <a href="#/selection/top-ub" class="btn btn--red slide__cta">DÉCOUVRIR ${ICONES.fleche}</a>
-            </div>
-            <div class="slide slide--noir" role="group" aria-roledescription="diapositive" aria-label="2 sur 3">
-              <div class="slide__text">
-                <span class="slide__tag">IMBATTABLES</span>
-                <h2 class="slide__title">Prix bas toute l'année</h2>
-              </div>
-              <div class="slide__img"><img src="images/hero/hero-housse-sol.jpg" alt="Housse de balai microfibre" loading="lazy"></div>
-              <a href="#/selection/imbattables" class="btn btn--red slide__cta">DÉCOUVRIR ${ICONES.fleche}</a>
-            </div>
-            <div class="slide slide--rouge" role="group" aria-roledescription="diapositive" aria-label="3 sur 3">
-              <div class="slide__text">
-                <span class="slide__tag">NOUVEAUTÉ</span>
-                <h2 class="slide__title">Vinaigre ménager citron</h2>
-                <p class="slide__sub">Les Secrets de Mamie Georgette</p>
-              </div>
-              <div class="slide__img slide__img--contain"><img src="images/produits/MG076.jpg" alt="Vinaigre ménager citron 1 L" loading="lazy"></div>
-              <a href="#/recherche?q=MG076" class="btn btn--red slide__cta">DÉCOUVRIR ${ICONES.fleche}</a>
-            </div>
-          </div>
-          <div class="hero__dots" id="hero-dots" role="tablist" aria-label="Choisir un visuel">
-            ${[0, 1, 2].map(i => `<button type="button" role="tab" aria-label="Visuel ${i + 1}" data-slide="${i}"></button>`).join('')}
-          </div>
-        </section>
-          <div class="offers">
+            <div class="offers">
             ${OFFRES.map(o => `
               <a href="${o.lien}" class="offer" style="background:${o.fond};color:${o.texte}">
                 <div class="offer__text">
