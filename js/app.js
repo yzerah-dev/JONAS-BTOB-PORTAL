@@ -24,6 +24,10 @@
     francoDefaut: 2500,
     // Délai de livraison : au plus tôt J+5 jours ouvrés après la validation du panier (ou après l'arrivée pour un panier arrivage)
     delaiLivraisonOuvres: 5,
+    // Direct Usine : saisons et thématiques proposées (filtres et admin) ; « prêt à charger » = chargement sous N jours après commande
+    saisonsFob: ['Toute l\'année', 'Printemps', 'Été', 'Rentrée', 'Halloween', 'Noël', 'Saint-Valentin', 'Pâques', 'Ramadan', 'Fête des mères'],
+    thematiquesFob: ['Cuisine pratique', 'Rangement', 'Entretien', 'Salle de bain', 'Déco', 'Jardin & extérieur', 'Fête & réception', 'Hygiène & beauté', 'Bricolage', 'Jouets & loisirs', 'Textile maison', 'Animaux'],
+    joursPretACharger: 30,
     // CIF Trade Pal : précommande à la palette (produits FOB), livraison sur palette 3 à 6 mois ; minimum 1 conteneur 40' HC par port
     cif: { palettesConteneur: 24, delaiMinMois: 3, delaiMaxMois: 6 },
     // Créneau de livraison proposé au client (heure minimale et maximale, par pas de 30 min)
@@ -1295,7 +1299,8 @@
   /** Produits visibles selon le mode d'achat. */
   function filtrerParMode(liste) {
     // FOB (clients autorisés) : produits ayant une offre FOB, filtrés par port
-    if (modeAchat === 'fob') return fobAutorise() ? liste.filter(p => p.fob && visiblePourClient(p) && (fob.portFiltre === 'tous' || p.fob.port === fob.portFiltre)) : [];
+    if (modeAchat === 'fob') return fobAutorise() ? liste.filter(p => p.fob && visiblePourClient(p) && (fob.portFiltre === 'tous' || p.fob.port === fob.portFiltre)
+      && (!fob.saison || p.saison === fob.saison) && (!fob.theme || p.thematique === fob.theme) && (!fob.pret || pretACharger(p))) : [];
     // CIF Trade Pal : produits FOB qui ont un prix CIF et une palettisation
     if (modeAchat === 'cif') return cifAutorise() ? liste.filter(p => cifDispo(p) && visiblePourClient(p)) : [];
     liste = liste.filter(visibleHorsFob);
@@ -1408,6 +1413,45 @@
         </section>`;
   }
 
+  /** Accueil : marchandise Direct Usine prête à charger sous 30 jours (clients autorisés au FOB). */
+  function rangeePretACharger() {
+    if (!fobAutorise() || prixMasques()) return '';
+    const liste = data.produits.filter(p => pretACharger(p) && visiblePourClient(p))
+      .sort((a, b) => (a.delaiChargement - b.delaiChargement) || ((b.photo !== false) - (a.photo !== false))).slice(0, 12);
+    if (!liste.length) return '';
+    return `
+      <section class="section rangee rangee--pret">
+        <div class="section__row">
+          <h2 class="section__title">🚢 Prêt à charger · ${CONFIG.joursPretACharger} jours</h2>
+          <a href="#/pret-a-charger" class="rangee__voir">Tout voir ${ICONES.fleche}</a>
+        </div>
+        <p class="section__sub">Marchandise disponible à l'usine : chargée dans les ${CONFIG.joursPretACharger} jours après votre commande. Prix FOB en dollars.</p>
+        <div class="rangee__track">${liste.map(p => `
+          <article class="mini mini--fob">
+            <a href="#/produit/${encodeURIComponent(p.ref)}" class="mini__photo" aria-label="${esc(p.designation)}">
+              <span class="pret-tag">🚢 ${p.delaiChargement} j</span>
+              ${p.photo === false ? `<span class="fob-nophoto">${ICONES.carton}</span>` : `<img src="${esc(photoPrincipale(p))}" alt="" loading="lazy">`}
+            </a>
+            <p class="card__brand">${esc(p.marque || '')}</p>
+            <a href="#/produit/${encodeURIComponent(p.ref)}" class="mini__name">${esc(p.designation)}</a>
+            <p class="mini__prix">${prixUsd(p.fob.prixFob)}${+p.fob.prixFob > 0 ? '<small>/pce</small>' : ''}</p>
+            <p class="mini__colis">${ICONES.ancre} ${esc(nomPort(p.fob.port))}${p.piecesColis ? ` · ${pieces(p.piecesColis)} pcs/ctn` : ''}</p>
+            <a href="#/pret-a-charger" class="btn btn--black btn--sm mini__add">Commander</a>
+          </article>`).join('')}</div>
+      </section>`;
+  }
+
+  /** Page « Prêt à charger » : produits Direct Usine chargés sous 30 jours, affichés en mode FOB. */
+  function pagePretACharger() {
+    if (!fobAutorise()) return pageIntrouvable();
+    if (modeAchat !== 'fob') { appliquerMode('fob'); majBarres(); }
+    pageListe({
+      bandeau: bandeauSimple('Direct Usine', `Prêt à charger sous ${CONFIG.joursPretACharger} jours`, 'noir'),
+      produits: data.produits.filter(pretACharger),
+      sousCategories: [], vide: 'Aucune marchandise prête à charger pour le moment'
+    });
+  }
+
   /** Accueil : rangée des arrivages (clients autorisés), les plus proches d'abord. */
   function rangeeArrivages() {
     if (!arrivagesVisibles()) return '';
@@ -1455,6 +1499,9 @@
 
         <!-- 2. Arrivages (clients autorisés) -->
         ${rangeeArrivages()}
+
+        <!-- Marchandise prête à charger sous 30 jours (Direct Usine) -->
+        ${rangeePretACharger()}
 
         <!-- 3. À la une : les 5 produits mis en avant (admin › Ports & clients) -->
         ${sectionALaUne()}
@@ -1645,7 +1692,7 @@
 
       // Filtre par port et colonne des conteneurs (mode FOB)
       $('#port-chips').hidden = !enFob;
-      $('#port-chips').innerHTML = enFob ? pastillesPorts() : '';
+      $('#port-chips').innerHTML = enFob ? pastillesPorts() + filtresFob(o.produits) : '';
 
       if (TRIS[tri].fn) liste = [...liste].sort(TRIS[tri].fn);
       $('#count').textContent = `${liste.length} produit${liste.length > 1 ? 's' : ''}`;
@@ -1776,6 +1823,45 @@
   const nomPort = id => id ? (data.fob.ports.find(x => x.id === id) || { nom: id }).nom : 'port à confirmer';
   /** Un produit FOB est commandable s'il a un port et un volume carton. */
   const fobCommandable = p => !!(p.fob && p.fob.port && p.fob.prixFob != null);
+  /** Prêt à charger : marchandise disponible à l'usine, chargée sous 30 jours après la commande. */
+  const pretACharger = p => !!(p?.fob && p.delaiChargement != null && p.delaiChargement <= CONFIG.joursPretACharger);
+
+  /* ---------- Produits FOB créés dans l'admin (table site_fob) : nouveaux produits ou compléments des produits de l'ERP ---------- */
+  function integrerFob(lignes) {
+    (lignes || []).forEach(r => {
+      if (!r?.reference) return;
+      let port = r.port || PORT_A_CONFIRMER;
+      if (!data.fob.ports.some(x => x.id === port)) {
+        const parNom = data.fob.ports.find(x => normaliser(x.nom) === normaliser(port));
+        if (parNom) port = parNom.id; else data.fob.ports.push({ id: port, nom: port, pays: '' });
+      }
+      const fobInfo = { port, prixFob: r.prix_fob ?? null, prixConteneur20: r.prix_20 ?? null, volumeCarton: r.volume_carton ?? null, moqCartons: r.moq || 0, prixProvisoire: !(r.prix_fob > 0) };
+      let p = produitsParRef.get(r.reference);
+      if (!p) {
+        // Nouveau produit Direct Usine (n'existe pas dans l'ERP)
+        p = { ref: r.reference, designation: r.designation || r.reference, marque: r.marque || '', rayon: RAYONS_ERP.some(x => x.id === r.rayon) ? r.rayon : 'divers',
+          sousCategorie: r.sous_categorie || 'Direct Usine', ean: r.ean || null, piecesColis: r.pieces_colis || null, piecesPalette: null,
+          prixUnitaire: null, pvc: null, stockDispo: 0, enStock: false, permanent: false, fobSeulement: true, paletteDisponible: false,
+          eligibleCamion: false, prixCamion: null, badge: null, flags: {}, description: r.description || null, cbmColis: r.volume_carton || null,
+          photos: (r.photos || []).filter(Boolean), creeAdmin: true };
+        if (!p.photos.length) p.photo = false;
+        data.produits.push(p); produitsParRef.set(p.ref, p);
+      } else {
+        if (r.designation && p.creeAdmin) p.designation = r.designation;
+        if (r.pieces_colis && !p.piecesColis) p.piecesColis = r.pieces_colis;
+        if (r.photos?.length && (!p.photos?.length || p.photo === false)) { p.photos = r.photos.filter(Boolean); delete p.photo; }
+      }
+      p.fob = { ...(p.fob || {}), ...Object.fromEntries(Object.entries(fobInfo).filter(([, v]) => v != null)) };
+      if (p._erp) p._erp.fob = { ...p.fob };
+      p.saison = r.saison || null; p.thematique = r.thematique || null; p.delaiChargement = r.delai_jours ?? null;
+    });
+  }
+  async function chargerFobSupabase() {
+    const j = compte.etat === 'connecte' || compte.etat === 'admin' ? await rpcConnecte('fob_site') : null;
+    if (Array.isArray(j)) { integrerFob(j); return true; }
+    if (pres.fobProduits) integrerFob(Object.values(pres.fobProduits)); // aperçu admin : produits gardés dans le navigateur
+    return false;
+  }
 
   function conteneurDuPort(port) {
     if (!fob.conteneurs.has(port)) fob.conteneurs.set(port, { type: data.fob.conteneurs[data.fob.conteneurs.length - 1].id, lignes: new Map() });
@@ -1851,6 +1937,7 @@
         <div class="card__photo ${p.photo === false ? 'card__photo--fob' : ''}">
           ${p.exemple ? '<span class="badge badge--EX">EXEMPLE</span>' : p.badge ? `<span class="badge badge--${esc(p.badge)}">${esc(p.badge)}</span>` : ''}
           <span class="port-tag">${ICONES.ancre}${esc(nomPort(p.fob.port))}</span>
+          ${pretACharger(p) ? `<span class="pret-tag">🚢 Prêt à charger · ${p.delaiChargement} j</span>` : ''}
           ${pastilleReassort(p)}
           ${p.photo === false
             ? `<div class="fob-nophoto">${ICONES.carton}<span>Photo à venir</span></div>`
@@ -1861,6 +1948,7 @@
           <h3 class="card__name"><a href="#/produit/${encodeURIComponent(p.ref)}">${esc(p.designation)}</a></h3>
           <p class="card__ref">${refEtEan(p)}</p>
           <p class="card__pvc">FOB ${esc(nomPort(p.fob.port))} <span>·</span> ${p.fobSeulement ? 'Uniquement en FOB' : p.enStock === false ? 'Hors stock' : 'Aussi en stock'}</p>
+          ${p.saison || p.thematique ? `<p class="fob-tags">${[p.saison, p.thematique].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</p>` : ''}
           ${blocAchatFob(p)}
         </div>
       </article>`;
@@ -1947,6 +2035,19 @@
   }
 
   /** Pastilles de filtre par port (mode FOB). */
+  /** Filtres Direct Usine : saison, thématique et « prêt à charger sous 30 jours ». */
+  function filtresFob(produits) {
+    const fobs = (produits || data.produits).filter(p => p.fob && visiblePourClient(p));
+    const saisons = [...new Set([...CONFIG.saisonsFob, ...fobs.map(p => p.saison)].filter(Boolean))].filter(x => fobs.some(p => p.saison === x) || x === fob.saison);
+    const themes = [...new Set([...CONFIG.thematiquesFob, ...fobs.map(p => p.thematique)].filter(Boolean))].filter(x => fobs.some(p => p.thematique === x) || x === fob.theme);
+    const nbPret = fobs.filter(pretACharger).length;
+    return `<span class="fob-filtres">
+      <label class="fob-filtre"><span>Saison</span><select data-fob-filtre="saison"><option value="">Toutes</option>${saisons.map(x => `<option ${x === fob.saison ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+      <label class="fob-filtre"><span>Thématique</span><select data-fob-filtre="theme"><option value="">Toutes</option>${themes.map(x => `<option ${x === fob.theme ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+      ${nbPret || fob.pret ? `<button type="button" class="chip chip--pret" data-fob-pret aria-pressed="${!!fob.pret}">🚢 Prêt à charger · ${CONFIG.joursPretACharger} j <small>(${nbPret})</small></button>` : ''}
+    </span>`;
+  }
+
   function pastillesPorts() {
     return ['tous', ...data.fob.ports.map(p => p.id)].map(id => {
       const b = id !== 'tous' && fob.conteneurs.get(id)?.lignes.size ? bilanConteneur(id) : null;
@@ -1975,8 +2076,14 @@
     $('#fob-bar-gauge').style.width = `${Math.min(100, b.taux * 100)}%`;
   }
 
+  // Filtres saison / thématique (listes déroulantes de la barre Direct Usine)
+  document.addEventListener('change', e => {
+    const s = e.target.closest?.('[data-fob-filtre]'); if (!s) return;
+    fob[s.dataset.fobFiltre] = s.value || null; majFob();
+  });
+
   function clicFob(e) {
-    const t = e.target.closest('[data-fob-step],[data-fob-fill],[data-fob-remove],[data-port],[data-cont],[data-reserver]');
+    const t = e.target.closest('[data-fob-step],[data-fob-fill],[data-fob-remove],[data-port],[data-fob-pret],[data-cont],[data-reserver]');
     if (!t || t.disabled) return false;
     if (t.dataset.fobStep) changerCartons(t.dataset.ref, +t.dataset.fobStep);
     else if (t.dataset.fobRemove) {
@@ -1986,6 +2093,7 @@
     }
     else if (t.dataset.fobFill) changerCartons(t.dataset.fobFill, Infinity);
     else if (t.dataset.port) { fob.portFiltre = t.dataset.port; majFob(); }
+    else if (t.dataset.fobPret != null) { fob.pret = !fob.pret; majFob(); }
     else if (t.dataset.cont) {
       const port = t.dataset.cport;
       const { c, volume } = bilanConteneur(port);
@@ -2597,6 +2705,9 @@
       if (admin.ok && compte.etat !== 'connecte' && compte.etat !== 'admin') { compte.etat = 'admin'; appliquerReglages(); }
       if (admin.ok && !admin.reglagesLus) {
         admin.reglagesLus = true; // réglages partagés (Supabase) : franco par groupe, minimums de vente
+        sb.from('site_fob').select('*').then(({ data: r }) => {
+          if (!r) return; pres.fobProduits = {}; r.forEach(x => { pres.fobProduits[x.reference] = x; }); integrerFob(r); appliquerReglages();
+        });
         sb.from('site_cif').select('reference,prix,pieces_palette').then(({ data: r }) => {
           if (!r) return; pres.cifPrix = {}; r.forEach(x => { pres.cifPrix[x.reference] = { prix: +x.prix, pal: x.pieces_palette }; }); appliquerReglages();
         });
@@ -3063,8 +3174,11 @@
   };
 
   /* ---------- Admin : créer une image du produit avec l'IA (OpenAI, via la fonction Supabase generer-image) ---------- */
-  const PRESETS_IA = { fond_blanc: '⬜ Fond blanc', cuisine: '🍳 Ambiance cuisine', salle_de_bain: '🛁 Salle de bain', salon: '🛋️ Salon', utilisation: '🙌 En utilisation', rayon: '🏬 En rayon magasin' };
-  const ia = { preset: 'fond_blanc', source: 0, consigne: '', format: 'carre', resultat: null, enCours: false, erreur: null, ref: null };
+  const PRESETS_IA = { pack_marque: '📦 Pack à ma marque', fond_blanc: '⬜ Fond blanc', cuisine: '🍳 Ambiance cuisine', salle_de_bain: '🛁 Salle de bain', salon: '🛋️ Salon', utilisation: '🙌 En utilisation', rayon: '🏬 En rayon magasin' };
+  const ia = { preset: 'fond_blanc', source: 0, consigne: '', format: 'carre', resultat: null, enCours: false, erreur: null, ref: null, marque: '' };
+  /** Charte d'une marque pour l'IA (couleurs / style, logo) : réglée dans le panneau IA, gardée dans les réglages. */
+  const charteMarque = nom => (pres.chartes || {})[nom] || {};
+  const marquesConnues = () => [...new Set([...MARQUES.map(m => m.nom), ...Object.keys(pres.chartes || {}), ...data.produits.map(p => p.marque).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'fr'));
   function panneauIA(p) {
     if (ia.ref !== p.ref) Object.assign(ia, { ref: p.ref, source: 0, resultat: null, erreur: null, consigne: '' });
     const photos = p.photos || [];
@@ -3077,6 +3191,16 @@
         <p class="ia__lab">2. Ce que vous voulez</p>
         <div class="ia__presets">${Object.entries(PRESETS_IA).map(([k, l]) => `<button type="button" class="chip" data-bo="ia-preset" data-arg="${k}" aria-pressed="${ia.preset === k}">${l}</button>`).join('')}
           <button type="button" class="chip" data-bo="ia-preset" data-arg="" aria-pressed="${!ia.preset}">✏️ Consigne libre</button></div>
+        ${ia.preset === 'pack_marque' ? `
+        <div class="ia__marque">
+          <p class="bo-hint">L'IA garde le produit (forme, contenu, quantité) et redessine l'emballage aux couleurs de la marque choisie, avec son nom bien visible. Le nom et le logo d'origine sont remplacés.</p>
+          <div class="bo-grid2">
+            <label class="bo-field">Marque<input type="text" list="dl-marques-ia" data-boc="ia-marque" value="${esc(ia.marque)}" placeholder="ex. ULTRAnet"></label>
+            <label class="bo-field">Couleurs et style de la marque<input type="text" data-boc="ia-charte" data-arg="style" value="${esc(charteMarque(ia.marque).style || '')}" placeholder="ex. rouge et blanc, typo bold moderne" ${ia.marque ? '' : 'disabled'}></label>
+            <label class="bo-field">Logo (adresse https d'une image, facultatif)<input type="url" data-boc="ia-charte" data-arg="logo" value="${esc(charteMarque(ia.marque).logo || '')}" placeholder="https://…/logo.png" ${ia.marque ? '' : 'disabled'}></label>
+          </div>
+          <datalist id="dl-marques-ia">${marquesConnues().map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+        </div>` : ''}
         <label class="bo-field">Précisez si besoin <small>(ex. « sur un plan de travail en marbre », « avec des citrons à côté », « lumière du matin »)</small>
           <textarea rows="2" data-boc="ia-consigne" placeholder="${ia.preset ? 'Facultatif' : 'Décrivez l\'image voulue'}">${esc(ia.consigne)}</textarea>
         </label>
@@ -3100,6 +3224,7 @@
   async function genererImageIA() {
     const p = produitsParRef.get(bo.ref); if (!p) return;
     if (!ia.preset && !ia.consigne.trim()) { ia.erreur = 'Choisissez une mise en scène ou écrivez une consigne.'; return rendreAdmin(); }
+    if (ia.preset === 'pack_marque' && !ia.marque.trim()) { ia.erreur = 'Choisissez la marque du nouveau pack.'; return rendreAdmin(); }
     if (apercuSansConnexion() || !admin.session) { ia.erreur = 'Disponible sur le site en ligne, une fois connecté avec Google : cet aperçu ne peut pas appeler l\'IA.'; return rendreAdmin(); }
     Object.assign(ia, { enCours: true, erreur: null, resultat: null }); rendreAdmin();
     try {
@@ -3108,7 +3233,8 @@
       const { data: { session } } = await (await supabaseAdmin()).auth.getSession();
       const rep = await fetch(CONFIG.supabase.url + '/functions/v1/generer-image', {
         method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CONFIG.supabase.cle, Authorization: 'Bearer ' + session.access_token },
-        body: JSON.stringify({ reference: p.ref, source, preset: ia.preset || null, consigne: ia.consigne.trim(), format: ia.format }) });
+        body: JSON.stringify({ reference: p.ref, source, preset: ia.preset || null, consigne: ia.consigne.trim(), format: ia.format,
+          marque: ia.preset === 'pack_marque' ? { nom: ia.marque.trim(), style: charteMarque(ia.marque.trim()).style || '', logo: charteMarque(ia.marque.trim()).logo || '' } : null }) });
       const j = await rep.json().catch(() => ({}));
       if (!j.ok) throw new Error(j.message || 'Création impossible');
       ia.resultat = j.url;
@@ -3167,7 +3293,7 @@
   }
 
   function rendreAdmin() {
-    const vues = { accueil: 'Tableau de bord', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', reglages: 'Ports & clients', apercu: 'Aperçu client' };
+    const vues = { accueil: 'Tableau de bord', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', fob: 'Direct Usine (FOB)', reglages: 'Ports & clients', apercu: 'Aperçu client' };
     if (['produits', 'prix'].includes(bo.vue)) chargerGrilles();
     let contenu = '';
 
@@ -3448,6 +3574,8 @@
         </div>`;
     }
 
+    if (bo.vue === 'fob') contenu = vueFobAdmin();
+
     if (bo.vue === 'reglages') {
       contenu = `
         <div class="bo-cols">
@@ -3720,6 +3848,16 @@
       case 'ban-reset': delete o.banniere; toast('Photo d\'origine rétablie'); break;
       case 'mv-modele': modeleMinimums(bo.mvGrille); return;
       case 'cif-modele': modeleCif(); return;
+      case 'fob-nouveau': bo.fobForm = fobVide(); break;
+      case 'fob-editer': { const p = produitsParRef.get(arg); bo.fobForm = p ? fobDepuisProduit(p) : { ...fobVide(), ...(pres.fobProduits?.[arg] || {}) }; bo.hautPage = true; break; }
+      case 'fob-modele': modeleFob(); return;
+      case 'fob-enregistrer': {
+        const r = nettoyerFob(bo.fobForm || {});
+        if (!r.reference) return toast('Référence obligatoire');
+        if (!r.designation && !produitsParRef.has(r.reference)) return toast('Désignation obligatoire pour un nouveau produit');
+        enregistrerFob([r]).then(err => { toast(err ? 'Réglage local seulement : ' + err : err === null ? 'Enregistré dans ce navigateur (aperçu)' : 'Produit Direct Usine enregistré'); bo.fobForm = fobDepuisProduit(produitsParRef.get(r.reference)); sauverPresentation(); rendreAdmin(); });
+        return;
+      }
       case 'car-ajout': { const l = carrouselCourant(); if (l.length >= 8) return; l.push(arg === 'produit' ? { type: 'produit', cible: '', couleur: 'rouge' } : { type: 'collection', cible: collectionsCarrousel()[0]?.lien || '', couleur: 'noir' }); sauverCarrousel(l); break; }
       case 'car-suppr': { const l = carrouselCourant(); l.splice(+arg, 1); sauverCarrousel(l.length ? l : []); break; }
       case 'car-haut': case 'car-bas': { const l = carrouselCourant(), i = +arg, j = action === 'car-haut' ? i - 1 : i + 1; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; sauverCarrousel(l); break; }
@@ -3745,7 +3883,7 @@
         telechargerFichier('presentation.json', new Blob([JSON.stringify(pres, null, 2)], { type: 'application/json' })); return;
       case 'xl-export': exporterAdminExcel(); return;
       case 'ia-source': ia.source = +arg; rendreAdmin(); return;
-      case 'ia-preset': ia.preset = arg; rendreAdmin(); return;
+      case 'ia-preset': ia.preset = arg; if (arg === 'pack_marque' && !ia.marque) ia.marque = produitsParRef.get(bo.ref)?.marque || ''; rendreAdmin(); return;
       case 'ia-generer': genererImageIA(); return;
       case 'ia-ajouter': {
         const rg = reglageModifiable(bo.ref), l = rg.photos ? [...rg.photos] : [...(produitsParRef.get(bo.ref).photos || [])];
@@ -3887,6 +4025,136 @@
       ${admin.mvRapport ? `<div class="report">${admin.mvRapport}</div>` : ''}
     </div>`;
   }
+  /* ---------- Admin : Direct Usine (FOB) — création de produits à l'unité ou par Excel ---------- */
+  const CHAMPS_FOB = [
+    ['reference', 'Référence', 'text'], ['designation', 'Désignation', 'text'], ['marque', 'Marque', 'text'],
+    ['rayon', 'Rayon', 'rayon'], ['sous_categorie', 'Sous-catégorie', 'text'], ['ean', 'EAN', 'text'],
+    ['port', 'Port de départ', 'port'], ['prix_fob', 'Prix FOB ($ / pce)', 'num'], ['prix_20', "Prix 20' complet ($ / pce)", 'num'],
+    ['pieces_colis', 'Pièces / carton', 'int'], ['volume_carton', 'Volume carton (m³)', 'num'], ['moq', 'MOQ (cartons)', 'int'],
+    ['saison', 'Saison', 'saison'], ['thematique', 'Thématique', 'theme'], ['delai_jours', 'Délai de chargement (jours)', 'int'],
+    ['photos', 'Photos (adresses https, une par ligne)', 'photos'], ['description', 'Description', 'texte']
+  ];
+  const fobVide = () => ({ reference: '', designation: '', marque: '', rayon: 'divers', sous_categorie: '', ean: '', port: '', prix_fob: null, prix_20: null,
+    pieces_colis: null, volume_carton: null, moq: null, saison: '', thematique: '', delai_jours: null, photos: [], description: '' });
+  /** Ligne site_fob d'un produit existant (pour le modifier). */
+  function fobDepuisProduit(p) {
+    const r = pres.fobProduits?.[p.ref];
+    if (r) return { ...fobVide(), ...r };
+    return { ...fobVide(), reference: p.ref, designation: p.designationFr || p.designation, marque: p.marque || '', rayon: p.rayon, sous_categorie: p.sousCategorie || '', ean: p.ean || '',
+      port: p.fob?.port || '', prix_fob: p.fob?.prixFob > 0 ? p.fob.prixFob : null, prix_20: p.fob?.prixConteneur20 > 0 ? p.fob.prixConteneur20 : null,
+      pieces_colis: p.piecesColis, volume_carton: p.fob?.volumeCarton ?? p.cbmColis ?? null, moq: p.fob?.moqCartons || null,
+      saison: p.saison || '', thematique: p.thematique || '', delai_jours: p.delaiChargement ?? null, photos: (p.photos || []).filter(x => /^https:/.test(x)), description: p.description || '' };
+  }
+  function vueFobAdmin() {
+    const f = bo.fobForm || (bo.fobForm = fobVide());
+    const champ = ([k, l, t]) => {
+      const v = f[k] ?? '';
+      if (t === 'rayon') return `<label class="bo-field">${l}<select data-boc="fobf" data-arg="${k}">${RAYONS_ERP.map(r => `<option value="${r.id}" ${r.id === v ? 'selected' : ''}>${esc(r.nom)}</option>`).join('')}</select></label>`;
+      if (t === 'port') return `<label class="bo-field">${l}<input type="text" list="dl-ports" data-boc="fobf" data-arg="${k}" value="${esc(v ? nomPort(v) : '')}" placeholder="ex. Ningbo"></label>`;
+      if (t === 'saison') return `<label class="bo-field">${l}<input type="text" list="dl-saisons" data-boc="fobf" data-arg="${k}" value="${esc(v)}"></label>`;
+      if (t === 'theme') return `<label class="bo-field">${l}<input type="text" list="dl-themes" data-boc="fobf" data-arg="${k}" value="${esc(v)}"></label>`;
+      if (t === 'photos') return `<label class="bo-field bo-field--large">${l}<textarea rows="3" data-boc="fobf" data-arg="${k}">${esc((f.photos || []).join('\n'))}</textarea></label>`;
+      if (t === 'texte') return `<label class="bo-field bo-field--large">${l}<textarea rows="3" data-boc="fobf" data-arg="${k}">${esc(v)}</textarea></label>`;
+      return `<label class="bo-field">${l}<input type="${t === 'text' ? 'text' : 'number'}" ${t === 'num' ? 'step="0.0001" min="0"' : t === 'int' ? 'step="1" min="0"' : ''} data-boc="fobf" data-arg="${k}" value="${esc(String(v))}" ${k === 'reference' ? 'placeholder="ex. FOB_DF200" autocomplete="off"' : ''}></label>`;
+    };
+    const crees = Object.values(pres.fobProduits || {}).sort((a, b) => String(b.maj || '').localeCompare(String(a.maj || '')));
+    const existe = f.reference && produitsParRef.get(f.reference);
+    return `
+      <datalist id="dl-ports">${data.fob.ports.map(x => `<option value="${esc(x.nom)}">`).join('')}</datalist>
+      <datalist id="dl-saisons">${CONFIG.saisonsFob.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+      <datalist id="dl-themes">${CONFIG.thematiquesFob.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+      <div class="fob-admin">
+        <div class="panel">
+          <h2 class="bo-h2">${existe ? 'Modifier un produit Direct Usine' : 'Créer un produit Direct Usine'}</h2>
+          <p class="bo-hint">Saisissez une référence : si elle existe déjà (ERP ou créée ici), ses informations se chargent et vous la complétez (saison, thématique, délai, prix…). Délai de chargement ≤ ${CONFIG.joursPretACharger} jours = rangée « Prêt à charger » sur l'accueil.</p>
+          <div class="bo-grid2 fob-form">${CHAMPS_FOB.map(champ).join('')}</div>
+          <div class="panel__row">
+            <button type="button" class="btn btn--red" data-bo="fob-enregistrer">💾 Enregistrer</button>
+            <button type="button" class="btn btn--outline" data-bo="fob-nouveau">+ Nouveau</button>
+            ${existe ? `<button type="button" class="btn btn--black" data-bo="prod-edit" data-arg="${esc(f.reference)}">✨ Photos & image IA (pack à la marque)</button>` : ''}
+          </div>
+        </div>
+        <div>
+          <div class="panel">
+            <h2 class="bo-h2">Import Excel (en masse)</h2>
+            <p class="bo-hint">Une ligne par produit, colonnes : Référence, Désignation, Marque, Rayon, Sous-catégorie, EAN, Port, Prix FOB ($ / pce), Prix 20' ($ / pce), Pièces / carton, Volume carton (m³), MOQ (cartons), Saison, Thématique, Délai de chargement (jours), Photos, Description. Seules Référence et Désignation sont obligatoires ; les colonnes vides ne remplacent rien.</p>
+            <div class="panel__row">
+              <button type="button" class="btn btn--sm btn--outline" data-bo="fob-modele">⬇ Modèle Excel</button>
+              <label class="btn btn--sm btn--red file-btn">⬆ Importer<input type="file" data-bofile="fobxl" accept=".xlsx,.xls,.csv,.txt" hidden></label>
+            </div>
+            ${admin.fobRapport ? `<div class="report">${admin.fobRapport}</div>` : ''}
+          </div>
+          <div class="panel">
+            <h2 class="bo-h2">Produits créés ou complétés · ${crees.length}</h2>
+            ${crees.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Produit</th><th>Port</th><th>Saison · thème</th><th>Délai</th><th></th></tr></thead><tbody>
+              ${crees.slice(0, 300).map(r => `<tr><td><strong>${esc(r.designation || produitsParRef.get(r.reference)?.designation || r.reference)}</strong><br><small>${esc(r.reference)}</small></td><td>${esc(r.port ? nomPort(r.port) : '—')}</td>
+                <td><small>${esc([r.saison, r.thematique].filter(Boolean).join(' · ') || '—')}</small></td><td>${r.delai_jours != null ? r.delai_jours + ' j' : '—'}</td>
+                <td><button type="button" class="bo-link" data-bo="fob-editer" data-arg="${esc(r.reference)}">Modifier</button></td></tr>`).join('')}
+            </tbody></table></div>` : '<p class="bo-hint">Aucun produit créé pour l\'instant.</p>'}
+          </div>
+        </div>
+      </div>`;
+  }
+  /** Ligne propre pour site_fob (nombres, port, photos). */
+  function nettoyerFob(r) {
+    const num = v => { const x = +String(v ?? '').replace(',', '.').replace(/[^\d.]/g, ''); return Number.isFinite(x) && String(v ?? '').trim() !== '' ? x : null; };
+    const port = r.port ? (data.fob.ports.find(x => x.id === r.port || normaliser(x.nom) === normaliser(r.port))?.id || String(r.port).trim()) : null;
+    const photos = Array.isArray(r.photos) ? r.photos : String(r.photos || '').split(/[\s;]+/);
+    const rayon = RAYONS_ERP.find(x => x.id === r.rayon || normaliser(x.nom) === normaliser(r.rayon || ''))?.id || null;
+    return { reference: String(r.reference || '').trim(), designation: String(r.designation || '').trim() || null, marque: String(r.marque || '').trim() || null,
+      rayon, sous_categorie: String(r.sous_categorie || '').trim() || null, ean: chiffres(r.ean) || null, port,
+      prix_fob: num(r.prix_fob), prix_20: num(r.prix_20), pieces_colis: num(r.pieces_colis) != null ? Math.round(num(r.pieces_colis)) : null,
+      volume_carton: num(r.volume_carton), moq: num(r.moq) != null ? Math.round(num(r.moq)) : null,
+      saison: String(r.saison || '').trim() || null, thematique: String(r.thematique || '').trim() || null,
+      delai_jours: num(r.delai_jours) != null ? Math.round(num(r.delai_jours)) : null,
+      photos: photos.map(x => x.trim()).filter(x => /^https:\/\//.test(x)), description: String(r.description || '').trim() || null, actif: true, maj: new Date().toISOString() };
+  }
+  /** Enregistre des lignes FOB : navigateur + Supabase, puis intégration au catalogue. Les champs vides ne remplacent pas l'existant. */
+  async function enregistrerFob(lignes) {
+    pres.fobProduits = pres.fobProduits || {};
+    const finales = lignes.map(l => {
+      const avant = pres.fobProduits[l.reference] || {};
+      const fusion = { ...avant }; Object.entries(l).forEach(([k, v]) => { if (v != null && !(Array.isArray(v) && !v.length && avant[k]?.length)) fusion[k] = v; });
+      pres.fobProduits[l.reference] = fusion; return fusion;
+    });
+    integrerFob(finales); appliquerReglages();
+    if (!admin.session) return null;
+    const sb = await supabaseAdmin();
+    for (let i = 0; i < finales.length; i += 400) { const { error } = await sb.from('site_fob').upsert(finales.slice(i, i + 400)); if (error) return error.message; }
+    return '';
+  }
+  async function importerFobExcel(fichier) {
+    const lignes = await lireTableur(fichier);
+    const n = v => normaliser(String(v ?? '')).trim();
+    const iTete = lignes.findIndex(l => (l || []).some(c => /^(reference|ref)$/.test(n(c))) && (l || []).some(c => /^designation/.test(n(c))));
+    if (iTete < 0) throw new Error('colonnes « Référence » et « Désignation » introuvables');
+    const tete = lignes[iTete].map(n);
+    const col = re => tete.findIndex(h => re.test(h));
+    const idx = { reference: col(/^(reference|ref)$/), designation: col(/^designation/), marque: col(/^marque/), rayon: col(/^rayon/), sous_categorie: col(/^sous.?categorie|^famille/),
+      ean: col(/^(ean|gencod)/), port: col(/^port/), prix_fob: col(/^prix fob/), prix_20: col(/^prix 20/), pieces_colis: col(/^(pieces|pcs).*(carton|colis)/),
+      volume_carton: col(/^volume/), moq: col(/^moq/), saison: col(/^saison/), thematique: col(/^thema/), delai_jours: col(/^delai/), photos: col(/^photo/), description: col(/^description/) };
+    const out = [];
+    lignes.slice(iTete + 1).forEach(l => {
+      const r = {}; Object.entries(idx).forEach(([k, i]) => { if (i >= 0) r[k] = l?.[i]; });
+      if (!String(r.reference ?? '').trim()) return;
+      out.push(nettoyerFob(r));
+    });
+    if (!out.length) throw new Error('aucune ligne produit');
+    const nouveaux = out.filter(r => !produitsParRef.has(r.reference)).length;
+    const err = await enregistrerFob(out);
+    admin.fobRapport = `<p>✓ ${out.length} produit${out.length > 1 ? 's' : ''} importé${out.length > 1 ? 's' : ''} : ${nouveaux} créé${nouveaux > 1 ? 's' : ''}, ${out.length - nouveaux} complété${out.length - nouveaux > 1 ? 's' : ''}.</p>`
+      + (err ? `<p class="ko">✗ Supabase : ${esc(err)} (gardé dans ce navigateur seulement)</p>` : err === null ? '<p class="ko">Aperçu sans connexion : produits gardés dans ce navigateur seulement.</p>' : '<p>Enregistré dans Supabase : visible par les clients autorisés au Direct Usine.</p>');
+    return `Direct Usine : ${out.length} produits importés`;
+  }
+  function modeleFob() {
+    const tete = ['Référence', 'Désignation', 'Marque', 'Rayon', 'Sous-catégorie', 'EAN', 'Port', 'Prix FOB ($ / pce)', "Prix 20' ($ / pce)", 'Pièces / carton', 'Volume carton (m³)', 'MOQ (cartons)', 'Saison', 'Thématique', 'Délai de chargement (jours)', 'Photos', 'Description'];
+    const lignes = [tete, ...data.produits.filter(p => p.fob).map(fobDepuisProduit).map(r => [r.reference, r.designation, r.marque, RAYONS_ERP.find(x => x.id === r.rayon)?.nom || '', r.sous_categorie, r.ean, r.port ? nomPort(r.port) : '',
+      r.prix_fob ?? '', r.prix_20 ?? '', r.pieces_colis ?? '', r.volume_carton ?? '', r.moq ?? '', r.saison, r.thematique, r.delai_jours ?? '', (r.photos || []).join(' '), r.description])];
+    exporterExcelFichier(`Direct_Usine_${dateFichier()}.xlsx`, [{ nom: 'Direct Usine', titre: 'Direct Usine · produits FOB', lignes,
+      largeurs: [14, 36, 14, 12, 18, 16, 14, 12, 12, 10, 12, 10, 14, 18, 12, 30, 30], saisie: tete.slice(1), formats: { 'EAN': '@' },
+      note: 'Complétez ou ajoutez des lignes (une par produit), puis importez ce fichier dans l\'admin › Direct Usine. Colonnes vides = rien ne change.' }]);
+  }
+
   /* ---------- Admin : carrousel de l'accueil (produits ou collections) ---------- */
   function panneauCarrousel() {
     const l = Array.isArray(pres.carrousel) && pres.carrousel.length ? pres.carrousel : CARROUSEL_DEFAUT.map(x => ({ ...x }));
@@ -4179,6 +4447,14 @@
       }
       case 'prix-cat': bo.cat = el.value; break;
       case 'ia-consigne': ia.consigne = el.value; return;
+      case 'ia-marque': ia.marque = el.value.trim(); rendreAdmin(); return;
+      case 'ia-charte': {
+        if (!ia.marque) return;
+        const v = el.value.trim();
+        if (arg === 'logo' && v && !/^https:\/\//.test(v)) return toast('Adresse https:// attendue');
+        pres.chartes = { ...(pres.chartes || {}), [ia.marque]: { ...charteMarque(ia.marque), [arg]: v } };
+        break;
+      }
       case 'ia-format': ia.format = el.checked ? 'paysage' : 'carre'; return;
       case 'cat-marge': {
         const l = new Set(pres.categoriesAvecMarge || CONFIG.categoriesAvecMarge);
@@ -4195,6 +4471,14 @@
       case 'mv-grille': bo.mvGrille = el.value; admin.mvRapport = ''; break;
       case 'mv-remplacer': bo.mvRemplacer = el.checked; return;
       case 'cpt-remplacer': bo.cptRemplacer = el.checked; return;
+      case 'fobf': {
+        const f = bo.fobForm || (bo.fobForm = fobVide());
+        const v = el.value;
+        if (arg === 'photos') f.photos = v.split(/\s+/).filter(Boolean);
+        else f[arg] = v;
+        if (arg === 'reference') { const p = produitsParRef.get(v.trim()) || produitsParRef.get(v.trim().toUpperCase()); if (p) { bo.fobForm = fobDepuisProduit(p); toast('Produit existant chargé : ' + p.designation); } }
+        return arg === 'reference' ? rendreAdmin() : undefined;
+      }
       case 'car': {
         const [i, champ2] = arg.split('|'), l = carrouselCourant(), d = l[+i]; if (!d) return;
         let v = el.value.trim();
@@ -4385,6 +4669,10 @@
         input.value = '';
         await publierCatalogue(json);
         return;
+      } else if (input.dataset.bofile === 'fobxl') {
+        input.value = '';
+        try { toast(await importerFobExcel(fichiers[0])); }
+        catch (e) { admin.fobRapport = `<p class="ko">✗ Import impossible : ${esc(e.message)}</p>`; toast('Import impossible'); }
       } else if (input.dataset.bofile === 'cif') {
         input.value = '';
         try { toast(await importerCif(fichiers[0])); }
@@ -5777,6 +6065,7 @@
       case 'showroom': pageShowroom(); break;
       case 'admin': pageAdmin(); break;
       case 'stats': prixMasques() ? pageConnexionClient() : pageStats(); pageProduits = true; break;
+      case 'pret-a-charger': pagePretACharger(); pageProduits = true; break;
       case 'arrivages': if (arrivagesVisibles()) { pageArrivages(params.get('m')); pageProduits = true; } else pageIntrouvable(); break;
       case 'pilotage': prixMasques() ? pageConnexionClient() : pagePilotage(); break;
       case 'mentions': pageTexte('Mentions légales'); break;
@@ -6129,6 +6418,7 @@
     try { const r = await fetch('presentation.json', { cache: 'no-cache' }); if (r.ok) basePresentation = await r.json(); } catch { /* facultatif */ }
     chargerPresentation(basePresentation);
     if (!ferme) await chargerTraductions(window.JonasI18n?.langue());
+    if (!ferme) await chargerFobSupabase().catch(() => false); // produits Direct Usine créés dans l'admin
     appliquerReglages();
     construireNavigation();
 

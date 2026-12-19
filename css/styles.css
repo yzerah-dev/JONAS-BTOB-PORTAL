@@ -2042,3 +2042,24 @@ body.is-public main { padding-bottom: 32px; }
   .line__step { width: 44px; height: 44px; }
   .pdp__buy .stepper button { width: 48px; height: 48px; }
 }
+/* Direct Usine : filtres saison / thématique / prêt à charger, étiquettes */
+.fob-filtres { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: 6px; }
+.fob-filtre { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; }
+.fob-filtre select { font: inherit; font-weight: 600; padding: 6px 8px; border: 1.5px solid var(--bordure); border-radius: 999px; background: var(--blanc); max-width: 170px; }
+.chip--pret[aria-pressed="true"] { background: #0F5132; border-color: #0F5132; color: var(--blanc); }
+.chip--pret small { opacity: .75; }
+.pret-tag { position: absolute; left: 10px; bottom: 10px; z-index: 2; background: #0F5132; color: var(--blanc); font-size: 11px; font-weight: 800; padding: 4px 8px; border-radius: 999px; }
+.fob-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+.fob-tags span { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #EEF2F6; color: #334155; }
+.mini--fob .mini__photo { position: relative; }
+.mini--fob .fob-nophoto { display: grid; place-items: center; height: 100%; color: var(--gris-texte); }
+.section__sub { margin: -6px 0 12px; color: var(--gris-texte); font-size: 14px; }
+.fob-form .bo-field--large { grid-column: 1 / -1; }
+.ia__marque { margin: 10px 0; padding: 12px; border-radius: 10px; background: #FFF9E6; border: 1px solid var(--jaune); }
+@media (max-width: 639px) { .fob-filtres { margin-left: 0; } .fob-filtre select { max-width: 140px; } }
+.fob-admin { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.fob-admin .fob-form { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+@media (max-width: 1000px) { .fob-admin { grid-template-columns: 1fr; } }
+.ia .ia__marque { background: rgba(255,255,255,.06); border-color: var(--jaune); color: inherit; }
+.ia .ia__marque .bo-hint { color: rgba(255,255,255,.75); }
+.ia .ia__marque input { color: var(--noir); background: var(--blanc); }

@@ -25,6 +25,22 @@
 
   /* ---------- Dictionnaire ---------- */
   const D = {
+    // Direct Usine : filtres et prêt à charger
+    'Saison': ['Season', 'Temporada', 'Stagione', 'Estação', 'Sezon', 'Sezona', 'الموسم', 'עונה'],
+    'Thématique': ['Theme', 'Temática', 'Tema', 'Temática', 'Temă', 'Tema', 'الموضوع', 'נושא'],
+    'Toutes': ['All', 'Todas', 'Tutte', 'Todas', 'Toate', 'Sve', 'الكل', 'הכול'],
+    '🚢 Prêt à charger · {n} jours': ['🚢 Ready to load · {n} days', '🚢 Listo para cargar · {n} días', '🚢 Pronto da caricare · {n} giorni', '🚢 Pronto a carregar · {n} dias', '🚢 Gata de încărcare · {n} zile', '🚢 Spremno za utovar · {n} dana', '🚢 جاهز للشحن · {n} يوماً', '🚢 מוכן להעמסה · {n} ימים'],
+    '🚢 Prêt à charger · {n} j': ['🚢 Ready to load · {n} d', '🚢 Listo para cargar · {n} d', '🚢 Pronto da caricare · {n} g', '🚢 Pronto a carregar · {n} d', '🚢 Gata de încărcare · {n} z', '🚢 Spremno za utovar · {n} d', '🚢 جاهز للشحن · {n} ي', '🚢 מוכן להעמסה · {n} י'],
+    "Marchandise disponible à l'usine : chargée dans les {n} jours après votre commande. Prix FOB en dollars.": ['Goods available at the factory: loaded within {n} days of your order. FOB prices in US dollars.', 'Mercancía disponible en fábrica: cargada en los {n} días siguientes a su pedido. Precios FOB en dólares.', 'Merce disponibile in fabbrica: caricata entro {n} giorni dall\'ordine. Prezzi FOB in dollari.', 'Mercadoria disponível na fábrica: carregada nos {n} dias após a encomenda. Preços FOB em dólares.', 'Marfă disponibilă la fabrică: încărcată în {n} zile de la comandă. Prețuri FOB în dolari.', 'Roba dostupna u tvornici: utovar u roku od {n} dana od narudžbe. FOB cijene u dolarima.', 'بضاعة متوفرة في المصنع: تُشحن خلال {n} يوماً من طلبك. أسعار FOB بالدولار.', 'סחורה זמינה במפעל: מועמסת תוך {n} ימים מההזמנה. מחירי FOB בדולרים.'],
+    'Prêt à charger sous {n} jours': ['Ready to load within {n} days', 'Listo para cargar en {n} días', 'Pronto da caricare entro {n} giorni', 'Pronto a carregar em {n} dias', 'Gata de încărcare în {n} zile', 'Spremno za utovar u {n} dana', 'جاهز للشحن خلال {n} يوماً', 'מוכן להעמסה תוך {n} ימים'],
+    'Commander': ['Order', 'Pedir', 'Ordina', 'Encomendar', 'Comandă', 'Naruči', 'اطلب', 'להזמנה'],
+    'Aucune marchandise prête à charger pour le moment': ['No goods ready to load at the moment', 'Ninguna mercancía lista para cargar por ahora', 'Nessuna merce pronta da caricare al momento', 'Nenhuma mercadoria pronta a carregar de momento', 'Momentan nu există marfă gata de încărcare', 'Trenutačno nema robe spremne za utovar', 'لا توجد بضاعة جاهزة للشحن حالياً', 'אין כרגע סחורה מוכנה להעמסה'],
+    "Toute l'année": ['All year round', 'Todo el año', 'Tutto l\'anno', 'Todo o ano', 'Tot anul', 'Cijela godina', 'طوال العام', 'כל השנה'],
+    'Printemps': ['Spring', 'Primavera', 'Primavera', 'Primavera', 'Primăvară', 'Proljeće', 'الربيع', 'אביב'],
+    'Été': ['Summer', 'Verano', 'Estate', 'Verão', 'Vară', 'Ljeto', 'الصيف', 'קיץ'],
+    'Rentrée': ['Back to school', 'Vuelta al cole', 'Rientro a scuola', 'Regresso às aulas', 'Începutul școlii', 'Povratak u školu', 'العودة إلى المدارس', 'חזרה ללימודים'],
+    'Noël': ['Christmas', 'Navidad', 'Natale', 'Natal', 'Crăciun', 'Božić', 'عيد الميلاد', 'חג המולד'],
+    'Pâques': ['Easter', 'Pascua', 'Pasqua', 'Páscoa', 'Paște', 'Uskrs', 'عيد الفصح', 'פסחא'],
     // Accueil
     'COLLECTION': ['COLLECTION', 'COLECCIÓN', 'COLLEZIONE', 'COLEÇÃO', 'COLECȚIE', 'KOLEKCIJA', 'مجموعة', 'קולקציה'],
     'À LA UNE': ['FEATURED', 'DESTACADO', 'IN EVIDENZA', 'EM DESTAQUE', 'RECOMANDAT', 'IZDVOJENO', 'مميز', 'מומלץ'],

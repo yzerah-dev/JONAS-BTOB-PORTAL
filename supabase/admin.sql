@@ -438,3 +438,10 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     [{type: produit|collection, cible, titre, etiquette, couleur, image}, …] réglé dans l'admin › Ports & clients ;
 --     renvoyé au client par mon_compte (« carrousel »). Vide = 3 visuels par défaut.
 -- =========================================================
+
+-- =========================================================
+-- 27. Direct Usine (migration « site_fob_produits ») : site_fob = produits FOB créés dans l'admin (à l'unité ou par Excel)
+--     ou compléments des produits FOB de l'ERP (port, prix FOB / 20', colisage, volume, MOQ, saison, thématique,
+--     délai de chargement, photos). fob_site() les renvoie aux comptes reconnus. Délai ≤ 30 j = « Prêt à charger ».
+--     Fonction Edge generer-image (v2) : préréglage « pack_marque » (emballage redessiné à la marque choisie, logo facultatif).
+-- =========================================================
