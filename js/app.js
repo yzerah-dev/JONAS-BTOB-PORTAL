@@ -586,7 +586,7 @@
   let traductions = { langue: 'fr', produits: null, categories: null };
   const cacheTraductions = {};
   async function chargerTraductions(langue) {
-    if (!langue || langue === 'fr') { traductions = { langue: 'fr', produits: null, categories: null }; return; }
+    if (!langue || langue === 'fr') { traductions = { langue: 'fr', produits: null, categories: null, descriptions: null }; return; }
     let t = cacheTraductions[langue];
     if (!t) {
       t = await rpcConnecte('traductions_site', { p_langue: langue });
@@ -596,7 +596,7 @@
       t = t || { produits: {}, categories: {} };
       cacheTraductions[langue] = t;
     }
-    traductions = { langue, produits: t.produits || {}, categories: t.categories || {} };
+    traductions = { langue, produits: t.produits || {}, categories: t.categories || {}, descriptions: t.descriptions || {} };
     window.JonasI18n?.ajouter?.(langue, traductions.categories);
   }
   document.addEventListener('jonas-langue', async e => {
@@ -2088,7 +2088,7 @@
       // Nom traduit dans la langue choisie (table site_traductions), sinon nom français
       p.designationFr = r.designation || e.designation;
       p.designation = (!r.designation && traductions.produits?.[p.designationFr]) || p.designationFr;
-      p.description = r.description ?? e.description;
+      p.description = r.description ?? ((traductions.descriptions?.[p.ref]) || e.description);
       p.badge = r.badge === 'aucune' ? null : r.badge && r.badge !== 'auto' ? r.badge : e.badge;
       p.pvc = r.pvc != null ? r.pvc : e.pvc;
       if (r.photos) { p.photos = [...r.photos]; p.photo = r.photos.length ? undefined : false; }

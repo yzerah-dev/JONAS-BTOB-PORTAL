@@ -11,6 +11,8 @@ const NOMS_LANGUES: Record<string, string> = {
 };
 const MAX_PAR_NUIT = 400; // noms au plus par exécution (coût maîtrisé)
 const PAQUET = 40;
+const MAX_DESCRIPTIONS = 150; // descriptions au plus par exécution
+const PAQUET_DESC = 10;
 
 // Même découpage que le site (js/app.js, decouperDesignation) : « Nom - marque - couleurs ass » → nom affiché.
 function nomAffiche(d: string): string {
@@ -31,8 +33,11 @@ async function tout<T>(requete: (de: number, a: number) => PromiseLike<{ data: T
   }
 }
 
-async function traduirePaquet(noms: string[], cle: string): Promise<Record<string, Record<string, string>>> {
-  const consigne = `You translate short product names of a French discount wholesaler (household, home, kitchen, beauty, textiles, grocery, luggage, bazaar, leisure).
+async function traduirePaquet(noms: string[], cle: string, descriptions = false): Promise<Record<string, Record<string, string>>> {
+  const consigne = descriptions ? `You translate product descriptions of a French discount wholesaler.
+Translate each French text (keyed by product reference) into: ${LANGUES.map((l) => `${l} = ${NOMS_LANGUES[l]}`).join(", ")}.
+Rules: faithful, natural e-commerce style; keep line breaks; French text in CAPITALS becomes normal sentence case; keep numbers, sizes, units, codes, brand and range names unchanged; Arabic and Hebrew keep Latin digits and brands.
+Answer ONLY with JSON: {"t": {"<reference>": {"en": "...", "es": "...", "it": "...", "pt": "...", "ro": "...", "hr": "...", "ar": "...", "he": "..."}}}.` : `You translate short product names of a French discount wholesaler (household, home, kitchen, beauty, textiles, grocery, luggage, bazaar, leisure).
 Translate each French name into: ${LANGUES.map((l) => `${l} = ${NOMS_LANGUES[l]}`).join(", ")}.
 Rules: natural, short e-commerce product names; sentence case; keep numbers, sizes, units (cm, ml, l, kg, W, x 2, 30x30), brand and range names (Ultranet, Mamie Georgette, Biguine, Kyufi, Layah, Jonas…) and codes unchanged; Arabic and Hebrew keep Latin digits and brands; "couleurs ass" means assorted colours.
 Answer ONLY with JSON: {"t": {"<french name>": {"en": "...", "es": "...", "it": "...", "pt": "...", "ro": "...", "hr": "...", "ar": "...", "he": "..."}}}.`;
@@ -88,5 +93,26 @@ Deno.serve(async (req) => {
       }
     } catch (e) { erreurs.push(String((e as Error).message).slice(0, 200)); }
   }
-  return Response.json({ noms: noms.size, a_traduire: manquants.length, traductions_enregistrees: enregistres, erreurs });
+  // Descriptions (clé = référence) auxquelles il manque une langue
+  const descExistantes = await tout<{ cle: string; langue: string }>((de, a) => sb.from("site_traductions").select("cle, langue").eq("type", "description").range(de, a));
+  const parRef = new Map<string, Set<string>>();
+  descExistantes.forEach((t) => { if (!parRef.has(t.cle)) parRef.set(t.cle, new Set()); parRef.get(t.cle)!.add(t.langue); });
+  const descManquantes = publies.filter((p) => (p.donnees as { description?: string })?.description?.trim() && LANGUES.some((l) => !parRef.get(p.ref)?.has(l))).slice(0, MAX_DESCRIPTIONS);
+  let descEnregistrees = 0;
+  for (let i = 0; i < descManquantes.length; i += PAQUET_DESC) {
+    const paquet = descManquantes.slice(i, i + PAQUET_DESC);
+    try {
+      const entree = Object.fromEntries(paquet.map((p) => [p.ref, (p.donnees as { description: string }).description]));
+      const t = await traduirePaquet(entree as unknown as string[], cle, true);
+      const lignes = paquet.flatMap((p) => LANGUES
+        .filter((l) => !parRef.get(p.ref)?.has(l) && typeof t[p.ref]?.[l] === "string" && t[p.ref][l].trim())
+        .map((l) => ({ type: "description", cle: p.ref, langue: l, texte: t[p.ref][l].trim(), source: "openai", maj: new Date().toISOString() })));
+      if (lignes.length) {
+        const { error } = await sb.from("site_traductions").upsert(lignes, { onConflict: "type,cle,langue" });
+        if (error) throw error;
+        descEnregistrees += lignes.length;
+      }
+    } catch (e) { erreurs.push(String((e as Error).message).slice(0, 200)); }
+  }
+  return Response.json({ noms: noms.size, a_traduire: manquants.length, traductions_enregistrees: enregistres, descriptions_a_traduire: descManquantes.length, descriptions_enregistrees: descEnregistrees, erreurs });
 });
