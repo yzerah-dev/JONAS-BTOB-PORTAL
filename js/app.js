@@ -25,7 +25,7 @@
     // Délai de livraison : au plus tôt J+5 jours ouvrés après la validation du panier (ou après l'arrivée pour un panier arrivage)
     delaiLivraisonOuvres: 5,
     // Créneau de livraison proposé au client (heure minimale et maximale, par pas de 30 min)
-    heuresLivraison: { de: '06:00', a: '20:00' },
+    heuresLivraison: { de: '08:00', a: '17:00' },
     // Rayons qui ont une bannière photo (images/rayons/<id>-ordinateur.jpg et -telephone.jpg, voir tools/bannieres_rayons.py)
     bannieresRayons: ['menage', 'maison', 'cuisine', 'beaute', 'textile', 'epicerie', 'bagagerie', 'bazar', 'loisirs', 'divers'],
     // Photos HD de secours quand les photos Supabase sont bloquées (aperçu claude.ai) : voir tools/photos_apercu.py
