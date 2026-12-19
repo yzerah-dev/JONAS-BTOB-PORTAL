@@ -246,8 +246,44 @@
   function peutAjouter(p, type) {
     if (type === 'cif') return cifAutorise() && cifDispo(p);
     if (p.enStock === false && !precommandable(p)) return false;
-    if (type === 'camion') return CONFIG.tradeTruckActif && !!p.eligibleCamion;
-    return type === 'colis' || p.paletteDisponible; // palette et truck (camion mixte)
+    if (type === 'camion' && !(CONFIG.tradeTruckActif && !!p.eligibleCamion)) return false;
+    if (type !== 'colis' && type !== 'camion' && !p.paletteDisponible) return false; // palette et truck (camion mixte)
+    return maxUnites(p, type) >= 1; // il reste du stock pour au moins une unité de plus
+  }
+
+  /* ---------- Plafond de stock : on ne commande jamais plus que le stock disponible Jonas ----------
+     Toutes les lignes d'un même produit comptent (colis, palette, Truck Pal, camion). Précommande : plafond = quantité attendue.
+     Palette Import et Direct Usine (fabrication) : pas de plafond. */
+  const TYPES_STOCK = ['colis', 'palette', 'truck', 'camion'];
+  function stockPlafond(p) {
+    if (!p) return null;
+    if (precommandable(p)) return p.arrivage?.qte > 0 ? +p.arrivage.qte : null;
+    return p.stockDispo != null ? Math.max(0, +p.stockDispo) : null;
+  }
+  /** Pièces de ce produit déjà au panier, hors la ligne « type » (si donnée). */
+  const piecesAuPanier = (p, sauf = null) => TYPES_STOCK.filter(t => t !== sauf).reduce((tot, t) => tot + (panier.get(p.ref + '|' + t) || 0) * (unite(p, t).nbPieces || 0), 0);
+  /** Nombre maximal d'unités (colis, palettes…) possible sur la ligne « type », compte tenu des autres lignes. */
+  function maxUnites(p, type) {
+    return qteMaxLigne(p, type) - (panier.get(p.ref + '|' + type) || 0);
+  }
+  /** Quantité maximale autorisée sur la ligne (déjà au panier + reste disponible). */
+  function qteMaxLigne(p, type) {
+    if (!TYPES_STOCK.includes(type)) return Infinity;
+    const plafond = stockPlafond(p), n = unite(p, type).nbPieces;
+    if (plafond == null || !n) return Infinity;
+    return Math.max(0, Math.floor((plafond - piecesAuPanier(p, type)) / n));
+  }
+  /** Ramène tout le panier dans la limite du stock (stock rafraîchi, panier enregistré relu) ; renvoie les produits réduits. */
+  function limiterPanierAuStock() {
+    const reduits = [];
+    for (const [cle, q] of [...panier]) {
+      const [ref, type] = cle.split('|'), p = produitsParRef.get(ref);
+      if (!p || !TYPES_STOCK.includes(type)) continue;
+      let max = qteMaxLigne(p, type);
+      if (type === 'colis') max = ajusterColis(p, max, -1);
+      if (q > max) { if (max > 0) panier.set(cle, max); else panier.delete(cle); reduits.push(p); }
+    }
+    return reduits;
   }
 
   /** Produit en rupture mais attendu (arrivage visible par ce client) : commandable pour une livraison après l'arrivée. */
@@ -745,15 +781,28 @@
   function changerQuantite(ref, type, delta, { silencieux = false } = {}) {
     const p = produitsParRef.get(ref);
     if (!p) return;
-    if (delta > 0 && !peutAjouter(p, type)) return;
+    if (delta > 0 && !peutAjouter(p, type)) {
+      if (TYPES_STOCK.includes(type) && maxUnites(p, type) < 1 && stockPlafond(p) != null) toast(`Stock disponible atteint : ${fmtNb(stockPlafond(p))} pcs${precommandable(p) ? ' attendues' : ''}`);
+      return;
+    }
     const cle = `${ref}|${type}`;
     const brut = Math.max(0, (panier.get(cle) || 0) + delta);
     // Vente au colis soumise à un minimum / pas : + ajoute un pas (le minimum au premier clic), − retire un pas
-    const qte = type === 'colis' ? ajusterColis(p, brut, Math.sign(delta) || 1) : brut;
+    let qte = type === 'colis' ? ajusterColis(p, brut, Math.sign(delta) || 1) : brut;
+    // Jamais plus que le stock disponible (toutes les lignes du produit comptent)
+    let plafonne = false;
+    const max = qteMaxLigne(p, type);
+    if (qte > max) {
+      qte = type === 'colis' ? ajusterColis(p, max, -1) : max; plafonne = true;
+      if (qte <= (panier.get(cle) || 0) && delta > 0) {
+        toast(`Stock disponible atteint : ${fmtNb(stockPlafond(p))} pcs${precommandable(p) ? ' attendues' : ''}`); return;
+      }
+    }
     if (qte === 0) panier.delete(cle); else panier.set(cle, qte);
     majPanier(ref);
     if (delta > 0) panierActif = panierDeLigne(cle); // le tiroir s'ouvrira sur le panier (stock ou arrivage) du produit ajouté
-    if (!silencieux && delta > 0) toast(`${libelleQuantite(qte, type, p)} · ${p.designation}${precommandable(p) ? ' · panier arrivage' : ''}`);
+    if (plafonne) toast(`Limité au stock disponible : ${libelleQuantite(qte, type, p)} · ${fmtNb(stockPlafond(p))} pcs en stock`);
+    else if (!silencieux && delta > 0) toast(`${libelleQuantite(qte, type, p)} · ${p.designation}${precommandable(p) ? ' · panier arrivage' : ''}`);
   }
 
   /* ---------- Historique de commandes : ERP (Supabase, fonction historique_client) ----------
@@ -903,6 +952,8 @@
     panier.clear();
     j.lignes.forEach(([cle, qte]) => { const [ref] = String(cle).split('|'); if (produitsParRef.has(ref) && +qte > 0) panier.set(cle, +qte); });
     normaliserPanier();
+    const reduits = limiterPanierAuStock();
+    if (reduits.length) setTimeout(() => toast(`Panier ajusté au stock disponible : ${reduits.length} produit${reduits.length > 1 ? 's' : ''}`), 800);
     datesLivraison.clear();
     (j.dates || []).forEach(([k, d]) => { if (/^\d{4}-\d{2}-\d{2}$/.test(d)) datesLivraison.set(k, d); });
     creneaux.clear();
@@ -940,9 +991,11 @@
       ['colis', 'palette', 'camion', 'cif', 'truck'].forEach(type => {
         const qte = panier.get(`${r}|${type}`) || 0;
         document.querySelectorAll(`output[data-qte="${CSS.escape(r + '|' + type)}"]`).forEach(o => {
-          o.innerHTML = affQte(produitsParRef.get(r), type, qte);
-          const moins = o.previousElementSibling;
+          const pr = produitsParRef.get(r);
+          o.innerHTML = affQte(pr, type, qte);
+          const moins = o.previousElementSibling, plus = o.nextElementSibling;
           if (moins) moins.disabled = qte === 0;
+          if (plus && pr) plus.disabled = !peutAjouter(pr, type); // plus de stock disponible : + grisé
         });
       });
     });
@@ -5918,7 +5971,8 @@
       if (!p || !visibleHorsFob(p)) { rapport.push(`<p class="ko">✗ ${esc(code)} : référence inconnue ou disponible uniquement en FOB</p>`); return; }
       if (qte <= 0) return;
       const qteUnites = type === 'colis' && !enColis && p.piecesColis ? Math.ceil(qte / p.piecesColis) : qte; // pièces → colis entiers
-      if (!peutAjouter(p, type)) { rapport.push(`<p class="ko">✗ ${esc(p.ref)} : ${p.enStock === false ? 'en rupture' : type === 'camion' ? 'non éligible au camion complet' : 'palette en rupture'}</p>`); return; }
+      if (!peutAjouter(p, type)) { rapport.push(`<p class="ko">✗ ${esc(p.ref)} : ${p.enStock === false && !precommandable(p) ? 'en rupture' : TYPES_STOCK.includes(type) && maxUnites(p, type) < 1 && stockPlafond(p) != null ? `stock disponible déjà au panier (${fmtNb(stockPlafond(p))} pcs)` : type === 'camion' ? 'non éligible au camion complet' : 'palette en rupture'}</p>`); return; }
+      if (TYPES_STOCK.includes(type) && qteUnites > maxUnites(p, type)) rapport.push(`<p class="ko">⚠ ${esc(p.ref)} : limité au stock disponible (${fmtNb(stockPlafond(p))} pcs)</p>`);
       changerQuantite(p.ref, type, qteUnites, { silencieux: true });
       ajouts++;
       rapport.push(`<p>✓ ${libelleQuantite(panier.get(p.ref + '|' + type) || 0, type, p)} · ${esc(p.designation)}</p>`);
@@ -6792,6 +6846,8 @@
     if (sig === signatureDirect) return;
     signatureDirect = sig;
     appliquerReglages();
+    const reduits = limiterPanierAuStock(); // le stock a pu baisser depuis l'ajout au panier
+    if (reduits.length) toast(`Stock mis à jour : panier ajusté pour ${reduits.length} produit${reduits.length > 1 ? 's' : ''}`);
     majPanier();
     // On ne réaffiche pas pendant une saisie, panier ouvert ou dans l'espace administrateur
     const occupe = document.activeElement?.matches?.('input, textarea, select') || !$('#drawer').hidden || /^#\/admin/.test(location.hash);
