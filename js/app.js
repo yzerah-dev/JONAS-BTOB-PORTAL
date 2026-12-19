@@ -97,11 +97,11 @@
    * - camion   : uniquement au camion complet (MOQ 1 camion), produits éligibles seulement.
    */
   const MODES = {
-    standard: { titre: 'Standard', sous: 'Colis & palette' },
-    tradepal: { titre: 'Stock Trade Pal', sous: 'Palette · stock France' },
-    cif: { titre: 'CIF Trade Pal', sous: 'Palette · 3 à 6 mois' },
+    standard: { titre: 'Réassort', sous: 'Colis & palette · J+5' },
+    tradepal: { titre: 'Truck Pal', sous: 'Palette · stock France · J+5' },
+    cif: { titre: 'Palette Import', sous: 'Asie · 3 à 6 mois · CIF' },
     camion: { titre: 'Trade Truck', sous: 'Camion' },
-    fob: { titre: 'FOB', sous: 'Conteneur' }
+    fob: { titre: 'Direct Usine', sous: 'Conteneur · FOB Asie' }
   };
   let modeAchat = 'standard';
   let pageProduitsCourante = false; // la page affichée est-elle une liste de produits ?
@@ -297,8 +297,8 @@
     return ajouterOuvres(arr > aujourdhui() ? arr : aujourdhui(), delaiOuvres());
   }
   const titrePanier = k => k === 'stock' ? 'Panier stock' : k === 'arr:imminent' ? 'Panier arrivage · imminent'
-    : k === 'arr:?' ? 'Panier arrivage · date à confirmer' : k === 'fob' ? 'Conteneurs FOB'
-    : k.startsWith('cif:') ? `Panier CIF · ${nomPort(k.slice(4) === '?' ? null : k.slice(4))}` : `Panier arrivage · ${fmtDateArr(k.slice(4))}`;
+    : k === 'arr:?' ? 'Panier arrivage · date à confirmer' : k === 'fob' ? 'Direct Usine'
+    : k.startsWith('cif:') ? `Panier Import · ${nomPort(k.slice(4) === '?' ? null : k.slice(4))}` : `Panier arrivage · ${fmtDateArr(k.slice(4))}`;
   /** Date validée d'un panier si elle est toujours possible (jour ouvré, pas avant le minimum). */
   function dateValidee(k) {
     const d = datesLivraison.get(k), min = dateMinPanier(k);
@@ -371,7 +371,7 @@
   function libelleQuantite(qte, type, p = null) {
     if (type === 'colis') return p?.piecesColis ? `${pieces(qte * p.piecesColis)} pcs` : `${qte} colis`;
     if (type === 'camion') return `${qte} camion${qte > 1 ? 's' : ''}`;
-    return `${qte} palette${qte > 1 ? 's' : ''}${type === 'cif' ? ' CIF' : ''}`;
+    return `${qte} palette${qte > 1 ? 's' : ''}${type === 'cif' ? ' Import' : ''}`;
   }
 
   /* =========================================================
@@ -583,7 +583,7 @@
     return `
       <article class="card ${enRupture(p) && !precommandable(p) && !enModeCif() ? 'is-rupture' : ''}">
         <div class="card__photo">
-          ${enModeCif() ? '<span class="badge badge--PRECO">CIF · ASIE</span>' : precommandable(p) ? '<span class="badge badge--PRECO">PRÉCOMMANDE</span>' : enRupture(p) ? '<span class="badge badge--RUPTURE">RUPTURE</span>'
+          ${enModeCif() ? '<span class="badge badge--PRECO">IMPORT · ASIE</span>' : precommandable(p) ? '<span class="badge badge--PRECO">PRÉCOMMANDE</span>' : enRupture(p) ? '<span class="badge badge--RUPTURE">RUPTURE</span>'
             : p.badge ? `<span class="badge badge--${esc(p.badge)}">${esc(p.badge)}</span>` : ''}
           <a href="#/produit/${encodeURIComponent(p.ref)}" class="card__link" aria-label="Voir la fiche — ${esc(p.designation)}">
             <img src="${esc(photoPrincipale(p))}" alt="${esc(p.designation)}" loading="lazy" width="700" height="700">
@@ -634,11 +634,11 @@
     if (modeAchat === 'cif') {
       const pal = piecesPaletteCif(p);
       return `<div class="buy buy--single">${ligneAchat({
-        cls: 'palette', titre: 'Palette CIF (précommande Asie)', qte: `${ICONES.palette}<span>${pieces(pal)} <small>pcs</small></span>`,
+        cls: 'palette', titre: 'Palette Import (précommande Asie, CIF)', qte: `${ICONES.palette}<span>${pieces(pal)} <small>pcs</small></span>`,
         prixHtml: `<span class="buy__price">${prixPce(p.cif.prix)}</span>`,
-        sous: `<span class="buy__min">CIF · livraison ${fourchetteCif()}</span>`,
+        sous: `<span class="buy__min">Import · livraison ${fourchetteCif()}</span>`,
         aside: `<span class="buy__aside">Départ ${esc(nomPort(p.fob.port))}<small>1 conteneur 40' HC min.</small></span>`,
-        sr: `Palette CIF de ${pieces(pal)} pièces`, selecteur: stepper(p, 'cif')
+        sr: `Palette Import de ${pieces(pal)} pièces`, selecteur: stepper(p, 'cif')
       })}</div>`;
     }
     const pPal = prixPalette(p);
@@ -1068,11 +1068,11 @@
     }).join('')}</div>` : '';
 
     if (panierActif === 'fob') {
-      html += sectionTiroir(`Conteneurs FOB · ${ports.length}`, ports.map(panneauConteneur).join(''),
+      html += sectionTiroir(`Direct Usine (FOB) · ${ports.length} conteneur${ports.length > 1 ? 's' : ''}`, ports.map(panneauConteneur).join(''),
         'Prix FOB en dollars US au départ du port. MOQ : 1 conteneur complet par port, réservé séparément.');
     } else if (g?.cif) {
       html += `<section class="dsec dsec--livr">
-        <p class="dsec__sub">Précommande CIF : fabrication en Asie, livraison chez vous sur palettes <strong>${fourchetteCif()}</strong> (3 à 6 mois). Prix CIF en € HT par pièce, transport jusqu'en France compris.</p>
+        <p class="dsec__sub">Palette Import : fabrication en Asie, livraison chez vous sur palettes <strong>${fourchetteCif()}</strong> (3 à 6 mois). Prix CIF en € HT par pièce, transport jusqu'en France compris.</p>
         ${jaugeConteneurCif(g.palettes, g.cap)}
         ${g.lignes.map(ligneTiroir).join('')}
       </section>
@@ -1529,10 +1529,10 @@
       const note = $('#mode-note');
       note.hidden = modeAchat === 'standard';
       note.textContent = {
-        tradepal: 'Stock Trade Pal : achat à la palette sur le stock France uniquement. Produits en rupture palette masqués.',
-        cif: `CIF Trade Pal : précommande à la palette, fabrication en Asie, livraison en ${reglagesCif().delaiMinMois} à ${reglagesCif().delaiMaxMois} mois. Minimum 1 conteneur 40' HC par port de départ.`,
+        tradepal: 'Truck Pal : achat à la palette sur le stock France uniquement. Produits en rupture palette masqués.',
+        cif: `Palette Import (CIF) : précommande à la palette, fabrication en Asie, livraison en ${reglagesCif().delaiMinMois} à ${reglagesCif().delaiMaxMois} mois. Minimum 1 conteneur 40' HC par port de départ.`,
         camion: `Trade Truck : camion complet de ${CONFIG.palettesParCamion} palettes d'un même produit. Seuls les produits éligibles sont affichés.`,
-        fob: 'FOB : prix en dollars US au départ du port, produits hors stock compris. MOQ : 1 conteneur complet par port de départ.'
+        fob: 'Direct Usine (FOB) : prix en dollars US au départ du port, produits hors stock compris. MOQ : 1 conteneur complet par port de départ.'
       }[modeAchat] || '';
 
       // Filtre par port et colonne des conteneurs (mode FOB)
@@ -1856,7 +1856,7 @@
   function majBarreFob() {
     const port = fob.portFiltre !== 'tous' ? fob.portFiltre : fob.dernierPort;
     if (!port) {
-      $('#fob-bar-text').textContent = 'Conteneurs FOB';
+      $('#fob-bar-text').textContent = 'Direct Usine';
       $('#fob-bar-sub').textContent = 'Aucun conteneur';
       $('#fob-bar-gauge').style.width = '0%';
       return;
@@ -2025,7 +2025,7 @@
                   : precommandable(p) ? `${ligneArrivage(p)}<p class="preco-note">${(m => m ? `Précommande : livraison à partir du ${fmtDateArr(m)}, dans un panier arrivage séparé.` : 'Précommande : livrée après son arrivée, dans un panier arrivage séparé.')(dateMinPanier(panierDeLigne(p.ref + '|colis')))}</p>${blocAchat(p)}`
                   : visibleHorsFob(p) ? blocAchat(p)
                   : !p.fobSeulement && enRupture(p) ? `<div class="empty"><strong>En rupture de stock</strong>${p.arrivage ? ligneArrivage(p) : 'Activez l\'alerte : nous vous prévenons dès son retour.'}</div>`
-                  : `<div class="empty">Ce produit se commande en FOB.<br><button type="button" class="btn btn--black" data-mode="fob" style="margin-top:12px">Passer en mode FOB</button></div>`}
+                  : `<div class="empty">Ce produit se commande en Direct Usine (conteneur FOB).<br><button type="button" class="btn btn--black" data-mode="fob" style="margin-top:12px">Passer en Direct Usine</button></div>`}
               </div>
               ${!p.fobSeulement ? (() => { const r = chargerPilotage().refs[p.ref]; return `
               <div class="pdp-pil">
@@ -3779,7 +3779,7 @@
     const r = reglagesCif(), fobs = data.produits.filter(p => p.fob);
     const avecPrix = fobs.filter(p => pres.cifPrix?.[p.ref]?.prix > 0), sansPal = avecPrix.filter(p => !(pres.cifPrix[p.ref].pal || p.piecesPalette));
     return `<div class="panel">
-      <h2 class="bo-h2">CIF Trade Pal</h2>
+      <h2 class="bo-h2">Palette Import (CIF)</h2>
       <p class="bo-hint">Précommande à la palette des produits FOB, livrée chez le client en 3 à 6 mois. Un produit est proposé quand il a un <strong>prix CIF</strong> (€ HT / pièce) et une palettisation. Minimum : 1 conteneur 40' HC par port de départ, références mélangées.</p>
       <div class="bo-grid2">
         <label class="bo-field">Palettes par conteneur 40' HC<input type="number" min="1" step="1" data-boc="cif-reglage" data-arg="palettesConteneur" value="${r.palettesConteneur}"></label>
@@ -3800,7 +3800,7 @@
       const c = pres.cifPrix?.[p.ref] || {};
       lignes.push([p.ref, chiffres(p.ean) || '', p.designation, nomPort(p.fob.port), p.fob.prixFob || '', p.piecesColis ?? '', p.piecesPalette ?? '', c.prix ?? '', c.pal ?? '']);
     });
-    exporterExcelFichier(`Prix_CIF_${dateFichier()}.xlsx`, [{ nom: 'Prix CIF', titre: 'CIF Trade Pal · prix CIF', lignes,
+    exporterExcelFichier(`Prix_CIF_${dateFichier()}.xlsx`, [{ nom: 'Prix CIF', titre: 'Palette Import · prix CIF', lignes,
       largeurs: [14, 16, 40, 16, 12, 10, 12, 14, 14], saisie: ['Prix CIF (€ / pce)', 'Pièces / palette CIF'], formats: { 'EAN': '@', 'Prix CIF (€ / pce)': '#,##0.000 €', 'Prix FOB ($ / pce)': '#,##0.000' },
       note: 'Remplissez « Prix CIF (€ / pce) » (et « Pièces / palette CIF » si l\'ERP n\'a pas de palettisation), puis importez ce fichier dans l\'admin › Ports & clients. Prix vide = produit retiré du CIF.' }]);
   }
@@ -5223,7 +5223,7 @@
       fobL.push([nomPort(port), ref, p.designation, nb, p.piecesColis ?? '', p.fob.volumeCarton ? arrondi(nb * p.fob.volumeCarton, 3) : '', pu ?? '', { f: '{Cartons}{r}*{Pièces / carton}{r}*{Prix FOB / pièce ($)}{r}', v: pu != null && p.piecesColis ? nb * p.piecesColis * pu : '' }]);
       fobP.push(photoPrincipale(p));
     }));
-    if (fobL.length > 1) feuilles.push({ nom: 'Conteneurs FOB', titre: 'Conteneurs FOB', contact: true, lignes: fobL, photos: fobP, largeurs: [16, 12, 40, 10, 11, 11, 13, 14],
+    if (fobL.length > 1) feuilles.push({ nom: 'Direct Usine', titre: 'Direct Usine (conteneurs FOB)', contact: true, lignes: fobL, photos: fobP, largeurs: [16, 12, 40, 10, 11, 11, 13, 14],
       saisie: ['Cartons'], formats: { 'Prix FOB / pièce ($)': '#,##0.000 $', 'Montant ($)': '#,##0.00 $', 'Volume (m³)': '0.000' },
       sousTitre: 'Prix FOB en dollars US au départ du port  ·  MOQ : 1 conteneur complet par port',
       totaux: [{ libelle: 'Volume total (m³)', f: 'SUM({Volume (m³)}{debut}:{Volume (m³)}{fin})', fmt: '0.00', v: fobL.slice(1).reduce((t, l) => t + (+l[5] || 0), 0) },
