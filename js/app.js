@@ -113,12 +113,18 @@
 
   /** Affiche un prix, ou « Sur demande » si la donnée manque. */
   function prix(n) {
-    return n == null ? 'Sur demande' : fmtEuro.format(n);
+    return n == null ? (prixMasques() ? 'Prix réservés aux clients connectés' : 'Sur demande') : fmtEuro.format(n);
   }
   /** Prix à la pièce pour les blocs d'achat : « 0,70 €/pce », ou « Prix sur demande ». */
   function prixPce(n) {
+    if (n == null && prixMasques()) return '<a class="prix-na prix-cache" href="#/compte">🔒 Prix clients</a>';
     return n == null ? '<span class="prix-na">Prix sur demande</span>' : `${fmtEuro.format(n)}<small>/pce</small>`;
   }
+  /** Prix masqués aux visiteurs non connectés (sauf administrateur et aperçu admin). */
+  const prixMasques = () => !['connecte', 'admin'].includes(compte.etat) && !apercuSansConnexion() && !clientApercu;
+  /** Bloc d'achat d'un visiteur : invitation à se connecter. */
+  const blocConnexionPrix = () => `
+          <div class="buy buy--single"><a class="buy-login" href="#/compte">🔒 <span><strong>Connectez-vous pour voir vos prix</strong><small>et commander en colis ou palette</small></span></a></div>`;
 
   /** Affiche un nombre de pièces (1 152), ou « — » si la donnée manque. */
   function pieces(n) {
@@ -420,7 +426,7 @@
   }
   /** Petite pastille client : « Jamais commandé » ou le nombre de réassorts (↻ 3). */
   function pastilleReassort(p, long = false) {
-    if (!historique.length || p.exemple) return '';
+    if (!historique.length || p.exemple || prixMasques()) return '';
     const n = nbReassorts(p.ref);
     return n
       ? `<span class="reassort-tag" title="Vous avez commandé ce produit ${n} fois">↻ ${long ? `Commandé ${n} fois` : `${n}<span class="sr-only"> commande${n > 1 ? 's' : ''}</span>`}</span>`
@@ -473,6 +479,7 @@
    * deux lignes (Standard : colis + palette ; Trade Pal : palette + camion complet).
    */
   function blocAchat(p) {
+    if (prixMasques()) return blocConnexionPrix();
     const modeAchat = MODE_CARTE();
     const pPal = prixPalette(p);
     const ruptPalette = !p.paletteDisponible;
@@ -550,7 +557,11 @@
       const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/mon_compte', { method: 'POST', cache: 'no-store',
         headers: { apikey: CONFIG.supabase.cle, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: '{}' });
       const j = r.ok ? await r.json() : null;
-      if (!j || !j.reconnu) { compte.etat = 'inconnu'; return; }
+      if (!j || !j.reconnu) {
+        // Membre de l'équipe Jonas connecté sur le site : il voit les prix
+        const a = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/est_admin', { method: 'POST', headers: { apikey: CONFIG.supabase.cle, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: '{}' }).then(x => x.ok ? x.json() : false).catch(() => false);
+        compte.etat = a === true ? 'admin' : 'inconnu'; return;
+      }
       if (j.bloque) { compte.etat = 'bloque'; return; }
       compte.etat = 'connecte'; compte.info = { num_client: j.num_client, societe: j.societe, categorie: j.categorie };
       data.client = { ...data.client, civilite: '', nom: j.societe || 'Client ' + j.num_client, numClient: j.num_client, categorie: j.categorie || data.client.categorie, connecte: true };
@@ -939,7 +950,7 @@
         <a href="#/produit/${encodeURIComponent(p.ref)}" class="mini__name">${esc(p.designation)}</a>
         <p class="mini__prix">${prixPce(p.prixUnitaire)}</p>
         <p class="mini__colis">Colis de ${pieces(p.piecesColis)} pces${m != null && m > 0 && margeVisible() ? ` <span class="marge">Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</span>` : ''}</p>
-        <button type="button" class="btn btn--red btn--sm mini__add" data-step="1" data-ref="${esc(p.ref)}" data-type="colis" ${ok ? '' : 'disabled'}>+ 1 colis</button>
+        ${prixMasques() ? '' : `<button type="button" class="btn btn--red btn--sm mini__add" data-step="1" data-ref="${esc(p.ref)}" data-type="colis" ${ok ? '' : 'disabled'}>+ 1 colis</button>`}
       </article>`;
   }
 
@@ -1407,6 +1418,7 @@
 
   /** Bloc d'achat FOB : carton, MOQ, prix 20' complet, sélecteur de cartons. */
   function blocAchatFob(p) {
+    if (prixMasques()) return blocConnexionPrix();
     const n = fob.conteneurs.get(p.fob.port)?.lignes.get(p.ref) || 0;
     const pas = data.fob.pasCartons;
     if (!fobCommandable(p)) {
@@ -2023,10 +2035,11 @@
    */
   function appliquerReglages() {
     const cat = clientCourant()?.categorie;
+    const masquer = prixMasques();
     // Ports ajoutés dans le back-office
     (pres.ports || []).forEach(x => { if (!data.fob.ports.some(y => y.id === x.id)) data.fob.ports.push(x); });
     data.produits.forEach(p => {
-      if (!p._erp) p._erp = { designation: p.designation, badge: p.badge, pvc: p.pvc, photos: p.photos ? [...p.photos] : null, photo: p.photo, prixUnitaire: p.prixUnitaire, fob: p.fob ? { ...p.fob } : null, description: p.description };
+      if (!p._erp) p._erp = { designation: p.designation, badge: p.badge, pvc: p.pvc, photos: p.photos ? [...p.photos] : null, photo: p.photo, prixUnitaire: p.prixUnitaire, prixCamion: p.prixCamion, fob: p.fob ? { ...p.fob } : null, description: p.description };
       const e = p._erp, r = reglage(p.ref);
       p.designation = r.designation || e.designation;
       p.description = r.description ?? e.description;
@@ -2035,7 +2048,9 @@
       if (r.photos) { p.photos = [...r.photos]; p.photo = r.photos.length ? undefined : false; }
       else { p.photos = e.photos ? [...e.photos] : e.photos; p.photo = e.photo; }
       p.prixUnitaire = cat && r.prix && r.prix[cat] != null ? r.prix[cat] : e.prixUnitaire;
+      p.prixCamion = e.prixCamion;
       p.fob = r.fob ? { ...(e.fob || {}), ...r.fob, prixProvisoire: r.fob.prixFob == null && e.fob?.prixProvisoire } : e.fob ? { ...e.fob } : null;
+      if (masquer) { p.prixUnitaire = null; p.prixCamion = null; if (p.fob) { p.fob.prixFob = null; p.fob.prixConteneur20 = null; } }
     });
   }
 
@@ -2111,6 +2126,7 @@
       if (!session) { admin.ok = false; return false; }
       const { data: estAdmin, error } = await sb.rpc('est_admin');
       admin.ok = !error && estAdmin === true;
+      if (admin.ok && compte.etat !== 'connecte' && compte.etat !== 'admin') { compte.etat = 'admin'; appliquerReglages(); }
       admin.erreur = error ? 'Fonctions administrateur absentes de la base (supabase/admin.sql à installer).' : null;
     } catch (e) { admin.ok = false; admin.erreur = 'Connexion impossible : ' + e.message; }
     return admin.ok;
@@ -4331,6 +4347,7 @@
 
   /** Export client : panier (colis, palettes, conteneurs FOB) — format « Panier client » Jonas. */
   function exporterPanier() {
+    if (prixMasques()) { toast('Connectez-vous pour exporter votre panier'); location.hash = '#/compte'; return; }
     const tete = ['Référence', 'EAN', 'Désignation', 'Marque', 'Unité', 'Quantité', 'Pièces / unité', 'Total pièces', 'Prix HT / pièce (€)', 'Montant HT (€)', 'Colis / palette', 'Palettisation', 'Nb palettes'];
     const lignes = [tete], photos = [];
     [...panier].forEach(([cle, qte]) => {
@@ -4388,6 +4405,7 @@
   /** Export client : catalogue visible (tout, un rayon, ou les arrivages), avec ses prix. */
   // Le client exporte un rayon (ou les arrivages), jamais le catalogue entier en une fois.
   function exporterCatalogue(quoi) {
+    if (prixMasques()) { toast('Connectez-vous pour exporter le catalogue avec vos prix'); location.hash = '#/compte'; return; }
     let liste = [];
     if (quoi === 'arrivages') liste = data.produits.filter(p => p.arrivage && !p.fobSeulement && visiblePourClient(p));
     else { const o = pres.onglets.find(x => x.id === quoi && !x.masque); liste = o ? produitsOnglet(o).filter(p => visibleHorsFob(p)) : []; }
@@ -4537,15 +4555,15 @@
       case 'catalogue': pageCatalogue(); pageProduits = true; break;
       case 'recherche': pageRecherche(params.get('q') || ''); pageProduits = true; break;
       case 'marque': pageMarque(seg[1] || ''); pageProduits = true; break;
-      case 'reassort': pageReassort(); pageProduits = true; break;
+      case 'reassort': prixMasques() ? pageConnexionClient() : pageReassort(); pageProduits = true; break;
       case 'fob': appliquerMode('fob'); location.replace('#/catalogue'); return; // ancienne adresse
       case 'reliquats': pageReliquats(); break;
       case 'import': pageImport(); break;
       case 'compte': pageCompte(); break;
       case 'admin': pageAdmin(); break;
-      case 'stats': pageStats(); pageProduits = true; break;
+      case 'stats': prixMasques() ? pageConnexionClient() : pageStats(); pageProduits = true; break;
       case 'arrivages': pageArrivages(params.get('m')); pageProduits = true; break;
-      case 'pilotage': pagePilotage(); break;
+      case 'pilotage': prixMasques() ? pageConnexionClient() : pagePilotage(); break;
       case 'mentions': pageTexte('Mentions légales'); break;
       case 'cgv': pageTexte('Conditions générales de vente'); break;
       default: pageIntrouvable();
@@ -4858,7 +4876,7 @@
     appliquerReglages();
     construireNavigation();
 
-    if (!chargerPanier() && compte.etat !== 'connecte') CONFIG.panierInitial.forEach(l => { if (produitsParRef.has(l.ref)) panier.set(`${l.ref}|${l.type}`, l.qte); });
+    if (!chargerPanier() && compte.etat !== 'connecte' && !prixMasques()) CONFIG.panierInitial.forEach(l => { if (produitsParRef.has(l.ref)) panier.set(`${l.ref}|${l.type}`, l.qte); });
     // Panier modifié dans un autre onglet : on suit
     window.addEventListener('storage', e => { if (e.key === clePanier()) { chargerPanier(); majPanier(); } });
 

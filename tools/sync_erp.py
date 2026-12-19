@@ -30,6 +30,8 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 # Colonnes reprises (liste blanche) — rien d'autre ne sort de l'ERP
+SANS_PRIX = False  # --sans-prix
+
 COLONNES = {
     'NomenclatureArticle': [
         'Reference', 'Designation', 'DesignationCourte', 'CODEBARRES', 'IDFamilleProduit',
@@ -127,8 +129,11 @@ def main():
     ap.add_argument('--sortie', default='data/catalogue-erp.json')
     ap.add_argument('--categorie', default='')
     ap.add_argument('--photos', default='')
+    ap.add_argument('--sans-prix', action='store_true', help='catalogue publié sans aucun prix (le client connecté reçoit ceux de son groupe par Supabase)')
     ap.add_argument('--grilles', default='', help='fichier JSON des prix de toutes les grilles tarifaires (pour le back-office)')
     a = ap.parse_args()
+    global SANS_PRIX
+    SANS_PRIX = a.sans_prix
     aujourdhui = dt.date.today()
 
     familles = []
@@ -201,7 +206,7 @@ def main():
             'ean': x.get('CODEBARRES') or None,
             'famille': x.get('IDFamilleProduit', ''),
             # Références FOB_ : le prix de vente de l'ERP est fictif (888) ; l'offre FOB a ses propres prix
-            'prixVente': None if ref.upper().startswith('FOB_') else grille.get(ref, nombre(x.get('PrixVente'))),
+            'prixVente': None if SANS_PRIX or ref.upper().startswith('FOB_') else grille.get(ref, nombre(x.get('PrixVente'))),
             'pvcTTC': pvc.get(ref) or nombre(x.get('PrixTTCConseille')) or None,
             'piecesColis': entier(x.get('NBPIECEParCarton')) or None,
             'piecesPalette': entier(x.get('NBPIECEParPalette')) or None,

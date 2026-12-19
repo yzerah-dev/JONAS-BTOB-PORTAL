@@ -1785,3 +1785,14 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .cli-login__ok { padding: 12px 14px; border-radius: 10px; background: #EEF8EF; border: 1px solid #9BD3A2; }
 .icon-btn.is-connecte { position: relative; }
 .icon-btn.is-connecte::after { content: ''; position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: #1FA855; border: 2px solid var(--blanc); }
+
+/* Prix masqués aux visiteurs non connectés */
+.buy-login {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 12px;
+  background: var(--noir); color: var(--blanc); text-decoration: none; font-size: 18px; line-height: 1.2;
+}
+.buy-login span { display: grid; gap: 2px; }
+.buy-login strong { font-size: 14px; }
+.buy-login small { font-size: 12px; opacity: .8; }
+.buy-login:hover { background: #2A2A2A; }
+.prix-cache { color: var(--noir); text-decoration: underline; font-weight: 700; font-size: .8em; white-space: nowrap; }
