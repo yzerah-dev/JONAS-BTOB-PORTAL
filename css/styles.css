@@ -1991,3 +1991,6 @@ body.is-public main { padding-bottom: 32px; }
 /* Barre d'onglets à 6 entrées : libellés plus petits sur les téléphones étroits */
 @media (max-width: 389px) { .tab { font-size: 10px; letter-spacing: -.02em; } }
 @media (max-width: 359px) { .tab { font-size: 9.5px; letter-spacing: -.03em; } }
+/* 4 modes d'achat sur téléphone : libellés plus compacts */
+@media (max-width: 639px) { .modes .mode strong { font-size: 13px; line-height: 1.15; } }
+@media (max-width: 359px) { .modes .mode strong { font-size: 11.5px; } .modes .mode { padding-left: 4px; padding-right: 4px; } }

@@ -98,7 +98,7 @@
    */
   const MODES = {
     standard: { titre: 'Standard', sous: 'Colis & palette' },
-    tradepal: { titre: 'Trade Pal', sous: 'Palette' },
+    tradepal: { titre: 'Stock Trade Pal', sous: 'Palette · stock France' },
     cif: { titre: 'CIF Trade Pal', sous: 'Palette · 3 à 6 mois' },
     camion: { titre: 'Trade Truck', sous: 'Camion' },
     fob: { titre: 'FOB', sous: 'Conteneur' }
@@ -1529,7 +1529,8 @@
       const note = $('#mode-note');
       note.hidden = modeAchat === 'standard';
       note.textContent = {
-        tradepal: 'Trade Pal : achat à la palette uniquement. Produits en rupture palette masqués.',
+        tradepal: 'Stock Trade Pal : achat à la palette sur le stock France uniquement. Produits en rupture palette masqués.',
+        cif: `CIF Trade Pal : précommande à la palette, fabrication en Asie, livraison en ${reglagesCif().delaiMinMois} à ${reglagesCif().delaiMaxMois} mois. Minimum 1 conteneur 40' HC par port de départ.`,
         camion: `Trade Truck : camion complet de ${CONFIG.palettesParCamion} palettes d'un même produit. Seuls les produits éligibles sont affichés.`,
         fob: 'FOB : prix en dollars US au départ du port, produits hors stock compris. MOQ : 1 conteneur complet par port de départ.'
       }[modeAchat] || '';
