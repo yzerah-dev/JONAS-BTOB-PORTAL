@@ -103,7 +103,7 @@
     tradepal: { titre: 'Truck Pal', sous: 'Camion mixte · stock France · J+5' },
     cif: { titre: 'Palette Import', sous: 'Asie · 3 à 6 mois · CIF' },
     camion: { titre: 'Trade Truck', sous: 'Camion' },
-    fob: { titre: 'Direct Usine', sous: 'Conteneur · FOB Asie' }
+    fob: { titre: 'Direct Usine', sous: 'Conteneur · FOB Asie · en $' }
   };
   let modeAchat = 'standard';
   let pageProduitsCourante = false; // la page affichée est-elle une liste de produits ?
@@ -1765,7 +1765,7 @@
        conteneur (20', 40' ou 40' HC) du port du produit, au m³.
      ========================================================= */
   const fmtUsd = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'USD' });
-  const prixUsd = n => n == null ? 'Sur demande' : fmtUsd.format(n);
+  const prixUsd = n => n == null || !(+n > 0) ? 'Sur demande' : fmtUsd.format(n); // prix FOB 0 (provisoire, non fourni) : sur demande
   const fmtM3 = n => n.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' m³';
 
   // portFiltre : « tous » ou un port ; dernierPort : dernier conteneur modifié (barre téléphone)
@@ -1886,7 +1886,7 @@
             ${ligneAchat({
               cls: 'fob', titre: 'Prix FOB par pièce',
               qte: `${ICONES.carton}<span>${pieces(p.piecesColis)} <small>pcs/ctn</small></span>`,
-              prixHtml: `<span class="buy__price">${prixUsd(p.fob.prixFob)}<small>/pce</small></span>`,
+              prixHtml: `<span class="buy__price">${prixUsd(p.fob.prixFob)}${+p.fob.prixFob > 0 ? '<small>/pce</small>' : ''}</span>`,
               sous: `<span class="buy__sub">MOQ ${moq ? `${moq.toLocaleString('fr-FR')} ctn` : 'sans minimum'}</span>`,
               sr: `Carton de ${pieces(p.piecesColis)} pièces${p.fob.volumeCarton ? `, ${p.fob.volumeCarton.toLocaleString('fr-FR')} m³` : ''}`,
               selecteur: `<div class="stepper stepper--fob">
@@ -1898,7 +1898,7 @@
             ${ligneAchat({
               cls: 'info', titre: "Conteneur 20' complet",
               qte: `${ICONES.camion}<span>20' <small>complet</small></span>`,
-              prixHtml: `<span class="buy__price">${prixUsd(p.fob.prixConteneur20)}<small>/pce</small></span>`,
+              prixHtml: `<span class="buy__price">${prixUsd(p.fob.prixConteneur20)}${+p.fob.prixConteneur20 > 0 ? '<small>/pce</small>' : ''}</span>`,
               sous: cartons20(p) ? `<span class="buy__sub">${fmtNb(cartons20(p))} ctn · ${pieces(p.piecesColis == null ? null : cartons20(p) * p.piecesColis)} pcs</span>` : '<span class="buy__sub">Volume carton à compléter</span>',
               aside: cartons20(p) ? `<button type="button" class="fob-fill" data-fob-fill="${esc(p.ref)}">Compléter le conteneur</button>` : ''
             })}
