@@ -409,6 +409,24 @@
       </div>`;
   }
 
+  /** Nombre de commandes passées par le client contenant ce produit (historique), mis en cache. */
+  let cacheReassort = null, cacheReassortSrc = null;
+  function nbReassorts(ref) {
+    if (cacheReassortSrc !== historique) {
+      cacheReassortSrc = historique; cacheReassort = new Map();
+      historique.forEach(c => new Set(c.lignes.map(l => l.ref)).forEach(r => cacheReassort.set(r, (cacheReassort.get(r) || 0) + 1)));
+    }
+    return cacheReassort.get(ref) || 0;
+  }
+  /** Petite pastille client : « Jamais commandé » ou le nombre de réassorts (↻ 3). */
+  function pastilleReassort(p, long = false) {
+    if (!historique.length || p.exemple) return '';
+    const n = nbReassorts(p.ref);
+    return n
+      ? `<span class="reassort-tag" title="Vous avez commandé ce produit ${n} fois">↻ ${long ? `Commandé ${n} fois` : `${n}<span class="sr-only"> commande${n > 1 ? 's' : ''}</span>`}</span>`
+      : '<span class="reassort-tag reassort-tag--jamais" title="Vous n\'avez encore jamais commandé ce produit">Jamais commandé</span>';
+  }
+
   function carteProduit(p, { arrivage = false } = {}) {
     if (enModeFob() && p.fob) return carteFob(p);
     const m = marge(p);
@@ -421,6 +439,7 @@
           <a href="#/produit/${encodeURIComponent(p.ref)}" class="card__link" aria-label="Voir la fiche — ${esc(p.designation)}">
             <img src="${esc(photoPrincipale(p))}" alt="${esc(p.designation)}" loading="lazy" width="700" height="700">
           </a>
+          ${pastilleReassort(p)}
         </div>
         <div class="card__body">
           <p class="card__brand">${esc(p.marque)}</p>
@@ -1273,6 +1292,7 @@
         <div class="card__photo ${p.photo === false ? 'card__photo--fob' : ''}">
           ${p.exemple ? '<span class="badge badge--EX">EXEMPLE</span>' : p.badge ? `<span class="badge badge--${esc(p.badge)}">${esc(p.badge)}</span>` : ''}
           <span class="port-tag">${ICONES.ancre}${esc(nomPort(p.fob.port))}</span>
+          ${pastilleReassort(p)}
           ${p.photo === false
             ? `<div class="fob-nophoto">${ICONES.carton}<span>Photo à venir</span></div>`
             : `<a href="#/produit/${encodeURIComponent(p.ref)}" class="card__link" aria-label="Voir la fiche — ${esc(p.designation)}"><img src="${esc(photoPrincipale(p))}" alt="${esc(p.designation)}" loading="lazy" width="700" height="700"></a>`}
@@ -1523,6 +1543,7 @@
                 ${p.exemple ? '<span class="badge badge--EX">EXEMPLE</span>'
                   : enRupture(p) ? '<span class="badge badge--RUPTURE">RUPTURE</span>'
                   : p.badge ? `<span class="badge badge--${esc(p.badge)}">${esc(p.badge)}</span>` : ''}
+                ${pastilleReassort(p, true)}
                 ${p.fob ? `<span class="port-tag">${ICONES.ancre}FOB ${esc(nomPort(p.fob.port))}</span>` : ''}
                 <div class="gal__stage" id="gal-stage">${medias.length ? '' : `<div class="fob-nophoto">${ICONES.carton}<span>Photo à venir</span></div>`}</div>
                 ${medias.length > 1 ? `
