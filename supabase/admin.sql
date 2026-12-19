@@ -403,3 +403,10 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     mon_compte() renvoie en plus « franco » : montant du groupe du client, sinon montant par défaut.
 --     Le panier regroupe les lignes par date de livraison ; chaque livraison doit atteindre ce franco (commande bloquée sinon).
 -- =========================================================
+
+-- =========================================================
+-- 22. Minimum de vente par groupe (migration « site_minimums_vente »)
+--     site_minimums (categorie, reference, minimum, pas) en pièces, arrondis au colis ; réglés dans l'admin › fiche produit.
+--     Le colisage réel reste affiché ; la vente au colis passe à minimum, puis minimum + n × pas.
+--     mon_compte() renvoie « minimums » : {reference: {min, pas}} pour le groupe du client.
+-- =========================================================

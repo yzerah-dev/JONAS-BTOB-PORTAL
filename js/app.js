@@ -569,6 +569,13 @@
       </article>`;
   }
 
+  /** « Min. 80 pces · par 80 » sous la ligne colis quand le groupe du client a une règle de vente. */
+  function mentionMinimum(p) {
+    const r = regleVente(p);
+    if (!r) return '';
+    return `<span class="buy__min" title="Colis de ${pieces(p.piecesColis)} pces, vendu par ${r.pasC} colis (minimum ${r.minC} colis)">Min. ${pieces(r.min)} pces · par ${pieces(r.pas)}</span>`;
+  }
+
   /** Une ligne d'achat : quantité + prix, marge (ou précision), sélecteur − / + éventuel. */
   function ligneAchat({ cls, titre, qte, prixHtml, sous = '', aside = '', sr = '', selecteur = '' }) {
     return `
@@ -622,19 +629,52 @@
     return `<div class="buy">${ligneAchat({
       cls: 'colis', titre: 'Colis', qte: qtePces(ICONES.carton, p.piecesColis),
       prixHtml: `<span class="buy__price">${prixPce(p.prixUnitaire)}</span>`,
-      sous: pastilleMarge(p, p.prixUnitaire), sr: `Colis de ${pieces(p.piecesColis)} pièces`, selecteur: stepper(p, 'colis')
+      sous: pastilleMarge(p, p.prixUnitaire) + mentionMinimum(p), sr: `Colis de ${pieces(p.piecesColis)} pièces`, selecteur: stepper(p, 'colis')
     })}${lignePalette}</div>`;
   }
 
   /* =========================================================
      Panier
      ========================================================= */
+  /**
+   * Minimum de vente et pas par groupe de clients (en pièces), réglés produit par produit dans l'admin.
+   * Le colisage réel reste affiché (colis de 4) ; seule la vente au colis change : ex. min. 80 pces puis par 80,
+   * soit 20 colis, puis 40, 60… Source : mon_compte (client connecté) ou réglages admin (aperçu).
+   */
+  function regleVente(p) {
+    if (!p?.piecesColis) return null;
+    const cat = clientCourant()?.categorie;
+    const src = !clientApercu && compte.etat === 'connecte' && compte.minimums ? compte.minimums : (pres.minimums?.[cat] || {});
+    const m = src[p.ref];
+    if (!m || !(+m.min > 0)) return null;
+    const pc = p.piecesColis, minC = Math.max(1, Math.ceil(+m.min / pc)), pasC = Math.max(1, Math.round((+m.pas || +m.min) / pc));
+    return { minC, pasC, min: minC * pc, pas: pasC * pc };
+  }
+  /** Quantité de colis conforme à la règle : 0, le minimum, puis minimum + n × pas (arrondi vers le haut ou le bas). */
+  function ajusterColis(p, qte, sens = 1) {
+    const r = regleVente(p);
+    if (!r || qte <= 0) return Math.max(0, qte);
+    if (qte < r.minC) return sens < 0 ? 0 : r.minC;
+    const k = (qte - r.minC) / r.pasC;
+    return r.minC + (sens < 0 ? Math.floor(k) : Math.ceil(k)) * r.pasC;
+  }
+  /** Remet le panier en conformité (règles chargées ou modifiées après coup). */
+  function normaliserPanier() {
+    for (const [cle, q] of [...panier]) {
+      const [ref, type] = cle.split('|'); if (type !== 'colis') continue;
+      const n = ajusterColis(produitsParRef.get(ref), q, 1);
+      if (n !== q) { if (n) panier.set(cle, n); else panier.delete(cle); }
+    }
+  }
+
   function changerQuantite(ref, type, delta, { silencieux = false } = {}) {
     const p = produitsParRef.get(ref);
     if (!p) return;
     if (delta > 0 && !peutAjouter(p, type)) return;
     const cle = `${ref}|${type}`;
-    const qte = Math.max(0, (panier.get(cle) || 0) + delta);
+    const brut = Math.max(0, (panier.get(cle) || 0) + delta);
+    // Vente au colis soumise à un minimum / pas : + ajoute un pas (le minimum au premier clic), − retire un pas
+    const qte = type === 'colis' ? ajusterColis(p, brut, Math.sign(delta) || 1) : brut;
     if (qte === 0) panier.delete(cle); else panier.set(cle, qte);
     majPanier(ref);
     if (delta > 0) panierActif = panierDeLigne(cle); // le tiroir s'ouvrira sur le panier (stock ou arrivage) du produit ajouté
@@ -677,7 +717,8 @@
       compte.etat = 'connecte'; compte.info = { num_client: j.num_client, societe: j.societe, categorie: j.categorie };
       data.client = { ...data.client, civilite: '', nom: j.societe || 'Client ' + j.num_client, numClient: j.num_client, categorie: j.categorie || data.client.categorie, connecte: true };
       compte.prix = j.prix || {}; // appliqués au catalogue par appliquerPrixClient()
-      compte.franco = j.franco ?? null; // franco par livraison du groupe du client (site_reglages.franco_par_groupe)
+      compte.franco = j.franco ?? null;
+      compte.minimums = j.minimums || {}; // minimum / pas de vente du groupe du client, par produit // franco par livraison du groupe du client (site_reglages.franco_par_groupe)
     } catch (err) { console.warn('Compte client indisponible.', err); compte.etat = 'anonyme'; }
   }
   /** Appel d'une fonction Supabase avec la session du compte connecté (catalogue, arrivages…). */
@@ -783,6 +824,7 @@
     if (!j || !Array.isArray(j.lignes)) return false;
     panier.clear();
     j.lignes.forEach(([cle, qte]) => { const [ref] = String(cle).split('|'); if (produitsParRef.has(ref) && +qte > 0) panier.set(cle, +qte); });
+    normaliserPanier();
     datesLivraison.clear();
     (j.dates || []).forEach(([k, d]) => { if (/^\d{4}-\d{2}-\d{2}$/.test(d)) datesLivraison.set(k, d); });
     creneaux.clear();
@@ -2362,7 +2404,11 @@
       admin.ok = !error && estAdmin === true;
       if (admin.ok && compte.etat !== 'connecte' && compte.etat !== 'admin') { compte.etat = 'admin'; appliquerReglages(); }
       if (admin.ok && !admin.reglagesLus) {
-        admin.reglagesLus = true; // réglages partagés (Supabase) : franco par groupe
+        admin.reglagesLus = true; // réglages partagés (Supabase) : franco par groupe, minimums de vente
+        sb.from('site_minimums').select('categorie,reference,minimum,pas').then(({ data: r }) => {
+          if (!r) return; pres.minimums = {};
+          r.forEach(x => { (pres.minimums[x.categorie] = pres.minimums[x.categorie] || {})[x.reference] = { min: x.minimum, pas: x.pas }; });
+        });
         sb.from('site_reglages').select('cle,valeur').in('cle', ['franco_par_groupe', 'arrivages_categories']).then(({ data: r }) => (r || []).forEach(x => {
           if (x.cle === 'franco_par_groupe') pres.franco = x.valeur; else if (Array.isArray(x.valeur)) pres.arrivagesCategories = x.valeur;
         }));
@@ -2997,7 +3043,7 @@
           <div class="bo-main">
             ${p ? `
             ${ligneProduitAdmin(p, `<a class="btn btn--sm btn--outline" href="#/produit/${encodeURIComponent(p.ref)}">Voir la fiche</a>`)}
-            <nav class="bo-ancres">${[['bo-s-pres', 'Présentation'], ['bo-s-vis', 'Clients'], ['bo-s-photos', 'Photos'], ['bo-s-ia', '✨ Image IA'], ['bo-s-prix', 'Prix & PVC'], ['bo-s-fob', 'FOB']].map(([i, l]) => `<a href="#${i}" data-ancre="${i}">${l}</a>`).join('')}</nav>
+            <nav class="bo-ancres">${[['bo-s-pres', 'Présentation'], ['bo-s-vis', 'Clients'], ['bo-s-photos', 'Photos'], ['bo-s-ia', '✨ Image IA'], ['bo-s-prix', 'Prix & PVC'], ['bo-s-min', 'Minimums'], ['bo-s-fob', 'FOB']].map(([i, l]) => `<a href="#${i}" data-ancre="${i}">${l}</a>`).join('')}</nav>
 
             <h2 class="bo-h2" id="bo-s-pres">Présentation</h2>
             <label class="bo-switch"><input type="checkbox" data-boc="p-masque" ${r.masque ? 'checked' : ''}> <span><strong>Ne pas présenter ce produit</strong><small>Masqué partout : onglets, recherche, sélections, FOB.</small></span></label>
@@ -3056,6 +3102,9 @@
               <div class="bo-field"><span>Prix palette</span><small>Toujours prix colis × ${CONFIG.coefPalette} (remise palette).</small></div>
             </div>
             ${tableauGrilles(p)}
+
+            <h2 class="bo-h2" id="bo-s-min">Minimum de vente par groupe</h2>
+            ${minimumsAdmin(p)}
 
             <h2 class="bo-h2" id="bo-s-fob">FOB</h2>
             ${blocFobAdmin(p, r)}
@@ -3579,8 +3628,8 @@
       case 'grp-vers-panier': {
         const g = pres.groupes.find(x => x.id === bo.groupe);
         let n = 0;
-        (g.refs || []).forEach(ref => { const p = produitsParRef.get(ref); if (p && peutAjouter(p, 'colis') && !panier.has(ref + '|colis')) { panier.set(ref + '|colis', 1); n++; } });
-        majPanier(); toast(`${n} produit${n > 1 ? 's' : ''} mis au panier (1 colis)`); return;
+        (g.refs || []).forEach(ref => { const p = produitsParRef.get(ref); if (p && peutAjouter(p, 'colis') && !panier.has(ref + '|colis')) { panier.set(ref + '|colis', ajusterColis(p, 1, 1)); n++; } });
+        majPanier(); toast(`${n} produit${n > 1 ? 's' : ''} mis au panier (1 colis ou le minimum de vente)`); return;
       }
       case 'grp-del': pres.groupes = pres.groupes.filter(g => g.id !== arg); bo.groupe = null; toast('Groupe supprimé'); break;
       case 'apercu': {
@@ -3612,6 +3661,23 @@
     sauverPresentation(); appliquerReglages(); construireNavigation(); rendreAdmin();
   }
 
+  /** Admin : minimum de vente et pas (en pièces) du produit pour chaque groupe de clients. */
+  function minimumsAdmin(p) {
+    const pc = p.piecesColis;
+    return `<p class="bo-hint">Colisage réel : ${pc ? `colis de ${pieces(pc)} pces` : 'inconnu'} (il reste affiché aux clients). Ex. GSA : minimum 80, pas 80 → le client commande 80, 160, 240… pièces. Valeurs arrondies au colis. Vide = vente au colis normale.</p>
+      <div class="table-wrap"><table class="table bo-min">
+        <thead><tr><th>Groupe</th><th>Minimum (pces)</th><th>Pas (pces)</th><th>Soit</th></tr></thead>
+        <tbody>${pres.categoriesClients.map(c => {
+          const m = pres.minimums?.[c]?.[p.ref] || {};
+          const minC = m.min && pc ? Math.max(1, Math.ceil(m.min / pc)) : null, pasC = m.min && pc ? Math.max(1, Math.round((m.pas || m.min) / pc)) : null;
+          return `<tr><td><strong>${esc(c)}</strong></td>
+            <td><input type="number" min="0" step="${pc || 1}" data-boc="p-min" data-arg="${esc(c)}|min" value="${m.min ?? ''}" placeholder="—"></td>
+            <td><input type="number" min="0" step="${pc || 1}" data-boc="p-min" data-arg="${esc(c)}|pas" value="${m.pas ?? ''}" placeholder="${m.min ?? '—'}"></td>
+            <td>${minC ? `${minC} colis min., puis par ${pasC} colis` : '<small>au colis</small>'}</td></tr>`;
+        }).join('')}</tbody>
+      </table></div>`;
+  }
+
   function changeAdmin(champ, arg, el) {
     const o = pres.onglets.find(x => x.id === bo.onglet);
     const groupe = () => pres.groupes.find(x => x.id === bo.groupe);
@@ -3640,6 +3706,21 @@
       case 'p-badge': { const rg = reglageModifiable(bo.ref); if (el.value === 'auto') delete rg.badge; else rg.badge = el.value; break; }
       case 'p-nom': { const rg = reglageModifiable(bo.ref); if (el.value.trim()) rg.designation = el.value.trim(); else delete rg.designation; break; }
       case 'p-desc': { const rg = reglageModifiable(bo.ref); if (el.value.trim()) rg.description = el.value.trim(); else delete rg.description; break; }
+      case 'p-min': {
+        const [cat, champ2] = arg.split('|'), ref = bo.ref, p = produitsParRef.get(ref), pc = p?.piecesColis || 1;
+        pres.minimums = pres.minimums || {}; pres.minimums[cat] = pres.minimums[cat] || {};
+        const m = { ...(pres.minimums[cat][ref] || {}) };
+        const v = Math.round(+String(el.value).replace(',', '.'));
+        if (v > 0) m[champ2] = Math.ceil(v / pc) * pc; else delete m[champ2]; // arrondi au colis
+        if (!m.min) delete pres.minimums[cat][ref]; else { m.pas = m.pas || m.min; pres.minimums[cat][ref] = m; }
+        normaliserPanier();
+        // Enregistré dans Supabase : mon_compte renvoie à chaque client les minimums de son groupe
+        if (admin.session) supabaseAdmin().then(sb => m.min
+          ? sb.from('site_minimums').upsert({ categorie: cat, reference: ref, minimum: m.min, pas: m.pas, maj: new Date().toISOString() })
+          : sb.from('site_minimums').delete().eq('categorie', cat).eq('reference', ref))
+          .then(({ error }) => toast(error ? 'Réglage local seulement : ' + error.message : `Minimum ${cat} enregistré`));
+        break;
+      }
       case 'p-pvc': { const rg = reglageModifiable(bo.ref); const v = parseFloat(String(el.value).replace(',', '.')); if (Number.isFinite(v)) rg.pvc = v; else delete rg.pvc; break; }
       case 'p-prix': {
         const rg = reglageModifiable(bo.ref); const v = parseFloat(String(el.value).replace(',', '.'));

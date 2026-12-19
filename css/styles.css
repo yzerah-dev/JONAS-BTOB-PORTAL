@@ -1966,3 +1966,6 @@ body.is-public main { padding-bottom: 32px; }
 .phayon button { font: inherit; font-weight: 700; font-size: 13px; padding: 8px 14px; border-radius: 999px; border: 1.5px solid var(--noir); background: var(--blanc); color: var(--noir); cursor: pointer; }
 .phayon button[aria-checked="true"] { background: var(--noir); color: var(--blanc); }
 .pdate--ok .pcreneau label { color: var(--noir); }
+/* Minimum de vente par groupe (ex. min. 80 pces · par 80) */
+.buy__min { display: inline-block; align-self: flex-start; margin-top: 4px; padding: 2px 8px; border-radius: 999px; background: var(--noir); color: var(--blanc); font-size: 11.5px; font-weight: 800; white-space: nowrap; }
+.bo-min input { width: 110px; }
