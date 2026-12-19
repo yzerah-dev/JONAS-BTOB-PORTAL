@@ -420,3 +420,10 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     admin_importer_comptes(p_lignes jsonb, p_remplacer bool) : import en lot depuis l'admin › Ports & clients.
 --     Index unique sur lower(identifiant).
 -- =========================================================
+
+-- =========================================================
+-- 24. CIF Trade Pal (migration « cif_trade_pal »)
+--     site_cif (reference, prix € HT / pce, pieces_palette facultatif) : importé depuis l'admin › Ports & clients.
+--     site_reglages « cif » = {palettesConteneur: 24, delaiMinMois: 3, delaiMaxMois: 6}.
+--     mon_compte() renvoie « cif » et « cif_reglages ». Minimum : 1 conteneur 40' HC complet par port de départ.
+-- =========================================================

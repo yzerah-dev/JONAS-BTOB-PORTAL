@@ -24,6 +24,8 @@
     francoDefaut: 2500,
     // Délai de livraison : au plus tôt J+5 jours ouvrés après la validation du panier (ou après l'arrivée pour un panier arrivage)
     delaiLivraisonOuvres: 5,
+    // CIF Trade Pal : précommande à la palette (produits FOB), livraison sur palette 3 à 6 mois ; minimum 1 conteneur 40' HC par port
+    cif: { palettesConteneur: 24, delaiMinMois: 3, delaiMaxMois: 6 },
     // Créneau de livraison proposé au client (heure minimale et maximale, par pas de 30 min)
     heuresLivraison: { de: '08:00', a: '17:00' },
     // Rayons qui ont une bannière photo (images/rayons/<id>-ordinateur.jpg et -telephone.jpg, voir tools/bannieres_rayons.py)
@@ -97,6 +99,7 @@
   const MODES = {
     standard: { titre: 'Standard', sous: 'Colis & palette' },
     tradepal: { titre: 'Trade Pal', sous: 'Palette' },
+    cif: { titre: 'CIF Trade Pal', sous: 'Palette · 3 à 6 mois' },
     camion: { titre: 'Trade Truck', sous: 'Camion' },
     fob: { titre: 'FOB', sous: 'Conteneur' }
   };
@@ -182,6 +185,7 @@
   function unite(p, type) {
     if (type === 'colis') return { nbPieces: p.piecesColis, pu: p.prixUnitaire };
     if (type === 'palette') return { nbPieces: p.piecesPalette, pu: prixPalette(p) };
+    if (type === 'cif') return { nbPieces: piecesPaletteCif(p), pu: p.cif?.prix ?? null };
     return { nbPieces: piecesCamion(p), pu: p.prixCamion ?? null };
   }
 
@@ -214,7 +218,20 @@
    * bloquent l'ajout. Un produit dont le prix ou le colisage manque reste commandable :
    * sa ligne est marquée « prix à confirmer ».
    */
+  /* ---------- CIF Trade Pal ---------- */
+  const reglagesCif = () => ({ ...CONFIG.cif, ...(pres.cif || {}), ...(!clientApercu && compte.cifReglages ? compte.cifReglages : {}) });
+  const piecesPaletteCif = p => p?.cif?.pal || p?.piecesPalette || null;
+  /** Produit FOB avec un prix CIF et une palettisation : commandable en CIF Trade Pal. */
+  const cifDispo = p => !!(p?.fob && p.cif?.prix > 0 && piecesPaletteCif(p));
+  const cifAutorise = () => fobAutorise();
+  /** Livraison estimée : entre M+3 et M+6 à partir d'aujourd'hui. */
+  function fourchetteCif() {
+    const r = reglagesCif(), d = n => { const x = new Date(); x.setMonth(x.getMonth() + n); return x.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }); };
+    return `entre ${d(r.delaiMinMois)} et ${d(r.delaiMaxMois)}`;
+  }
+
   function peutAjouter(p, type) {
+    if (type === 'cif') return cifAutorise() && cifDispo(p);
     if (p.enStock === false && !precommandable(p)) return false;
     if (type === 'camion') return CONFIG.tradeTruckActif && !!p.eligibleCamion;
     return type === 'colis' || p.paletteDisponible;
@@ -266,19 +283,22 @@
   /** Panier d'une ligne : « stock », « arr:AAAA-MM-JJ », « arr:imminent » ou « arr:? » (date d'arrivée à confirmer). */
   function panierDeLigne(cle) {
     const p = produitsParRef.get(cle.split('|')[0]);
+    if (cle.endsWith('|cif')) return 'cif:' + (p?.fob?.port || '?');
     if (!precommandable(p)) return 'stock';
     const d = arrivageDate(p.arrivage);
     return d ? 'arr:' + d : arrivageImminent(p.arrivage) ? 'arr:imminent' : 'arr:?';
   }
   /** Première date de livraison possible d'un panier (null = arrivée non datée). */
   function dateMinPanier(k) {
+    if (k.startsWith('cif:')) return null; // CIF : livraison estimée 3 à 6 mois, pas de date à choisir
     if (k === 'stock' || k === 'arr:imminent') return ajouterOuvres(aujourdhui(), delaiOuvres());
     if (k === 'arr:?') return null;
     const arr = k.slice(4);
     return ajouterOuvres(arr > aujourdhui() ? arr : aujourdhui(), delaiOuvres());
   }
   const titrePanier = k => k === 'stock' ? 'Panier stock' : k === 'arr:imminent' ? 'Panier arrivage · imminent'
-    : k === 'arr:?' ? 'Panier arrivage · date à confirmer' : k === 'fob' ? 'Conteneurs FOB' : `Panier arrivage · ${fmtDateArr(k.slice(4))}`;
+    : k === 'arr:?' ? 'Panier arrivage · date à confirmer' : k === 'fob' ? 'Conteneurs FOB'
+    : k.startsWith('cif:') ? `Panier CIF · ${nomPort(k.slice(4) === '?' ? null : k.slice(4))}` : `Panier arrivage · ${fmtDateArr(k.slice(4))}`;
   /** Date validée d'un panier si elle est toujours possible (jour ouvré, pas avant le minimum). */
   function dateValidee(k) {
     const d = datesLivraison.get(k), min = dateMinPanier(k);
@@ -300,8 +320,14 @@
       g.lignes.push([cle, qte]);
       g.montant += montantLigne(produitsParRef.get(ref), type, qte) || 0;
     }
-    const franco = francoClient(), rang = k => k === 'stock' ? '0' : k === 'arr:imminent' ? '1' : k === 'arr:?' ? '9' : '2' + k;
+    const franco = francoClient(), rang = k => k === 'stock' ? '0' : k === 'arr:imminent' ? '1' : k === 'arr:?' ? '8' : k.startsWith('cif:') ? '9' + k : '2' + k;
     return [...groupes.values()].sort((a, b) => rang(a.cle).localeCompare(rang(b.cle))).map(g => {
+      if (g.cle.startsWith('cif:')) {
+        // CIF : pas de franco ni de date ; minimum 1 conteneur 40' HC complet par port
+        const cap = reglagesCif().palettesConteneur, palettes = g.lignes.reduce((t, [, q]) => t + q, 0);
+        return { ...g, montant: Math.round(g.montant * 100) / 100, manque: 0, min: null, date: null, cif: true, palettes, cap,
+          creneau: { heures: true, hayonOk: true }, pret: palettes >= cap };
+      }
       const montant = Math.round(g.montant * 100) / 100, min = dateMinPanier(g.cle), date = dateValidee(g.cle);
       const manque = Math.max(0, Math.round((franco - montant) * 100) / 100);
       // Validable : franco atteint et date choisie (sauf arrivée non datée : date confirmée par le commercial)
@@ -335,7 +361,7 @@
     let colis = 0, palettes = 0, camions = 0, pcs = 0;
     for (const [cle, qte] of panier) {
       if (cle.endsWith('|colis')) { colis += qte; pcs += qte * (produitsParRef.get(cle.split('|')[0])?.piecesColis || 0); }
-      else if (cle.endsWith('|palette')) palettes += qte;
+      else if (cle.endsWith('|palette') || cle.endsWith('|cif')) palettes += qte;
       else camions += qte;
     }
     return { colis, palettes, camions, pcs };
@@ -345,7 +371,7 @@
   function libelleQuantite(qte, type, p = null) {
     if (type === 'colis') return p?.piecesColis ? `${pieces(qte * p.piecesColis)} pcs` : `${qte} colis`;
     if (type === 'camion') return `${qte} camion${qte > 1 ? 's' : ''}`;
-    return `${qte} palette${qte > 1 ? 's' : ''}`;
+    return `${qte} palette${qte > 1 ? 's' : ''}${type === 'cif' ? ' CIF' : ''}`;
   }
 
   /* =========================================================
@@ -514,14 +540,14 @@
      ========================================================= */
   /** Contenu du compteur : pièces (« 160 pcs ») pour le colis, « 2 pal » pour la palette, nombre de camions sinon. */
   function affQte(p, type, qte) {
-    if (type === 'palette' && qte) return `${qte} <small>pal</small>`;
+    if ((type === 'palette' || type === 'cif') && qte) return `${qte} <small>pal</small>`;
     if (type !== 'colis' || !p?.piecesColis || !qte) return String(qte);
     return `${pieces(qte * p.piecesColis)} <small>pcs</small>`;
   }
   function stepper(p, type) {
     const qte = panier.get(`${p.ref}|${type}`) || 0;
     const ok = peutAjouter(p, type);
-    const nom = type;
+    const nom = type === 'cif' ? 'palette CIF' : type;
     return `
       <div class="stepper">
         <button type="button" class="minus" data-step="-1" data-ref="${esc(p.ref)}" data-type="${type}"
@@ -555,9 +581,9 @@
     const m = marge(p);
     const refEan = refEtEan(p);
     return `
-      <article class="card ${enRupture(p) && !precommandable(p) ? 'is-rupture' : ''}">
+      <article class="card ${enRupture(p) && !precommandable(p) && !enModeCif() ? 'is-rupture' : ''}">
         <div class="card__photo">
-          ${precommandable(p) ? '<span class="badge badge--PRECO">PRÉCOMMANDE</span>' : enRupture(p) ? '<span class="badge badge--RUPTURE">RUPTURE</span>'
+          ${enModeCif() ? '<span class="badge badge--PRECO">CIF · ASIE</span>' : precommandable(p) ? '<span class="badge badge--PRECO">PRÉCOMMANDE</span>' : enRupture(p) ? '<span class="badge badge--RUPTURE">RUPTURE</span>'
             : p.badge ? `<span class="badge badge--${esc(p.badge)}">${esc(p.badge)}</span>` : ''}
           <a href="#/produit/${encodeURIComponent(p.ref)}" class="card__link" aria-label="Voir la fiche — ${esc(p.designation)}">
             <img src="${esc(photoPrincipale(p))}" alt="${esc(p.designation)}" loading="lazy" width="700" height="700">
@@ -569,7 +595,7 @@
           <h3 class="card__name"><a href="#/produit/${encodeURIComponent(p.ref)}">${esc(p.designation)}</a></h3>
           <p class="card__ref">${refEan}</p>
           ${lignePvc(p)}
-          ${arrivage ? ligneArrivage(p) : enRupture(p) ? ligneArrivage(p, true) : ''}
+          ${enModeCif() ? '' : arrivage ? ligneArrivage(p) : enRupture(p) ? ligneArrivage(p, true) : ''}
 
           ${blocAchat(p)}
         </div>
@@ -605,6 +631,16 @@
   function blocAchat(p) {
     if (prixMasques()) return blocConnexionPrix();
     const modeAchat = MODE_CARTE();
+    if (modeAchat === 'cif') {
+      const pal = piecesPaletteCif(p);
+      return `<div class="buy buy--single">${ligneAchat({
+        cls: 'palette', titre: 'Palette CIF (précommande Asie)', qte: `${ICONES.palette}<span>${pieces(pal)} <small>pcs</small></span>`,
+        prixHtml: `<span class="buy__price">${prixPce(p.cif.prix)}</span>`,
+        sous: `<span class="buy__min">CIF · livraison ${fourchetteCif()}</span>`,
+        aside: `<span class="buy__aside">Départ ${esc(nomPort(p.fob.port))}<small>1 conteneur 40' HC min.</small></span>`,
+        sr: `Palette CIF de ${pieces(pal)} pièces`, selecteur: stepper(p, 'cif')
+      })}</div>`;
+    }
     const pPal = prixPalette(p);
     const ruptPalette = !p.paletteDisponible;
     const qtePces = (ico, n) => `${ico}<span>${pieces(n)} <small>pcs</small></span>`;
@@ -731,7 +767,8 @@
       data.client = { ...data.client, civilite: '', nom: j.societe || 'Client ' + j.num_client, numClient: j.num_client, categorie: j.categorie || data.client.categorie, connecte: true };
       compte.prix = j.prix || {}; // appliqués au catalogue par appliquerPrixClient()
       compte.franco = j.franco ?? null;
-      compte.minimums = j.minimums || {}; // minimum / pas de vente du groupe du client, par produit // franco par livraison du groupe du client (site_reglages.franco_par_groupe)
+      compte.minimums = j.minimums || {};
+      compte.cif = j.cif || {}; compte.cifReglages = j.cif_reglages || null; // prix CIF (€ HT / pce) et capacité du conteneur // minimum / pas de vente du groupe du client, par produit // franco par livraison du groupe du client (site_reglages.franco_par_groupe)
     } catch (err) { console.warn('Compte client indisponible.', err); compte.etat = 'anonyme'; }
   }
   /** Appel d'une fonction Supabase avec la session du compte connecté (catalogue, arrivages…). */
@@ -872,7 +909,7 @@
     // Sélecteurs des cartes visibles
     const refs = ref ? [ref] : [...produitsParRef.keys()];
     refs.forEach(r => {
-      ['colis', 'palette', 'camion'].forEach(type => {
+      ['colis', 'palette', 'camion', 'cif'].forEach(type => {
         const qte = panier.get(`${r}|${type}`) || 0;
         document.querySelectorAll(`output[data-qte="${CSS.escape(r + '|' + type)}"]`).forEach(o => {
           o.innerHTML = affQte(produitsParRef.get(r), type, qte);
@@ -964,6 +1001,17 @@
       </div>`;
   }
 
+  /** Jauge du conteneur CIF (palettes / capacité du 40' HC). */
+  function jaugeConteneurCif(palettes, cap) {
+    const pleins = Math.floor(palettes / cap), reste = palettes % cap;
+    return `
+      <div class="truck truck--cif">
+        <div class="truck__head"><strong>${pleins ? `${pleins} conteneur${pleins > 1 ? 's' : ''} 40' HC plein${pleins > 1 ? 's' : ''}${reste ? ' + conteneur en cours' : ''}` : 'Conteneur 40\' HC en cours'}</strong><span>${pleins && !reste ? palettes : reste} / ${cap} palettes</span></div>
+        <div class="truck__bar" style="grid-template-columns:repeat(${cap},1fr)">${Array.from({ length: cap }, (_, k) => `<i class="${k < (pleins && !reste ? cap : reste) ? 'on' : ''}"></i>`).join('')}</div>
+        <p class="dsec__sub">${palettes < cap ? `Encore ${cap - palettes} palette${cap - palettes > 1 ? 's' : ''} pour atteindre le minimum (1 conteneur).` : reste ? `Conteneur suivant : ${reste} / ${cap} palettes. Complétez-le pour optimiser le transport.` : 'Conteneur complet.'}</p>
+      </div>`;
+  }
+
   function sectionTiroir(titre, contenu, sous = '') {
     return `<section class="dsec"><h3 class="dsec__title">${titre}</h3>${sous ? `<p class="dsec__sub">${sous}</p>` : ''}${contenu}</section>`;
   }
@@ -999,7 +1047,8 @@
     btn.textContent = g ? `Valider le ${titrePanier(g.cle).replace(/^Panier/, 'panier')}` : 'Valider la commande';
     btn.disabled = !g || !g.pret;
     if (bloc) {
-      const msg = !g ? '' : g.manque ? `Commande minimum : ${prix(franco)} HT par livraison (franco). Il manque ${prix(g.manque)} HT.`
+      const msg = !g ? '' : g.cif ? (g.pret ? '' : `Minimum 1 conteneur 40' HC complet : encore ${g.cap - g.palettes} palette${g.cap - g.palettes > 1 ? 's' : ''} à ajouter (${g.palettes} / ${g.cap}).`)
+        : g.manque ? `Commande minimum : ${prix(franco)} HT par livraison (franco). Il manque ${prix(g.manque)} HT.`
         : g.min && !g.date ? 'Choisissez et validez votre date de livraison pour valider ce panier.'
         : !g.creneau.heures ? 'Indiquez l\'heure minimale et l\'heure maximale de livraison.'
         : !g.creneau.hayonOk ? 'Indiquez si un hayon est nécessaire (oui ou non).' : '';
@@ -1014,13 +1063,20 @@
     let html = onglets.length > 1 || paniers.some(x => x.cle !== 'stock') ? `<div class="ptabs" role="tablist">${onglets.map(k => {
       const x = paniers.find(y => y.cle === k);
       const etat = !x ? '' : x.pret ? '<i class="ptab__ok" aria-label="prêt">✓</i>' : '';
-      return `<button type="button" class="ptab ${k === 'stock' ? '' : k === 'fob' ? 'ptab--fob' : 'ptab--arr'}" role="tab" data-ptab="${esc(k)}" aria-selected="${k === panierActif}">
+      return `<button type="button" class="ptab ${k === 'stock' ? '' : k === 'fob' || k.startsWith('cif:') ? 'ptab--fob' : 'ptab--arr'}" role="tab" data-ptab="${esc(k)}" aria-selected="${k === panierActif}">
         <span>${esc(titrePanier(k))}</span><small>${x ? prix(x.montant) + ' HT' : fmtUsd.format(totalFob)}${etat}</small></button>`;
     }).join('')}</div>` : '';
 
     if (panierActif === 'fob') {
       html += sectionTiroir(`Conteneurs FOB · ${ports.length}`, ports.map(panneauConteneur).join(''),
         'Prix FOB en dollars US au départ du port. MOQ : 1 conteneur complet par port, réservé séparément.');
+    } else if (g?.cif) {
+      html += `<section class="dsec dsec--livr">
+        <p class="dsec__sub">Précommande CIF : fabrication en Asie, livraison chez vous sur palettes <strong>${fourchetteCif()}</strong> (3 à 6 mois). Prix CIF en € HT par pièce, transport jusqu'en France compris.</p>
+        ${jaugeConteneurCif(g.palettes, g.cap)}
+        ${g.lignes.map(ligneTiroir).join('')}
+      </section>
+      <p class="dsec__sub drawer__aide">Minimum de commande : 1 conteneur 40' HC (${g.cap} palettes), produits d'un même port de départ, mélange de références libre. Hors franco.</p>`;
     } else if (g) {
       const ordre = { colis: 0, palette: 1, camion: 2 };
       const ls = [...g.lignes].sort((a, b) => ordre[a[0].split('|')[1]] - ordre[b[0].split('|')[1]]);
@@ -1168,8 +1224,8 @@
     return `
       <div class="modes" role="radiogroup" aria-label="Mode d'achat">
         ${Object.entries(MODES).filter(([id]) => id !== 'camion' || CONFIG.tradeTruckActif).map(([id, m]) => `
-          <button type="button" role="radio" class="mode ${id === 'fob' && !fobAutorise() ? 'is-locked' : ''}" data-mode="${id}" aria-checked="${id === modeAchat}">
-            <strong>${esc(m.titre)}</strong><small>${id === 'fob' && !fobAutorise() ? 'Sur autorisation' : esc(m.sous)}</small>
+          <button type="button" role="radio" class="mode ${(id === 'fob' || id === 'cif') && !fobAutorise() ? 'is-locked' : ''}" data-mode="${id}" aria-checked="${id === modeAchat}">
+            <strong>${esc(m.titre)}</strong><small>${(id === 'fob' || id === 'cif') && !fobAutorise() ? 'Sur autorisation' : esc(m.sous)}</small>
           </button>`).join('')}
       </div>`;
   }
@@ -1187,7 +1243,7 @@
   function changerMode(id) {
     if (!MODES[id] || id === modeAchat) return;
     if (id === 'camion' && !CONFIG.tradeTruckActif) return;
-    if (id === 'fob' && !fobAutorise()) { toast('Offre FOB sur autorisation : contactez votre commercial'); return; }
+    if ((id === 'fob' || id === 'cif') && !fobAutorise()) { toast(`Offre ${MODES[id].titre} sur autorisation : contactez votre commercial`); return; }
     appliquerMode(id);
     toast(`Mode ${MODES[id].titre}`);
     majBarres();
@@ -1196,6 +1252,7 @@
 
   /** Mode utilisé pour dessiner une carte du catalogue courant (FOB n'en a pas : affichage standard). */
   function MODE_CARTE() { return modeAchat === 'fob' ? 'standard' : modeAchat; }
+  const enModeCif = () => modeAchat === 'cif';
   function enModeFob() { return modeAchat === 'fob'; }
 
   /**
@@ -1211,6 +1268,8 @@
   function filtrerParMode(liste) {
     // FOB (clients autorisés) : produits ayant une offre FOB, filtrés par port
     if (modeAchat === 'fob') return fobAutorise() ? liste.filter(p => p.fob && visiblePourClient(p) && (fob.portFiltre === 'tous' || p.fob.port === fob.portFiltre)) : [];
+    // CIF Trade Pal : produits FOB qui ont un prix CIF et une palettisation
+    if (modeAchat === 'cif') return cifAutorise() ? liste.filter(p => cifDispo(p) && visiblePourClient(p)) : [];
     liste = liste.filter(visibleHorsFob);
     if (modeAchat === 'tradepal') return liste.filter(p => p.paletteDisponible || enRupture(p));
     if (modeAchat === 'camion') return liste.filter(p => p.eligibleCamion);
@@ -1961,6 +2020,7 @@
 
               <div class="pdp__buy">
                 ${enFob ? blocAchatFob(p)
+                  : enModeCif() && cifDispo(p) ? blocAchat(p)
                   : precommandable(p) ? `${ligneArrivage(p)}<p class="preco-note">${(m => m ? `Précommande : livraison à partir du ${fmtDateArr(m)}, dans un panier arrivage séparé.` : 'Précommande : livrée après son arrivée, dans un panier arrivage séparé.')(dateMinPanier(panierDeLigne(p.ref + '|colis')))}</p>${blocAchat(p)}`
                   : visibleHorsFob(p) ? blocAchat(p)
                   : !p.fobSeulement && enRupture(p) ? `<div class="empty"><strong>En rupture de stock</strong>${p.arrivage ? ligneArrivage(p) : 'Activez l\'alerte : nous vous prévenons dès son retour.'}</div>`
@@ -2339,7 +2399,10 @@
       p.prixCamion = e.prixCamion;
       p.arrivage = voirArrivages ? p._arrivage : undefined;
       p.fob = r.fob ? { ...(e.fob || {}), ...r.fob, prixProvisoire: r.fob.prixFob == null && e.fob?.prixProvisoire } : e.fob ? { ...e.fob } : null;
-      if (masquer) { p.prixUnitaire = null; p.prixCamion = null; if (p.fob) { p.fob.prixFob = null; p.fob.prixConteneur20 = null; } }
+      // Prix CIF (€ HT / pce) : Supabase pour le client connecté, réglages admin sinon (aperçu)
+      const c = (!clientApercu && compte.etat === 'connecte' ? compte.cif : pres.cifPrix)?.[p.ref];
+      p.cif = c && +c.prix > 0 ? { prix: +c.prix, pal: +c.pal || null } : null;
+      if (masquer) { p.prixUnitaire = null; p.prixCamion = null; p.cif = null; if (p.fob) { p.fob.prixFob = null; p.fob.prixConteneur20 = null; } }
     });
   }
 
@@ -2425,12 +2488,15 @@
       if (admin.ok && compte.etat !== 'connecte' && compte.etat !== 'admin') { compte.etat = 'admin'; appliquerReglages(); }
       if (admin.ok && !admin.reglagesLus) {
         admin.reglagesLus = true; // réglages partagés (Supabase) : franco par groupe, minimums de vente
+        sb.from('site_cif').select('reference,prix,pieces_palette').then(({ data: r }) => {
+          if (!r) return; pres.cifPrix = {}; r.forEach(x => { pres.cifPrix[x.reference] = { prix: +x.prix, pal: x.pieces_palette }; }); appliquerReglages();
+        });
         sb.from('site_minimums').select('categorie,reference,minimum,pas').then(({ data: r }) => {
           if (!r) return; pres.minimums = {};
           r.forEach(x => { (pres.minimums[x.categorie] = pres.minimums[x.categorie] || {})[x.reference] = { min: x.minimum, pas: x.pas }; });
         });
-        sb.from('site_reglages').select('cle,valeur').in('cle', ['franco_par_groupe', 'arrivages_categories']).then(({ data: r }) => (r || []).forEach(x => {
-          if (x.cle === 'franco_par_groupe') pres.franco = x.valeur; else if (Array.isArray(x.valeur)) pres.arrivagesCategories = x.valeur;
+        sb.from('site_reglages').select('cle,valeur').in('cle', ['franco_par_groupe', 'arrivages_categories', 'cif']).then(({ data: r }) => (r || []).forEach(x => {
+          if (x.cle === 'cif') pres.cif = x.valeur; else if (x.cle === 'franco_par_groupe') pres.franco = x.valeur; else if (Array.isArray(x.valeur)) pres.arrivagesCategories = x.valeur;
         }));
       }
       admin.erreur = error ? 'Fonctions administrateur absentes de la base (supabase/admin.sql à installer).' : null;
@@ -3307,6 +3373,7 @@
               ${pres.categoriesClients.map(c => `<label class="bo-field">${esc(c)}<input type="number" min="0" step="50" data-boc="franco" data-arg="${esc(c)}" placeholder="${esc(String((pres.franco || {}).defaut ?? CONFIG.francoDefaut))}" value="${esc(String((pres.franco || {}).groupes?.[c] ?? ''))}"></label>`).join('')}
             </div>
           </div>
+          ${panneauCif()}
           ${panneauImportComptes()}
           ${panneauImportMinimums()}
           <div class="panel">
@@ -3541,6 +3608,7 @@
       }
       case 'ban-reset': delete o.banniere; toast('Photo d\'origine rétablie'); break;
       case 'mv-modele': modeleMinimums(bo.mvGrille); return;
+      case 'cif-modele': modeleCif(); return;
       // Ports et catégories
       case 'port-new': {
         const nom = $('#bo-new-port').value.trim();
@@ -3705,6 +3773,68 @@
       ${admin.mvRapport ? `<div class="report">${admin.mvRapport}</div>` : ''}
     </div>`;
   }
+  /* ---------- Admin : CIF Trade Pal (prix CIF importés, conteneur 40' HC, délai) ---------- */
+  function panneauCif() {
+    const r = reglagesCif(), fobs = data.produits.filter(p => p.fob);
+    const avecPrix = fobs.filter(p => pres.cifPrix?.[p.ref]?.prix > 0), sansPal = avecPrix.filter(p => !(pres.cifPrix[p.ref].pal || p.piecesPalette));
+    return `<div class="panel">
+      <h2 class="bo-h2">CIF Trade Pal</h2>
+      <p class="bo-hint">Précommande à la palette des produits FOB, livrée chez le client en 3 à 6 mois. Un produit est proposé quand il a un <strong>prix CIF</strong> (€ HT / pièce) et une palettisation. Minimum : 1 conteneur 40' HC par port de départ, références mélangées.</p>
+      <div class="bo-grid2">
+        <label class="bo-field">Palettes par conteneur 40' HC<input type="number" min="1" step="1" data-boc="cif-reglage" data-arg="palettesConteneur" value="${r.palettesConteneur}"></label>
+        <label class="bo-field">Livraison (mois) : de<input type="number" min="1" step="1" data-boc="cif-reglage" data-arg="delaiMinMois" value="${r.delaiMinMois}"></label>
+        <label class="bo-field">à<input type="number" min="1" step="1" data-boc="cif-reglage" data-arg="delaiMaxMois" value="${r.delaiMaxMois}"></label>
+      </div>
+      <p class="bo-hint"><strong>${avecPrix.length}</strong> produit${avecPrix.length > 1 ? 's' : ''} FOB sur ${fobs.length} ont un prix CIF${sansPal.length ? ` · ${sansPal.length} sans palettisation (non proposés : indiquez « Pièces / palette » dans le fichier)` : ''}.</p>
+      <div class="panel__row">
+        <button type="button" class="btn btn--sm btn--outline" data-bo="cif-modele">⬇ Modèle des prix CIF (Excel)</button>
+        <label class="btn btn--sm btn--red file-btn">⬆ Importer les prix CIF<input type="file" data-bofile="cif" accept=".xlsx,.xls,.csv,.txt" hidden></label>
+      </div>
+      ${admin.cifRapport ? `<div class="report">${admin.cifRapport}</div>` : ''}
+    </div>`;
+  }
+  function modeleCif() {
+    const lignes = [['Référence', 'EAN', 'Désignation', 'Port FOB', 'Prix FOB ($ / pce)', 'Pièces / colis', 'Pièces / palette (ERP)', 'Prix CIF (€ / pce)', 'Pièces / palette CIF']];
+    data.produits.filter(p => p.fob).sort((a, b) => String(a.ref).localeCompare(String(b.ref))).forEach(p => {
+      const c = pres.cifPrix?.[p.ref] || {};
+      lignes.push([p.ref, chiffres(p.ean) || '', p.designation, nomPort(p.fob.port), p.fob.prixFob || '', p.piecesColis ?? '', p.piecesPalette ?? '', c.prix ?? '', c.pal ?? '']);
+    });
+    exporterExcelFichier(`Prix_CIF_${dateFichier()}.xlsx`, [{ nom: 'Prix CIF', titre: 'CIF Trade Pal · prix CIF', lignes,
+      largeurs: [14, 16, 40, 16, 12, 10, 12, 14, 14], saisie: ['Prix CIF (€ / pce)', 'Pièces / palette CIF'], formats: { 'EAN': '@', 'Prix CIF (€ / pce)': '#,##0.000 €', 'Prix FOB ($ / pce)': '#,##0.000' },
+      note: 'Remplissez « Prix CIF (€ / pce) » (et « Pièces / palette CIF » si l\'ERP n\'a pas de palettisation), puis importez ce fichier dans l\'admin › Ports & clients. Prix vide = produit retiré du CIF.' }]);
+  }
+  async function importerCif(fichier) {
+    const lignes = await lireTableur(fichier);
+    const n = v => normaliser(String(v ?? '')).trim();
+    const iTete = lignes.findIndex(l => (l || []).some(c => /^prix cif/.test(n(c))));
+    if (iTete < 0) throw new Error('colonne « Prix CIF » introuvable');
+    const tete = lignes[iTete].map(n);
+    const iRef = tete.findIndex(h => /^(reference|ref|code|article)/.test(h)), iPrix = tete.findIndex(h => /^prix cif/.test(h)), iPal = tete.findIndex(h => /palette cif|^pieces \/ palette$|^pcs \/ palette$/.test(h) && !/erp/.test(h));
+    if (iRef < 0) throw new Error('colonne « Référence » introuvable');
+    const num = v => { const x = +String(v ?? '').replace(',', '.').replace(/[^\d.]/g, ''); return Number.isFinite(x) && x > 0 ? x : null; };
+    const avant = { ...(pres.cifPrix || {}) }, apres = { ...avant }, inconnus = [], lignesSb = [], aRetirer = [];
+    lignes.slice(iTete + 1).forEach(l => {
+      const ref = String(l?.[iRef] ?? '').trim(); if (!ref) return;
+      const p = produitsParRef.get(ref) || produitsParRef.get(ref.toUpperCase());
+      if (!p || !p.fob) { inconnus.push(ref); return; }
+      const prix = num(l[iPrix]), pal = iPal >= 0 ? Math.round(num(l[iPal]) || 0) || null : null;
+      if (prix) { apres[p.ref] = { prix: Math.round(prix * 1000) / 1000, pal }; lignesSb.push({ reference: p.ref, prix: apres[p.ref].prix, pieces_palette: pal, maj: new Date().toISOString() }); }
+      else if (apres[p.ref]) { delete apres[p.ref]; aRetirer.push(p.ref); }
+    });
+    pres.cifPrix = apres;
+    const erreurs = [];
+    if (admin.session) {
+      const sb = await supabaseAdmin();
+      for (let i = 0; i < lignesSb.length; i += 500) { const { error } = await sb.from('site_cif').upsert(lignesSb.slice(i, i + 500)); if (error) erreurs.push(error.message); }
+      for (let i = 0; i < aRetirer.length; i += 300) { const { error } = await sb.from('site_cif').delete().in('reference', aRetirer.slice(i, i + 300)); if (error) erreurs.push(error.message); }
+    }
+    appliquerReglages();
+    admin.cifRapport = `<p>✓ ${lignesSb.length} prix CIF enregistré${lignesSb.length > 1 ? 's' : ''}, ${aRetirer.length} retiré${aRetirer.length > 1 ? 's' : ''}.</p>`
+      + (inconnus.length ? `<p class="ko">✗ ${inconnus.length} référence${inconnus.length > 1 ? 's' : ''} inconnue${inconnus.length > 1 ? 's' : ''} ou sans offre FOB : ${esc(inconnus.slice(0, 12).join(', '))}${inconnus.length > 12 ? '…' : ''}</p>` : '')
+      + (erreurs.length ? `<p class="ko">✗ Supabase : ${esc(erreurs[0])} (gardé dans ce navigateur seulement)</p>` : !admin.session ? '<p class="ko">Aperçu sans connexion : prix gardés dans ce navigateur seulement.</p>' : '<p>Enregistré dans Supabase : les clients les reçoivent à leur prochaine connexion.</p>');
+    return `Prix CIF importés : ${lignesSb.length}`;
+  }
+
   /* ---------- Admin : import des comptes clients (connexion par e-mail, n° client ou identifiant) ----------
      Fichier Excel / CSV avec « Code client » (ou N° client), « Email » et éventuellement « Identifiant ».
      Ex. le Google Sheet « Clients TCI » téléchargé en .xlsx (onglet Clients en premier). */
@@ -3900,6 +4030,13 @@
       case 'mv-grille': bo.mvGrille = el.value; admin.mvRapport = ''; break;
       case 'mv-remplacer': bo.mvRemplacer = el.checked; return;
       case 'cpt-remplacer': bo.cptRemplacer = el.checked; return;
+      case 'cif-reglage': {
+        const v = Math.round(+el.value); if (!(v > 0)) return toast('Valeur invalide');
+        pres.cif = { ...reglagesCif(), [arg]: v };
+        if (admin.session) supabaseAdmin().then(sb => sb.from('site_reglages').upsert({ cle: 'cif', valeur: pres.cif, maj: new Date().toISOString() }))
+          .then(({ error }) => toast(error ? 'Réglage local seulement : ' + error.message : 'CIF : réglage enregistré'));
+        break;
+      }
       case 'franco': {
         const f = { defaut: CONFIG.francoDefaut, groupes: {}, ...(pres.franco || {}) }; f.groupes = { ...(f.groupes || {}) };
         const v = String(el.value).trim() === '' ? null : Math.max(0, +String(el.value).replace(',', '.') || 0);
@@ -4062,6 +4199,10 @@
         input.value = '';
         await publierCatalogue(json);
         return;
+      } else if (input.dataset.bofile === 'cif') {
+        input.value = '';
+        try { toast(await importerCif(fichiers[0])); }
+        catch (e) { admin.cifRapport = `<p class="ko">✗ Import impossible : ${esc(e.message)}</p>`; toast('Import impossible'); }
       } else if (input.dataset.bofile === 'comptes') {
         input.value = '';
         try { toast(await importerComptes(fichiers[0])); }
@@ -5043,10 +5184,10 @@
       const colisPal = p.piecesPalette && p.piecesColis ? Math.round(p.piecesPalette / p.piecesColis) : null;
       const palettisation = p.piecesPalette ? `${fmtNb(p.piecesPalette)} pcs/pal\n${p.cartonsParCouche && p.couches ? `${p.cartonsParCouche} colis × ${p.couches} couches` : colisPal ? `(${colisPal} colis)` : ''}` : 'n.c.';
       const puR = pu != null ? Math.round(pu * 100) / 100 : null, tp = (nbPieces || 0) * qte;
-      const nbPal = type === 'palette' ? qte : type === 'camion' ? qte * CONFIG.palettesParCamion : colisPal ? qte / colisPal : 'n.c.';
+      const nbPal = type === 'palette' || type === 'cif' ? qte : type === 'camion' ? qte * CONFIG.palettesParCamion : colisPal ? qte / colisPal : 'n.c.';
       lignes.push([p.ref, chiffres(p.ean) || '', p.designation, p.marque || '', type, qte, nbPieces ?? '', { f: '{Quantité}{r}*{Pièces / unité}{r}', v: tp }, puR ?? '',
         { f: '{Total pièces}{r}*{Prix HT / pièce (€)}{r}', v: puR != null ? tp * puR : '' }, colisPal ?? 'n.c.', palettisation,
-        { f: type === 'palette' ? '{Quantité}{r}' : type === 'camion' ? `{Quantité}{r}*${CONFIG.palettesParCamion}` : 'IF(ISNUMBER({Colis / palette}{r}),{Quantité}{r}/{Colis / palette}{r},"n.c.")', v: nbPal },
+        { f: type === 'palette' || type === 'cif' ? '{Quantité}{r}' : type === 'camion' ? `{Quantité}{r}*${CONFIG.palettesParCamion}` : 'IF(ISNUMBER({Colis / palette}{r}),{Quantité}{r}/{Colis / palette}{r},"n.c.")', v: nbPal },
         (k => `${titrePanier(k)} — ${dateValidee(k) ? 'livraison le ' + fmtJour(dateValidee(k)) : dateMinPanier(k) ? 'date à valider' : 'date à confirmer'} · ${libelleCreneau(creneaux.get(k) || {})}`)(panierDeLigne(cle))]);
       photos.push(photoPrincipale(p));
     });
@@ -5651,6 +5792,7 @@
     });
     $('#checkout-btn').addEventListener('click', () => {
       const g = paniersListe().find(x => x.cle === panierActif); if (!g) return;
+      if (g.cif && !g.pret) { toast(`Minimum 1 conteneur 40' HC : encore ${g.cap - g.palettes} palettes`); return; }
       // Franco par livraison et date validée : sinon le panier ne part pas
       if (g.manque) { toast(`Franco non atteint : il manque ${prix(g.manque)} HT`); return; }
       if (g.min && !g.date) { toast('Validez d\'abord votre date de livraison'); return; }
