@@ -882,11 +882,12 @@
     return `<div class="pdate ${complet ? 'pdate--ok' : 'pdate--a-faire'}">
         <p class="pdate__titre"><strong>${complet ? '✓ Livraison validée' : 'Validez votre livraison'}</strong><small>Tous les champs sont obligatoires.</small></p>
         ${date}
-        <div class="pdate__lib"><strong>Heures de livraison</strong>${cr.heures ? '<i class="pdate__ok">✓</i>' : ''}</div>
+        <div class="pdate__lib"><strong>Vos horaires de réception</strong>${cr.heures ? '<i class="pdate__ok">✓</i>' : ''}</div>
         <div class="pcreneau">
           <label>Heure minimale ${choix('debut', cr.debut, x => x < h.a)}</label>
           <label>Heure maximale ${choix('fin', cr.fin, x => !cr.debut || x > cr.debut)}</label>
         </div>
+        <small>Indiquez la plage pendant laquelle vous pouvez être livré. Le transporteur passe dans cette plage : nous ne pouvons pas garantir une heure précise.</small>
         ${cr.debut && cr.fin && !cr.heures ? '<small class="pdate__err">L\'heure maximale doit être après l\'heure minimale.</small>' : ''}
         <div class="pdate__lib"><strong>Hayon nécessaire ?</strong>${cr.hayonOk ? '<i class="pdate__ok">✓</i>' : ''}</div>
         <div class="phayon" role="radiogroup" aria-label="Hayon nécessaire">
