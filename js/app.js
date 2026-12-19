@@ -581,6 +581,31 @@
     } catch { return null; } finally { clearTimeout(minuterie); }
   }
 
+  /* ---------- Noms de produits et sous-catégories traduits ----------
+     Lus dans Supabase (traductions_site) pour la langue choisie ; en aperçu, fichier data/trad/<langue>.json. */
+  let traductions = { langue: 'fr', produits: null, categories: null };
+  const cacheTraductions = {};
+  async function chargerTraductions(langue) {
+    if (!langue || langue === 'fr') { traductions = { langue: 'fr', produits: null, categories: null }; return; }
+    let t = cacheTraductions[langue];
+    if (!t) {
+      t = await rpcConnecte('traductions_site', { p_langue: langue });
+      if (!t || !Object.keys(t.produits || {}).length) {
+        try { const r = await fetch(`data/trad/${langue}.json`, { cache: 'no-cache' }); if (r.ok) t = await r.json(); } catch { /* facultatif */ }
+      }
+      t = t || { produits: {}, categories: {} };
+      cacheTraductions[langue] = t;
+    }
+    traductions = { langue, produits: t.produits || {}, categories: t.categories || {} };
+    window.JonasI18n?.ajouter?.(langue, traductions.categories);
+  }
+  document.addEventListener('jonas-langue', async e => {
+    if (accesFerme()) return;
+    await chargerTraductions(e.detail);
+    appliquerReglages(); majPanier();
+    const y = window.scrollY; router(); window.scrollTo(0, y);
+  });
+
   /** Prix de vente HT du groupe du client (les produits FOB gardent leur prix FOB). */
   function appliquerPrixClient() {
     const prix = compte.prix; if (!prix) return;
@@ -1300,7 +1325,7 @@
     if (!n) return [];
     const mots = n.split(/\s+/);
     return data.produits.filter(p => {
-      const texte = normaliser([p.designation, p.ref, p.ean, p.marque, p.sousCategorie].join(' '));
+      const texte = normaliser([p.designation, p.designationFr, p.ref, p.ean, p.marque, p.sousCategorie].join(' '));
       return mots.every(m => texte.includes(m));
     });
   }
@@ -2060,7 +2085,9 @@
     data.produits.forEach(p => {
       if (!p._erp) p._erp = { designation: p.designation, badge: p.badge, pvc: p.pvc, photos: p.photos ? [...p.photos] : null, photo: p.photo, prixUnitaire: p.prixUnitaire, prixCamion: p.prixCamion, fob: p.fob ? { ...p.fob } : null, description: p.description };
       const e = p._erp, r = reglage(p.ref);
-      p.designation = r.designation || e.designation;
+      // Nom traduit dans la langue choisie (table site_traductions), sinon nom français
+      p.designationFr = r.designation || e.designation;
+      p.designation = (!r.designation && traductions.produits?.[p.designationFr]) || p.designationFr;
       p.description = r.description ?? e.description;
       p.badge = r.badge === 'aucune' ? null : r.badge && r.badge !== 'auto' ? r.badge : e.badge;
       p.pvc = r.pvc != null ? r.pvc : e.pvc;
@@ -5249,6 +5276,7 @@
     let basePresentation = {};
     try { const r = await fetch('presentation.json', { cache: 'no-cache' }); if (r.ok) basePresentation = await r.json(); } catch { /* facultatif */ }
     chargerPresentation(basePresentation);
+    if (!ferme) await chargerTraductions(window.JonasI18n?.langue());
     appliquerReglages();
     construireNavigation();
 

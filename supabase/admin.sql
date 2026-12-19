@@ -383,3 +383,10 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     admin_etat_connecteurs() : dernière exécution des connecteurs de Léa (lea_sync_log), photos, tâches du site.
 --     site_rendez_vous + demande_rendez_vous(...) : demandes de visite du showroom (public), gérées dans l'admin.
 -- =========================================================
+
+-- =========================================================
+-- 19. Traductions des noms de produits (migration « site_traductions »)
+--     site_traductions (type produit|categorie, clé = texte français affiché, langue, texte).
+--     traductions_site(langue) : lecture par le site (comptes ayant accès au catalogue).
+--     admin_enregistrer_traductions(type, langue, {fr: trad}) et admin_noms_a_traduire(langue, [noms]) : équipe Jonas.
+-- =========================================================

@@ -463,9 +463,19 @@
     return nomsMois[court ? 1 : 0][i];
   }
 
+  /** Traductions ajoutées par le site (sous-catégories…), par langue : { langue: Map(fr → trad) } */
+  const ajouts = {};
+  function ajouter(code, dico) {
+    const m = ajouts[code] = ajouts[code] || new Map();
+    Object.entries(dico || {}).forEach(([fr, tr]) => { if (tr) m.set(fr, tr); });
+    if (code === langue) appliquerDocument();
+  }
+
   /** Traduit un texte français (déjà normalisé) dans la langue courante ; null si inconnu. */
   function traduire(texte) {
     if (indice < 0) return null;
+    const a = ajouts[langue]?.get(texte);
+    if (a) return a;
     const t = exacts.get(texte);
     if (t) return t[indice] || null;
     for (const m of motifs) {
@@ -562,6 +572,7 @@
     langue = code; indice = ORDRE.indexOf(code);
     try { localStorage.setItem('jonas-langue', code); } catch { /* ignoré */ }
     appliquerDocument();
+    document.dispatchEvent(new CustomEvent('jonas-langue', { detail: code }));
   }
 
   /** Sélecteur de langue (en-tête et vitrine). */
@@ -576,5 +587,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', demarrer); else demarrer();
 
-  window.JonasI18n = { langues: LANGUES, langue: () => langue, choisir: choisirLangue, traduire, selecteur };
+  window.JonasI18n = { langues: LANGUES, langue: () => langue, choisir: choisirLangue, traduire, selecteur, ajouter };
 })();
