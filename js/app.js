@@ -234,7 +234,8 @@
   /** Créneau complet : heure minimale < heure maximale et hayon renseigné (oui ou non). */
   function creneauValide(k) {
     const c = creneaux.get(k) || {};
-    return { ...c, heures: !!(c.debut && c.fin && c.debut < c.fin), hayonOk: typeof c.hayon === 'boolean' };
+    const h = CONFIG.heuresLivraison; // heures hors plage (ancien réglage) : à ressaisir
+    return { ...c, heures: !!(c.debut && c.fin && c.debut < c.fin && c.debut >= h.de && c.fin <= h.a), hayonOk: typeof c.hayon === 'boolean' };
   }
   const libelleCreneau = c => `${c.debut ? c.debut.replace(':', 'h') : '?'}–${c.fin ? c.fin.replace(':', 'h') : '?'}${typeof c.hayon === 'boolean' ? ` · hayon ${c.hayon ? 'oui' : 'non'}` : ''}`;
   let panierActif = null;           // onglet affiché dans le tiroir
