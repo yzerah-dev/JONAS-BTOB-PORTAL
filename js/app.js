@@ -16,6 +16,8 @@
   const CONFIG = {
     // Numéro WhatsApp du commercial, au format international sans « + » (ex. 33612345678).
     numeroWhatsApp: '[NUMÉRO]',
+    // Groupes de clients (catégories ERP) qui voient la marge magasin ; modifiable dans l'admin
+    categoriesAvecMarge: ['1MGSA', '2CGSA', '4BOOM'],
     // Rayons qui ont une bannière photo (images/rayons/<id>-ordinateur.jpg et -telephone.jpg, voir tools/bannieres_rayons.py)
     bannieresRayons: ['menage', 'maison', 'cuisine', 'beaute', 'textile', 'epicerie', 'bagagerie', 'bazar', 'loisirs', 'divers'],
     // Photos HD de secours quand les photos Supabase sont bloquées (aperçu claude.ai) : voir tools/photos_apercu.py
@@ -168,7 +170,10 @@
     return ((pvcHT - prixPaye) / pvcHT) * 100;
   }
   /** Cartouche « Marge xx,x % » à placer dans le bloc colis, palette ou camion. */
+  /** La marge n'est présentée qu'à certains groupes de clients (réglable dans l'admin → Ports & clients). */
+  const margeVisible = () => (pres.categoriesAvecMarge || CONFIG.categoriesAvecMarge || []).includes(clientCourant()?.categorie);
   function pastilleMarge(p, prixPaye) {
+    if (!margeVisible()) return '';
     const m = marge(p, prixPaye);
     // Marge nulle ou négative = prix conseillé incohérent dans l'ERP : on n'affiche rien
     return m == null || m <= 0 ? '' : `<span class="marge marge--bloc">Marge ${m.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</span>`;
@@ -812,7 +817,7 @@
         <p class="card__brand">${esc(p.marque || '')}</p>
         <a href="#/produit/${encodeURIComponent(p.ref)}" class="mini__name">${esc(p.designation)}</a>
         <p class="mini__prix">${prixPce(p.prixUnitaire)}</p>
-        <p class="mini__colis">Colis de ${pieces(p.piecesColis)} pces${m != null && m > 0 ? ` <span class="marge">Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</span>` : ''}</p>
+        <p class="mini__colis">Colis de ${pieces(p.piecesColis)} pces${m != null && m > 0 && margeVisible() ? ` <span class="marge">Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</span>` : ''}</p>
         <button type="button" class="btn btn--red btn--sm mini__add" data-step="1" data-ref="${esc(p.ref)}" data-type="colis" ${ok ? '' : 'disabled'}>+ 1 colis</button>
       </article>`;
   }
@@ -2667,6 +2672,11 @@
             </div>
           </div>
           <div class="panel">
+            <h2 class="bo-h2">Marge affichée aux clients</h2>
+            <p class="bo-hint">Seuls ces groupes voient la marge magasin (cartes, fiches, exports). Les autres voient seulement le PVC conseillé.</p>
+            <div class="bo-cats">${pres.categoriesClients.map(c => `<label class="bo-check"><input type="checkbox" data-boc="cat-marge" value="${esc(c)}" ${(pres.categoriesAvecMarge || CONFIG.categoriesAvecMarge).includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
+          </div>
+          <div class="panel">
             <h2 class="bo-h2">Contact sur les fichiers Excel</h2>
             <p class="bo-hint">Affiché dans le bloc « Votre contact commercial » des exports (panier, catalogue, référencement).</p>
             <div class="bo-grid2">
@@ -3040,6 +3050,10 @@
         if (!Object.keys(rg.prix).length) delete rg.prix; break;
       }
       case 'prix-cat': bo.cat = el.value; break;
+      case 'cat-marge': {
+        const l = new Set(pres.categoriesAvecMarge || CONFIG.categoriesAvecMarge);
+        el.checked ? l.add(el.value) : l.delete(el.value); pres.categoriesAvecMarge = [...l]; break;
+      }
       case 'contact-xl': pres.contactExcel = { ...(pres.contactExcel || {}), [arg]: el.value.trim() }; break;
       case 'c-q': bo.cq = el.value; rendreAdmin(); return;
       case 'c-cat': bo.ccat = el.value; rendreAdmin(); return;
@@ -4176,15 +4190,17 @@
     else { const o = pres.onglets.find(x => x.id === quoi && !x.masque); liste = o ? produitsOnglet(o).filter(p => visibleHorsFob(p)) : []; }
     const lignes = [['Référence', 'EAN', 'Désignation', 'Marque', 'Rayon', 'Famille', 'Pièces / colis', 'Pièces / palette', 'Prix colis HT / pce (€)', 'Prix palette HT / pce (€)', 'PVC conseillé TTC (€)', 'Marge colis (%)', 'Stock dispo (pces)', 'Arrivage prévu', 'Qté attendue', 'Pastille', 'Quantité à commander', 'Unité (colis / palette)']];
     liste.forEach(p => {
-      const m = marge(p);
+      const m = margeVisible() ? marge(p) : null;
       lignes.push([p.ref, chiffres(p.ean) || '', p.designation, p.marque || '', data.rayons.find(x => x.id === p.rayon)?.nom || '', p.sousCategorie || '', p.piecesColis ?? '', p.piecesPalette ?? '',
         arrondi(p.prixUnitaire), arrondi(prixPalette(p)), arrondi(p.pvc), m == null || m <= 0 ? '' : arrondi(m, 1), p.stockDispo ?? '',
         p.arrivage ? (arrivageDate(p.arrivage) ? fmtDateArr(p.arrivage.date) : 'à confirmer') : '', p.arrivage?.qte ?? '', p.badge || '', '', 'colis']);
     });
+    // Groupes sans marge : la colonne « Marge » n'existe pas dans leur fichier
+    if (!margeVisible()) lignes.forEach(l => l.splice(11, 1));
     if (lignes.length === 1) return toast('Aucun produit à exporter');
     const nomRayon = quoi === 'arrivages' ? 'Arrivages' : 'Rayon ' + (pres.onglets.find(x => x.id === quoi)?.nom || '');
     exporterExcel(`Catalogue_Jonas_-_${normaliser(nomRayon).replace(/[^a-z0-9]+/g, '-')}_-_${dateFichier()}.xlsx`, [{ nom: 'Catalogue', titre: nomRayon, contact: true, lignes, photos: liste.map(photoPrincipale),
-      largeurs: [12, 16, 36, 16, 12, 18, 9, 10, 12, 12, 12, 10, 11, 13, 10, 9, 12, 12],
+      largeurs: margeVisible() ? [12, 16, 36, 16, 12, 18, 9, 10, 12, 12, 12, 10, 11, 13, 10, 9, 12, 12] : [12, 16, 36, 16, 12, 18, 9, 10, 12, 12, 12, 11, 13, 10, 9, 12, 12],
       saisie: ['Quantité à commander', 'Unité (colis / palette)'], formats: { 'EAN': '@' },
       sousTitre: `Catalogue du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}  ·  Prix HT  ·  Stock arrêté au ${data.stockArreteAu || ''}`,
       note: 'Remplissez « Quantité à commander » et « Unité » (en bleu), puis importez ce fichier dans « Import / export Excel » : tout part dans le panier.' },
