@@ -512,8 +512,9 @@
   /* =========================================================
      Carte produit (modèle validé)
      ========================================================= */
-  /** Contenu du compteur : pièces (« 160 pcs ») pour le colis ; palettes / camions sinon. */
+  /** Contenu du compteur : pièces (« 160 pcs ») pour le colis, « 2 pal » pour la palette, nombre de camions sinon. */
   function affQte(p, type, qte) {
+    if (type === 'palette' && qte) return `${qte} <small>pal</small>`;
     if (type !== 'colis' || !p?.piecesColis || !qte) return String(qte);
     return `${pieces(qte * p.piecesColis)} <small>pcs</small>`;
   }
