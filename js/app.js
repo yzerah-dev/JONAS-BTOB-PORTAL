@@ -2457,7 +2457,8 @@
     const etat = (h, limite) => h <= limite ? 'ok' : h <= limite * 2 ? 'retard' : 'ko';
     const lignes = (d.lea || []).map(c => { const [ico, nom, lim] = CONNECTEURS[c.kind] || ['🔄', c.kind, 26]; return { ico, nom, quand: quand(c.derniere), detail: `${c.sur_24h} passage${c.sur_24h > 1 ? 's' : ''} sur 24 h`, etat: etat(heures(c.derniere), lim) }; });
     lignes.push({ ico: '🖼️', nom: 'Photos (Drive → Supabase)', quand: quand(d.photos), detail: 'au fil des dépôts', etat: etat(heures(d.photos), 24 * 7) });
-    (d.taches || []).forEach(t => lignes.push({ ico: '⏰', nom: t.jobname === 'recuperer-caisses' ? 'Ventes des caisses connectées' : 'Archivage clients 36 mois', quand: quand(t.derniere), detail: 'chaque nuit', etat: t.status === 'succeeded' ? etat(heures(t.derniere), 26) : 'ko' }));
+    const NOMS_TACHES = { 'recuperer-caisses': 'Ventes des caisses connectées', 'archiver-clients-inactifs': 'Archivage clients 36 mois', 'traduire-produits': 'Traduction des nouveaux produits (OpenAI)' };
+    (d.taches || []).forEach(t => lignes.push({ ico: t.jobname === 'traduire-produits' ? '🌍' : '⏰', nom: NOMS_TACHES[t.jobname] || t.jobname, quand: quand(t.derniere), detail: t.jobname === 'traduire-produits' && d.traductions ? `chaque nuit · ${d.traductions.nb.toLocaleString('fr-FR')} traductions` : 'chaque nuit', etat: !t.derniere ? 'retard' : t.status === 'succeeded' ? etat(heures(t.derniere), 26) : 'ko' }));
     return `
       <div class="panel bo-connecteurs">
         <h2 class="bo-h2">Connecteurs <button type="button" class="btn btn--sm btn--outline" data-bo="cx-maj">↻</button></h2>
