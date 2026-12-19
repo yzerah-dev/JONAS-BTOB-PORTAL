@@ -2405,7 +2405,12 @@
       sc.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js';
       sc.onload = ok; sc.onerror = () => ko(new Error('Supabase indisponible')); document.head.appendChild(sc);
     });
+    const h = new URLSearchParams(location.hash.slice(1)); // lien reçu après une demande par n° client / identifiant
     admin.sb = window.supabase.createClient(CONFIG.supabase.url, CONFIG.supabase.cle, { auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true } });
+    if (h.get('access_token') && h.get('refresh_token')) {
+      try { await admin.sb.auth.setSession({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token') }); } catch { /* lien expiré */ }
+      history.replaceState(null, '', location.pathname + '#/compte');
+    }
     return admin.sb;
   }
   async function verifierAdmin() {
@@ -3302,6 +3307,7 @@
               ${pres.categoriesClients.map(c => `<label class="bo-field">${esc(c)}<input type="number" min="0" step="50" data-boc="franco" data-arg="${esc(c)}" placeholder="${esc(String((pres.franco || {}).defaut ?? CONFIG.francoDefaut))}" value="${esc(String((pres.franco || {}).groupes?.[c] ?? ''))}"></label>`).join('')}
             </div>
           </div>
+          ${panneauImportComptes()}
           ${panneauImportMinimums()}
           <div class="panel">
             <h2 class="bo-h2">Contact sur les fichiers Excel</h2>
@@ -3699,6 +3705,48 @@
       ${admin.mvRapport ? `<div class="report">${admin.mvRapport}</div>` : ''}
     </div>`;
   }
+  /* ---------- Admin : import des comptes clients (connexion par e-mail, n° client ou identifiant) ----------
+     Fichier Excel / CSV avec « Code client » (ou N° client), « Email » et éventuellement « Identifiant ».
+     Ex. le Google Sheet « Clients TCI » téléchargé en .xlsx (onglet Clients en premier). */
+  function panneauImportComptes() {
+    return `<div class="panel">
+      <h2 class="bo-h2">Comptes clients · import des e-mails</h2>
+      <p class="bo-hint">Les clients se connectent avec leur <strong>e-mail</strong>, leur <strong>n° client</strong> ou leur <strong>identifiant</strong> : le lien de connexion part toujours à l'e-mail enregistré ici. Importez un fichier Excel ou CSV avec les colonnes « Code client » (ou N° client), « Email » et, si vous en avez, « Identifiant ». Plusieurs adresses dans une case : la première est retenue. Les codes absents de l'ERP sont ignorés.</p>
+      <label class="bo-check mv-import__remplacer"><input type="checkbox" data-boc="cpt-remplacer" ${bo.cptRemplacer ? 'checked' : ''}> <span>Remplacer les e-mails et identifiants déjà enregistrés (sinon seuls les comptes sans e-mail sont complétés)</span></label>
+      <div class="panel__row"><label class="btn btn--sm btn--red file-btn">⬆ Importer les comptes<input type="file" data-bofile="comptes" accept=".xlsx,.xls,.csv,.txt" hidden></label></div>
+      ${admin.cptRapport ? `<div class="report">${admin.cptRapport}</div>` : ''}
+    </div>`;
+  }
+  async function importerComptes(fichier) {
+    const lignes = await lireTableur(fichier);
+    const n = v => normaliser(String(v ?? '')).trim();
+    const estCode = h => /^(code|n|no|num|numero)\W*client$/.test(h) || h === 'client';
+    const iTete = lignes.findIndex(l => (l || []).some(c => estCode(n(c))) && (l || []).some(c => /^e-?mail$/.test(n(c))));
+    if (iTete < 0) throw new Error('colonnes « Code client » et « Email » introuvables');
+    const tete = lignes[iTete].map(n);
+    const iCode = tete.findIndex(estCode), iMail = tete.findIndex(h => /^e-?mail$/.test(h)), iId = tete.findIndex(h => /^(identifiant|login)/.test(h));
+    const reMail = /^[^\s@;,]+@[^\s@;,]+\.[a-z]{2,}$/i;
+    let sansMail = 0;
+    const p_lignes = lignes.slice(iTete + 1).map(l => {
+      const code = String(l?.[iCode] ?? '').trim(); if (!code) return null;
+      const email = String(l[iMail] ?? '').split(/[\s;,/]+/).map(x => x.trim().replace(/^mailto:/i, '')).find(x => reMail.test(x)) || '';
+      const identifiant = iId >= 0 ? String(l[iId] ?? '').trim() : '';
+      if (!email) sansMail++;
+      return email || identifiant ? { num_client: code, email, identifiant } : null;
+    }).filter(Boolean);
+    if (!admin.session) throw new Error('connectez-vous à l\'admin avec votre compte Google Jonas pour enregistrer les comptes');
+    const sb = await supabaseAdmin();
+    const { data: r, error } = await sb.rpc('admin_importer_comptes', { p_lignes, p_remplacer: !!bo.cptRemplacer });
+    if (error) throw new Error(error.message);
+    admin.cptRapport = `<p>✓ ${fmtNb(p_lignes.length)} ligne${p_lignes.length > 1 ? 's' : ''} lue${p_lignes.length > 1 ? 's' : ''} : ${fmtNb(r.crees)} compte${r.crees > 1 ? 's' : ''} créé${r.crees > 1 ? 's' : ''}, ${fmtNb(Math.max(0, r.maj - r.crees))} mis à jour.</p>
+      <p><strong>${fmtNb(r.avec_email)}</strong> compte${r.avec_email > 1 ? 's' : ''} sur ${fmtNb(r.total)} ont maintenant un e-mail et peuvent se connecter.</p>`
+      + (sansMail ? `<p>${fmtNb(sansMail)} ligne${sansMail > 1 ? 's' : ''} sans e-mail valide.</p>` : '')
+      + (r.inconnus ? `<p class="ko">✗ ${fmtNb(r.inconnus)} code${r.inconnus > 1 ? 's' : ''} client absent${r.inconnus > 1 ? 's' : ''} de l'ERP, ignoré${r.inconnus > 1 ? 's' : ''} (${esc((r.exemples_inconnus || []).join(', '))}${r.inconnus > 15 ? '…' : ''}).</p>` : '')
+      + (r.identifiants_pris ? `<p class="ko">✗ ${r.identifiants_pris} identifiant${r.identifiants_pris > 1 ? 's' : ''} déjà utilisé${r.identifiants_pris > 1 ? 's' : ''} par un autre client, ignoré${r.identifiants_pris > 1 ? 's' : ''}.</p>` : '')
+      + (r.emails_partages ? `<p>ℹ️ ${fmtNb(r.emails_partages)} e-mail${r.emails_partages > 1 ? 's' : ''} partagé${r.emails_partages > 1 ? 's' : ''} par plusieurs comptes : ces clients se connectent de préférence avec leur n° client.</p>` : '');
+    return `Comptes importés : ${fmtNb(r.avec_email)} avec e-mail`;
+  }
+
   function modeleMinimums(grille) {
     const lignes = [['Grille', 'Référence', 'EAN', 'Désignation', 'Pièces / colis', 'Minimum (pcs)', 'Pas (pcs)']];
     const liste = data.produits.filter(p => !p.exemple && !p.fobSeulement).sort((a, b) => String(a.ref).localeCompare(String(b.ref)));
@@ -3851,6 +3899,7 @@
       }
       case 'mv-grille': bo.mvGrille = el.value; admin.mvRapport = ''; break;
       case 'mv-remplacer': bo.mvRemplacer = el.checked; return;
+      case 'cpt-remplacer': bo.cptRemplacer = el.checked; return;
       case 'franco': {
         const f = { defaut: CONFIG.francoDefaut, groupes: {}, ...(pres.franco || {}) }; f.groupes = { ...(f.groupes || {}) };
         const v = String(el.value).trim() === '' ? null : Math.max(0, +String(el.value).replace(',', '.') || 0);
@@ -4013,6 +4062,10 @@
         input.value = '';
         await publierCatalogue(json);
         return;
+      } else if (input.dataset.bofile === 'comptes') {
+        input.value = '';
+        try { toast(await importerComptes(fichiers[0])); }
+        catch (e) { admin.cptRapport = `<p class="ko">✗ Import impossible : ${esc(e.message)}</p>`; toast('Import impossible'); }
       } else if (input.dataset.bofile === 'mv') {
         input.value = '';
         try { toast(await importerMinimums(fichiers[0])); }
@@ -5313,11 +5366,11 @@
           <button type="button" class="btn btn--black cli-login__google" id="cli-google"><span aria-hidden="true">G</span> Continuer avec Google</button>
           <div class="cli-login__ou"><span>ou</span></div>
           <form id="cli-email" class="cli-login__form">
-            <label for="cli-email-adr">Votre e-mail professionnel</label>
-            <input id="cli-email-adr" type="email" required autocomplete="email" placeholder="vous@magasin.fr">
+            <label for="cli-email-adr">E-mail, n° client ou identifiant</label>
+            <input id="cli-email-adr" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="vous@magasin.fr ou n° client">
             <button type="submit" class="btn btn--red">Recevoir mon lien de connexion</button>
           </form>
-          <p class="cli-login__aide">Utilisez l'adresse e-mail communiquée à votre commercial Jonas.</p>`
+          <p class="cli-login__aide">Le lien est envoyé à l'adresse e-mail enregistrée chez Jonas pour votre compte. Pas de mot de passe à retenir.</p>`
           : '<button type="button" class="btn btn--outline" id="cli-deconnexion">Se déconnecter</button>'}
         </div>
         <div class="cli-adhesion">
@@ -5331,12 +5384,25 @@
     });
     $('#cli-email')?.addEventListener('submit', async e => {
       e.preventDefault();
-      const email = $('#cli-email-adr').value.trim();
+      const saisie = $('#cli-email-adr').value.trim();
       const bouton = e.target.querySelector('button'); bouton.disabled = true;
       try {
-        const { error } = await connexionClient('email', email);
-        if (error) throw error;
-        e.target.outerHTML = `<p class="cli-login__ok">✉️ Lien envoyé à <strong>${esc(email)}</strong>. Ouvrez l'e-mail et cliquez sur le lien pour vous connecter.</p>`;
+        let adresse = saisie;
+        if (/@/.test(saisie)) {
+          const { error } = await connexionClient('email', saisie);
+          if (error) throw error;
+        } else {
+          // N° client ou identifiant : le serveur retrouve l'e-mail du compte et y envoie le lien (adresse masquée)
+          const r = await fetch(CONFIG.supabase.url + '/functions/v1/lien-connexion', { method: 'POST',
+            headers: { 'Content-Type': 'application/json', apikey: CONFIG.supabase.cle },
+            body: JSON.stringify({ login: saisie, retour: location.origin + location.pathname + '?connexion=1' }) });
+          const j = await r.json().catch(() => ({}));
+          if (j.erreur) throw new Error(j.erreur);
+          if (j.bloque) throw new Error('compte suspendu, contactez votre commercial Jonas');
+          if (!j.trouve) { bouton.disabled = false; toast('N° client ou identifiant inconnu, ou sans e-mail enregistré : contactez votre commercial Jonas'); return; }
+          adresse = j.masque;
+        }
+        e.target.outerHTML = `<p class="cli-login__ok">✉️ Lien envoyé à <strong>${esc(adresse)}</strong>. Ouvrez l'e-mail et cliquez sur le lien pour vous connecter.</p>`;
       } catch (err) { bouton.disabled = false; toast('Envoi impossible : ' + err.message); }
     });
   }

@@ -410,3 +410,13 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     Le colisage réel reste affiché ; la vente au colis passe à minimum, puis minimum + n × pas.
 --     mon_compte() renvoie « minimums » : {reference: {min, pas}} pour le groupe du client.
 -- =========================================================
+
+-- =========================================================
+-- 23. Connexion par e-mail, n° client ou identifiant (migrations « admin_importer_comptes », « compte_choisi_par_numero », « num_client_session »)
+--     Fonction Edge lien-connexion (verify_jwt false) : n° client / identifiant → e-mail de site_comptes → lien magique ;
+--     renvoie seulement l'adresse masquée. Met à jour site_comptes.derniere_demande.
+--     num_client_session() : compte de la session (e-mail partagé → dernière demande, puis dernière connexion) ;
+--     utilisé par mon_compte, historique_client et arrivages_site.
+--     admin_importer_comptes(p_lignes jsonb, p_remplacer bool) : import en lot depuis l'admin › Ports & clients.
+--     Index unique sur lower(identifiant).
+-- =========================================================
