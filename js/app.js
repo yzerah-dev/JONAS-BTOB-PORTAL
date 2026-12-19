@@ -3595,6 +3595,14 @@
       toast(k === 'alerte' && t.checked ? 'Alerte activée : vous serez prévenu du retour en stock' : 'Enregistré');
       if (['frequence', 'forecast', 'permanent', 'alerte'].includes(k)) pagePilotage();
     });
+    // Volets ouverts : mémorisés pour rester ouverts quand la page se réaffiche (rafraîchissement horaire)
+    app.querySelector('.pil-liste').addEventListener('toggle', e => {
+      const d = e.target, ref = d.closest?.('[data-ref]')?.dataset.ref;
+      if (!ref || !d.matches('details')) return;
+      const cle = d.classList.contains('pil-reglages') ? 'pilOuvert' : d.classList.contains('pil-details') ? 'pilDetail' : null;
+      if (!cle) return;
+      if (d.open) bo[cle] = ref; else if (bo[cle] === ref) bo[cle] = null;
+    }, true);
     app.querySelector('.pil-liste').addEventListener('click', e => {
       const bas = e.target.closest('[data-pil-bascule]');
       if (bas) {
