@@ -2116,3 +2116,4 @@ body.is-public main { padding-bottom: 32px; }
 .scan__manuel input { flex: 1; font: inherit; font-size: 16px; padding: 12px; border: 1.5px solid var(--bordure); border-radius: 10px; min-height: 48px; }
 /* Appli native : marge haute de l'encoche gérée par le système */
 body.is-natif { padding-top: env(safe-area-inset-top); }
+.pil-puce.is-rouge { background: #FDF0EF; color: var(--rouge); }

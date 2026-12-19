@@ -4996,7 +4996,11 @@
     const semStock = sm && v?.parSemaine > 0 ? sm.qte / v.parSemaine : null;
     // Stock magasin qui ne tient pas jusqu'à la prochaine livraison (fréquence + 1 semaine de délai) → à recommander
     const stockCourt = semStock != null && semStock < ((freq || 14) / 7 + 1);
-    return { p, r, h, v, sm, semStock, stockCourt, freq, prochaine, jours, aRecommander: ((jours != null && jours <= 7) || stockCourt) && dispo,
+    // Stock min / max du client (pièces) : sous le min → à recommander, de quoi remonter au max
+    const stockMin = r.stockMin ?? null, stockMax = r.stockMax ?? null;
+    const sousMin = !!sm && stockMin != null && sm.qte <= stockMin;
+    const pourMax = sm && stockMax != null ? Math.max(0, stockMax - sm.qte) : null;
+    return { p, r, h, v, sm, semStock, stockCourt, stockMin, stockMax, sousMin, pourMax, freq, prochaine, jours, aRecommander: ((jours != null && jours <= 7) || stockCourt || sousMin) && dispo,
       revenu: !!r.alerte && dispo && r.ruptureVue, enAttente: !!r.alerte && !dispo };
   }
   function resumePilotage() {
@@ -5009,6 +5013,7 @@
   function etatPil(e) {
     if (e.revenu) return '<span class="pil-etat pil-etat--vert">De retour en stock</span>';
     if (enRupture(e.p)) return '<span class="pil-etat pil-etat--gris">Rupture Jonas</span>';
+    if (e.sousMin) return '<span class="pil-etat pil-etat--rouge">Sous le stock min</span>';
     if (e.aRecommander) return '<span class="pil-etat pil-etat--rouge">À recommander</span>';
     if (e.jours != null && e.jours <= 14) return '<span class="pil-etat pil-etat--orange">Bientôt</span>';
     return '<span class="pil-etat pil-etat--vert">OK</span>';
@@ -5109,9 +5114,10 @@
                 <button type="button" class="pil-puce" data-pil-ouvrir><small>Par commande</small><b>${r.qte || h?.qte ? `${r.qte || h.qte} ${unite}` : 'à définir'}</b></button>
                 <button type="button" class="pil-puce" data-pil-ouvrir><small>Commande tous les</small><b>${e.freq ? { 7: '7 jours', 14: '15 jours', 30: '1 mois', 60: '2 mois', 90: '3 mois', 180: '6 mois', 365: '1 an' }[e.freq] : 'à définir'}</b></button>
                 <button type="button" class="pil-puce" data-pil-ouvrir><small>Forecast / an</small><b>${forecastDe(e) ? fmtNb(forecastDe(e)) + ' pcs' : 'à définir'}</b></button>
+                <button type="button" class="pil-puce ${e.sousMin ? 'is-rouge' : ''}" data-pil-ouvrir><small>Stock min / max</small><b>${e.stockMin != null || e.stockMax != null ? `${e.stockMin != null ? fmtNb(e.stockMin) : '—'} / ${e.stockMax != null ? fmtNb(e.stockMax) : '—'} pcs` : 'à définir'}</b></button>
               </div>
               <div class="pil-kpis">
-                <div class="pil-kpi ${e.stockCourt ? 'is-rouge' : ''}"><span>Stock magasin</span><strong>${e.sm ? fmtNb(e.sm.qte) : '—'}</strong><small>${e.sm ? 'pièces' : 'à saisir'}</small></div>
+                <div class="pil-kpi ${e.stockCourt || e.sousMin ? 'is-rouge' : ''}"><span>Stock magasin</span><strong>${e.sm ? fmtNb(e.sm.qte) : '—'}</strong><small>${e.sm ? (e.stockMin != null ? `min ${fmtNb(e.stockMin)}` : 'pièces') : 'à saisir'}</small></div>
                 <div class="pil-kpi ${e.stockCourt ? 'is-rouge' : ''}"><span>Tient</span><strong>${e.semStock == null ? '—' : e.semStock < 1 ? '< 1' : Math.floor(e.semStock)}</strong><small>${e.semStock == null ? '' : e.semStock >= 2 ? 'semaines' : 'semaine'}</small></div>
                 <div class="pil-kpi"><span>Ventes</span><strong>${e.v ? fmtNb(Math.round(e.v.parSemaine)) : '—'}</strong><small>${e.v ? 'pcs / sem.' : 'pas de caisse'}</small></div>
                 <div class="pil-kpi ${e.jours != null && e.jours < 0 ? 'is-rouge' : e.jours != null && e.jours <= 7 ? 'is-orange' : ''}"><span>Commande</span><strong>${e.jours == null ? '—' : e.jours < 0 ? -e.jours + ' j' : e.jours === 0 ? 'Auj.' : e.jours + ' j'}</strong><small>${e.jours == null ? '' : e.jours < 0 ? 'de retard' : 'le ' + e.prochaine.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</small></div>
@@ -5121,6 +5127,7 @@
                 <ul>
                   <li><b>Stock Jonas :</b> ${enRupture(p) ? 'en rupture' : `${fmtNb(p.stockDispo)} pcs`}${p.arrivage ? ` · arrivage ${arrivageDate(p.arrivage) ? fmtDateArr(p.arrivage.date) : 'date à confirmer'}` : ''}</li>
                   ${e.sm ? `<li><b>Stock magasin :</b> ${e.sm.source === 'caisse' ? 'stock de votre caisse' : 'votre comptage'} du ${new Date(e.sm.depuis).toLocaleDateString('fr-FR')}${e.sm.recu || e.sm.vendu ? `, + ${fmtNb(e.sm.recu)} reçues de Jonas, − ${fmtNb(e.sm.vendu)} vendues` : ''}</li>` : ''}
+                  ${e.pourMax != null ? `<li><b>Pour remonter à votre stock max (${fmtNb(e.stockMax)} pcs) :</b> ${e.pourMax ? `${fmtNb(e.pourMax)} pcs${p.piecesColis ? ` · soit ${fmtNb(ajusterColis(p, Math.ceil(e.pourMax / p.piecesColis), 1) * p.piecesColis)} pcs en colis entiers` : ''}` : 'rien à commander'}</li>` : ''}
                   ${e.v && p.piecesColis ? `<li><b>À votre rythme :</b> ${fmtNb(Math.round(e.v.parSemaine * (e.freq || 14) / 7))} pcs par commande</li>` : ''}
                   <li><b>Vos commandes :</b> ${h ? `${h.qte} ${unite} ${h.freq ? `tous les ${h.freq} jours` : ''}, ${h.nb} commande${h.nb > 1 ? 's' : ''}, dernière le ${new Date(h.derniere).toLocaleDateString('fr-FR')}` : 'pas encore commandé'}</li>
                   ${forecastDe(e) ? `<li><b>Forecast :</b> ${fmtNb(forecastDe(e))} pcs / an${e.r.forecast ? '' : ' (d\'après vos ventes)'}</li>` : ''}
@@ -5131,6 +5138,12 @@
                 <div class="pil-carte__champs">
                   <label class="pil-champ">Stock magasin compté
                     <input type="number" min="0" inputmode="numeric" data-pil-stock value="" placeholder="${e.sm ? fmtNb(e.sm.qte) : 'nb de pièces'}">
+                  </label>
+                  <label class="pil-champ">Stock min (pièces)<small>sous ce seuil : « à recommander »</small>
+                    <input type="number" min="0" inputmode="numeric" data-pil="stockMin" value="${r.stockMin ?? ''}" placeholder="ex. ${p.piecesColis ? fmtNb(p.piecesColis * 2) : '24'}">
+                  </label>
+                  <label class="pil-champ">Stock max (pièces)<small>on recommande de quoi y remonter</small>
+                    <input type="number" min="0" inputmode="numeric" data-pil="stockMax" value="${r.stockMax ?? ''}" placeholder="ex. ${p.piecesColis ? fmtNb(p.piecesColis * 6) : '120'}">
                   </label>
                   <label class="pil-champ">Qté par commande
                     <span class="pil-duo"><input type="number" min="0" inputmode="numeric" data-pil="qte" value="${r.qte ?? ''}" placeholder="${h?.qte ?? ''}">
@@ -5164,9 +5177,11 @@
       const t = e.target.closest('[data-pil]'); if (!t) return;
       const ref = t.closest('[data-ref]').dataset.ref, k = t.dataset.pil;
       bo.pilOuvert = ref;
-      maj(ref, k, t.type === 'checkbox' ? t.checked : ['qte', 'forecast', 'frequence'].includes(k) ? (t.value === '' ? '' : +t.value) : t.value);
+      if (k === 'stockMax' && t.value !== '' && pil.refs[ref]?.stockMin != null && +t.value < pil.refs[ref].stockMin) { toast('Le stock max doit être au moins égal au stock min'); t.value = pil.refs[ref].stockMax ?? ''; return; }
+      if (k === 'stockMin' && t.value !== '' && pil.refs[ref]?.stockMax != null && +t.value > pil.refs[ref].stockMax) { toast('Le stock min doit être au plus égal au stock max'); t.value = pil.refs[ref].stockMin ?? ''; return; }
+      maj(ref, k, t.type === 'checkbox' ? t.checked : ['qte', 'forecast', 'frequence', 'stockMin', 'stockMax'].includes(k) ? (t.value === '' ? '' : +t.value) : t.value);
       toast(k === 'alerte' && t.checked ? 'Alerte activée : vous serez prévenu du retour en stock' : 'Enregistré');
-      if (['frequence', 'forecast', 'permanent', 'alerte'].includes(k)) pagePilotage();
+      if (['frequence', 'forecast', 'permanent', 'alerte', 'stockMin', 'stockMax'].includes(k)) pagePilotage();
     });
     // Volets ouverts : mémorisés pour rester ouverts quand la page se réaffiche (rafraîchissement horaire)
     app.querySelector('.pil-liste').addEventListener('toggle', e => {
@@ -5226,18 +5241,21 @@
     zone.addEventListener('click', e => { const b = e.target.closest('[data-add]'); if (!b) return; pil.refs[b.dataset.add] = pil.refs[b.dataset.add] || {}; sauverPilotage(); toast('Ajouté à mon référencement'); pagePilotage(); });
     $('#pil-panier')?.addEventListener('click', () => {
       let n = 0;
-      res.aRecommander.forEach(e => { const unite = e.r.unite || e.h?.unite || 'colis'; const q = e.r.qte || e.h?.qte || 1; if (peutAjouter(e.p, unite)) { changerQuantite(e.p.ref, unite, q, { silencieux: true }); n++; } });
+      res.aRecommander.forEach(e => {
+        // Stock max renseigné : de quoi y remonter, en colis entiers ; sinon la quantité habituelle
+        const versMax = e.pourMax > 0 && e.p.piecesColis ? Math.ceil(e.pourMax / e.p.piecesColis) : null;
+        const unite = versMax ? 'colis' : (e.r.unite || e.h?.unite || 'colis'); const q = versMax || e.r.qte || e.h?.qte || 1; if (peutAjouter(e.p, unite)) { changerQuantite(e.p.ref, unite, q, { silencieux: true }); n++; } });
       toast(`${n} produit${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} au panier`);
     });
     $('#pil-photos').addEventListener('click', () => telechargerPhotos(res.etats.map(x => x.p), `Photos_mon_referencement_-_${dateFichier()}.zip`));
     $('#pil-export').addEventListener('click', () => {
-      const t = [['Référence', 'Désignation', 'Permanent', 'Alerte retour en stock', 'Qté par commande', 'Unité', 'Forecast annuel (pièces)', 'Fréquence (jours)', 'Prochaine commande', 'Stock Jonas (pcs)', 'Arrivage', 'Ventes caisse / semaine', 'Stock magasin (pcs)', 'Semaines de stock']];
+      const t = [['Référence', 'Désignation', 'Permanent', 'Alerte retour en stock', 'Qté par commande', 'Unité', 'Forecast annuel (pièces)', 'Fréquence (jours)', 'Prochaine commande', 'Stock Jonas (pcs)', 'Arrivage', 'Ventes caisse / semaine', 'Stock magasin (pcs)', 'Semaines de stock', 'Stock min (pcs)', 'Stock max (pcs)']];
       res.etats.forEach(e => t.push([e.p.ref, e.p.designation, e.r.permanent ? 'oui' : '', e.r.alerte ? 'oui' : '', e.r.qte ?? e.h?.qte ?? '', e.r.unite || e.h?.unite || 'colis', e.r.forecast ?? '', e.r.frequence || freqProche(e.h?.freq) || '',
         e.prochaine ? e.prochaine.toLocaleDateString('fr-FR') : '', e.p.stockDispo ?? '', e.p.arrivage ? (arrivageDate(e.p.arrivage) ? fmtDateArr(e.p.arrivage.date) : 'à confirmer') : '',
-        e.v ? Math.round(e.v.parSemaine) : '', e.sm ? e.sm.qte : '', e.semStock != null ? Math.round(e.semStock * 10) / 10 : '']));
+        e.v ? Math.round(e.v.parSemaine) : '', e.sm ? e.sm.qte : '', e.semStock != null ? Math.round(e.semStock * 10) / 10 : '', e.r.stockMin ?? '', e.r.stockMax ?? '']));
       exporterExcel(`Mon_referencement_Jonas_-_${dateFichier()}.xlsx`, [{ nom: 'Mon référencement', titre: 'Mon référencement', contact: true, lignes: t,
         photos: res.etats.map(x => photoPrincipale(x.p)), sousTitre: `Piloter mon activité  ·  ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}`,
-        saisie: ['Permanent', 'Alerte retour en stock', 'Qté par commande', 'Unité', 'Forecast annuel (pièces)', 'Fréquence (jours)'], largeurs: [14, 44, 10, 12, 10, 9, 14, 12, 14, 12, 14] }]);
+        saisie: ['Permanent', 'Alerte retour en stock', 'Qté par commande', 'Unité', 'Forecast annuel (pièces)', 'Fréquence (jours)', 'Stock min (pcs)', 'Stock max (pcs)'], largeurs: [14, 44, 10, 12, 10, 9, 14, 12, 14, 12, 14, 12, 12, 12, 11, 11] }]);
     });
     $('#pil-import').addEventListener('change', async e => {
       const f = e.target.files[0]; if (!f) return;
@@ -5255,6 +5273,9 @@
           if (v(c('unite'))) r.unite = /pal/i.test(v(c('unite'))) ? 'palette' : 'colis';
           if (v(c('forecast'))) r.forecast = +v(c('forecast')) || undefined;
           if (v(c('frequence'))) r.frequence = freqProche(+v(c('frequence'))) || undefined;
+          if (v(c('stock min'))) r.stockMin = Math.max(0, Math.round(+v(c('stock min')))) || 0;
+          if (v(c('stock max'))) r.stockMax = Math.max(0, Math.round(+v(c('stock max')))) || 0;
+          if (r.stockMin != null && r.stockMax != null && r.stockMax < r.stockMin) r.stockMax = r.stockMin;
           n++;
         });
         sauverPilotage(); toast(`${n} produit${n > 1 ? 's' : ''} mis à jour`); pagePilotage();
