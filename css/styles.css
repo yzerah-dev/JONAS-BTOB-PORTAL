@@ -2016,3 +2016,12 @@ body.is-public main { padding-bottom: 32px; }
   .hero--plein .slide__title { font-size: clamp(40px, 4.4vw, 64px); }
 }
 .hero--plein .hero__dots { right: auto; left: 50%; transform: translateX(-50%); bottom: 12px; }
+/* Admin : carrousel de l'accueil */
+.car-admin { display: grid; gap: 10px; margin: 10px 0; }
+.car-admin__ligne { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; align-items: end; padding: 10px; border: 1px solid var(--bordure); border-radius: 10px; }
+.car-admin__ligne > strong { grid-column: 1 / -1; font-size: 15px; }
+.car-admin__ligne > strong::before { content: "Visuel "; }
+.car-admin__ligne .bo-field { min-width: 0; }
+.car-admin__ligne .bo-field input, .car-admin__ligne .bo-field select { width: 100%; box-sizing: border-box; }
+.car-admin__ligne small { display: block; min-height: 1.1em; font-size: 11px; color: var(--gris-texte); }
+.car-admin__btns { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; }

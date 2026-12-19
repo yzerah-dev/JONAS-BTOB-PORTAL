@@ -790,7 +790,8 @@
       compte.prix = j.prix || {}; // appliqués au catalogue par appliquerPrixClient()
       compte.franco = j.franco ?? null;
       compte.minimums = j.minimums || {};
-      compte.aLaUne = Array.isArray(j.a_la_une) ? j.a_la_une : null; // 5 produits mis en avant (admin)
+      compte.aLaUne = Array.isArray(j.a_la_une) ? j.a_la_une : null;
+      compte.carrousel = Array.isArray(j.carrousel) ? j.carrousel : null; // visuels du carrousel d'accueil (admin) // 5 produits mis en avant (admin)
       compte.cif = j.cif || {}; compte.cifReglages = j.cif_reglages || null; // prix CIF (€ HT / pce) et capacité du conteneur // minimum / pas de vente du groupe du client, par produit // franco par livraison du groupe du client (site_reglages.franco_par_groupe)
     } catch (err) { console.warn('Compte client indisponible.', err); compte.etat = 'anonyme'; }
   }
@@ -1344,6 +1345,69 @@
       </section>`;
   }
 
+  /* ---------- Carrousel de l'accueil : produits ou collections, réglés dans l'admin (Ports & clients › Carrousel) ----------
+     Diapositive : { type: 'produit' | 'collection', cible: référence ou lien (#/selection/…, #/marque/…, #/rayon/…),
+                     titre, etiquette, couleur: jaune | noir | rouge, image (facultative) } */
+  const CARROUSEL_DEFAUT = [
+    { type: 'collection', cible: '#/selection/top-ub', titre: 'Le ménage à prix choc', etiquette: 'TOP UB', couleur: 'jaune', image: 'images/hero/hero-tampons.jpg', pastille: 0.5 },
+    { type: 'collection', cible: '#/selection/imbattables', titre: 'Prix bas toute l\'année', etiquette: 'IMBATTABLES', couleur: 'noir', image: 'images/hero/hero-housse-sol.jpg' },
+    { type: 'produit', cible: 'MG076', titre: 'Vinaigre ménager citron', etiquette: 'NOUVEAUTÉ', couleur: 'rouge' }
+  ];
+  /** Collections proposées dans l'admin : sélections, rayons et marques. */
+  function collectionsCarrousel() {
+    return [
+      ...Object.entries(SELECTIONS).map(([id, x]) => ({ lien: '#/selection/' + id, nom: x.titre, image: x.image })),
+      ...pres.onglets.filter(o => !o.masque).map(o => ({ lien: '#/rayon/' + encodeURIComponent(o.id), nom: 'Rayon ' + o.nom,
+        image: o.banniere || (CONFIG.bannieresRayons.includes(o.rayon) ? `images/rayons/${o.rayon}-ordinateur.jpg` : '') })),
+      ...MARQUES.map(m => ({ lien: '#/marque/' + encodeURIComponent(m.filtre), nom: 'Marque ' + m.nom, image: '' }))
+    ];
+  }
+  const diapositivesConfig = () => {
+    const l = (!clientApercu && compte.etat === 'connecte' && Array.isArray(compte.carrousel) ? compte.carrousel : pres.carrousel);
+    return Array.isArray(l) && l.length ? l : CARROUSEL_DEFAUT;
+  };
+  /** Diapositive prête à afficher (produit introuvable ou masqué : ignorée). */
+  function diapositive(d) {
+    const couleur = ['jaune', 'noir', 'rouge'].includes(d.couleur) ? d.couleur : 'noir';
+    if (d.type === 'produit') {
+      const p = produitsParRef.get(d.cible);
+      if (!p || !visiblePourClient(p)) return null;
+      return { couleur, etiquette: d.etiquette || (p.badge === 'NEW' ? 'NOUVEAUTÉ' : 'À LA UNE'), titre: d.titre || p.designation, sous: p.marque || '',
+        image: d.image || photoPrincipale(p), contain: !d.image, lien: '#/produit/' + encodeURIComponent(p.ref),
+        pastille: prixMasques() ? null : (d.pastille ?? p.prixUnitaire), alt: p.designation };
+    }
+    const c = collectionsCarrousel().find(x => x.lien === d.cible);
+    let image = d.image || c?.image;
+    if (!image && d.cible?.startsWith('#/marque/')) { // marque sans visuel : photo d'un de ses produits
+      const m = decodeURIComponent(d.cible.slice(9)); const p = data.produits.find(x => x.marque === m && x.photo !== false && x.enStock !== false);
+      image = p ? photoPrincipale(p) : ''; if (p) d = { ...d, _contain: true };
+    }
+    return { couleur, etiquette: d.etiquette || 'COLLECTION', titre: d.titre || c?.nom || 'Collection', sous: '', image, contain: !!d._contain,
+      lien: d.cible || '#/', pastille: prixMasques() ? null : d.pastille ?? null, alt: d.titre || c?.nom || '' };
+  }
+  function carrouselAccueil() {
+    const ds = diapositivesConfig().map(diapositive).filter(Boolean).slice(0, 8);
+    if (!ds.length) return '';
+    return `
+        <section class="hero hero--plein" aria-roledescription="carrousel" aria-label="À la une">
+        <div class="hero__track" id="hero-track">${ds.map((d, i) => `
+          <div class="slide slide--${d.couleur}" role="group" aria-roledescription="diapositive" aria-label="${i + 1} sur ${ds.length}">
+            <div class="slide__text">
+              <span class="slide__tag">${esc(d.etiquette)}</span>
+              <h2 class="slide__title">${esc(d.titre)}</h2>
+              ${d.sous ? `<p class="slide__sub">${esc(d.sous)}</p>` : ''}
+              ${d.pastille != null ? `<div class="slide__pastille" aria-label="À partir de ${esc(prix(d.pastille))} HT par pièce"><small>À PARTIR DE</small><b>${fmtEuro.format(d.pastille).replace(' ', '&nbsp;')}</b><small>HT / PIÈCE</small></div>` : ''}
+            </div>
+            <div class="slide__img ${d.contain ? 'slide__img--contain' : ''}">${d.image ? `<img src="${esc(d.image)}" alt="${esc(d.alt)}" ${i ? 'loading="lazy"' : ''}>` : ''}</div>
+            <a href="${esc(d.lien)}" class="btn btn--red slide__cta">DÉCOUVRIR ${ICONES.fleche}</a>
+          </div>`).join('')}
+        </div>
+        <div class="hero__dots" id="hero-dots" role="tablist" aria-label="Choisir un visuel">
+          ${ds.map((_, i) => `<button type="button" role="tab" aria-label="Visuel ${i + 1}" data-slide="${i}"></button>`).join('')}
+        </div>
+        </section>`;
+  }
+
   /** Accueil : rangée des arrivages (clients autorisés), les plus proches d'abord. */
   function rangeeArrivages() {
     if (!arrivagesVisibles()) return '';
@@ -1384,39 +1448,7 @@
         <p class="welcome"><strong>Bienvenue ${esc(c.civilite)} ${esc(c.nom)},</strong><span>ravi de vous revoir.</span></p>
 
         <!-- Grand carrousel pleine largeur, juste sous le bienvenue -->
-        <section class="hero hero--plein" aria-roledescription="carrousel" aria-label="À la une">
-        <div class="hero__track" id="hero-track">
-          <div class="slide slide--jaune" role="group" aria-roledescription="diapositive" aria-label="1 sur 3">
-            <div class="slide__text">
-              <span class="slide__tag">TOP UB</span>
-              <h2 class="slide__title">Le ménage à prix choc</h2>
-              <div class="slide__pastille" aria-label="À partir de 0,50 € HT par pièce"><small>À PARTIR DE</small><b>0,50&nbsp;€</b><small>HT / PIÈCE</small></div>
-            </div>
-            <div class="slide__img"><img src="images/hero/hero-tampons.jpg" alt="Tampon à récurer inox en action"></div>
-            <a href="#/selection/top-ub" class="btn btn--red slide__cta">DÉCOUVRIR ${ICONES.fleche}</a>
-          </div>
-          <div class="slide slide--noir" role="group" aria-roledescription="diapositive" aria-label="2 sur 3">
-            <div class="slide__text">
-              <span class="slide__tag">IMBATTABLES</span>
-              <h2 class="slide__title">Prix bas toute l'année</h2>
-            </div>
-            <div class="slide__img"><img src="images/hero/hero-housse-sol.jpg" alt="Housse de balai microfibre" loading="lazy"></div>
-            <a href="#/selection/imbattables" class="btn btn--red slide__cta">DÉCOUVRIR ${ICONES.fleche}</a>
-          </div>
-          <div class="slide slide--rouge" role="group" aria-roledescription="diapositive" aria-label="3 sur 3">
-            <div class="slide__text">
-              <span class="slide__tag">NOUVEAUTÉ</span>
-              <h2 class="slide__title">Vinaigre ménager citron</h2>
-              <p class="slide__sub">Les Secrets de Mamie Georgette</p>
-            </div>
-            <div class="slide__img slide__img--contain"><img src="images/produits/MG076.jpg" alt="Vinaigre ménager citron 1 L" loading="lazy"></div>
-            <a href="#/recherche?q=MG076" class="btn btn--red slide__cta">DÉCOUVRIR ${ICONES.fleche}</a>
-          </div>
-        </div>
-        <div class="hero__dots" id="hero-dots" role="tablist" aria-label="Choisir un visuel">
-          ${[0, 1, 2].map(i => `<button type="button" role="tab" aria-label="Visuel ${i + 1}" data-slide="${i}"></button>`).join('')}
-        </div>
-        </section>
+        ${carrouselAccueil()}
 
         <!-- 1. Nouveautés dès l'entrée -->
         ${rangeeProduits('Nouveautés', 'nouveautes', p => p.badge === 'NEW' || p.flags?.nouveaute || (data.selections?.nouveautes || []).includes(p.ref))}
@@ -1519,6 +1551,7 @@
   /* ---------- Carrousel (défilement auto toutes les 5 s) ---------- */
   function demarrerCarrousel() {
     const piste = $('#hero-track');
+    if (!piste) return;
     const points = [...document.querySelectorAll('#hero-dots button')];
     const nb = points.length;
     let index = 0;
@@ -2571,8 +2604,8 @@
           if (!r) return; pres.minimums = {};
           r.forEach(x => { (pres.minimums[x.categorie] = pres.minimums[x.categorie] || {})[x.reference] = { min: x.minimum, pas: x.pas }; });
         });
-        sb.from('site_reglages').select('cle,valeur').in('cle', ['franco_par_groupe', 'arrivages_categories', 'cif', 'a_la_une']).then(({ data: r }) => (r || []).forEach(x => {
-          if (x.cle === 'a_la_une') pres.aLaUne = Array.isArray(x.valeur) ? x.valeur : []; else if (x.cle === 'cif') pres.cif = x.valeur; else if (x.cle === 'franco_par_groupe') pres.franco = x.valeur; else if (Array.isArray(x.valeur)) pres.arrivagesCategories = x.valeur;
+        sb.from('site_reglages').select('cle,valeur').in('cle', ['franco_par_groupe', 'arrivages_categories', 'cif', 'a_la_une', 'carrousel']).then(({ data: r }) => (r || []).forEach(x => {
+          if (x.cle === 'carrousel') { if (Array.isArray(x.valeur) && x.valeur.length) pres.carrousel = x.valeur; } else if (x.cle === 'a_la_une') pres.aLaUne = Array.isArray(x.valeur) ? x.valeur : []; else if (x.cle === 'cif') pres.cif = x.valeur; else if (x.cle === 'franco_par_groupe') pres.franco = x.valeur; else if (Array.isArray(x.valeur)) pres.arrivagesCategories = x.valeur;
         }));
       }
       admin.erreur = error ? 'Fonctions administrateur absentes de la base (supabase/admin.sql à installer).' : null;
@@ -3449,6 +3482,7 @@
               ${pres.categoriesClients.map(c => `<label class="bo-field">${esc(c)}<input type="number" min="0" step="50" data-boc="franco" data-arg="${esc(c)}" placeholder="${esc(String((pres.franco || {}).defaut ?? CONFIG.francoDefaut))}" value="${esc(String((pres.franco || {}).groupes?.[c] ?? ''))}"></label>`).join('')}
             </div>
           </div>
+          ${panneauCarrousel()}
           ${panneauALaUne()}
           ${panneauCif()}
           ${panneauImportComptes()}
@@ -3686,6 +3720,9 @@
       case 'ban-reset': delete o.banniere; toast('Photo d\'origine rétablie'); break;
       case 'mv-modele': modeleMinimums(bo.mvGrille); return;
       case 'cif-modele': modeleCif(); return;
+      case 'car-ajout': { const l = carrouselCourant(); if (l.length >= 8) return; l.push(arg === 'produit' ? { type: 'produit', cible: '', couleur: 'rouge' } : { type: 'collection', cible: collectionsCarrousel()[0]?.lien || '', couleur: 'noir' }); sauverCarrousel(l); break; }
+      case 'car-suppr': { const l = carrouselCourant(); l.splice(+arg, 1); sauverCarrousel(l.length ? l : []); break; }
+      case 'car-haut': case 'car-bas': { const l = carrouselCourant(), i = +arg, j = action === 'car-haut' ? i - 1 : i + 1; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; sauverCarrousel(l); break; }
       // Ports et catégories
       case 'port-new': {
         const nom = $('#bo-new-port').value.trim();
@@ -3850,6 +3887,45 @@
       ${admin.mvRapport ? `<div class="report">${admin.mvRapport}</div>` : ''}
     </div>`;
   }
+  /* ---------- Admin : carrousel de l'accueil (produits ou collections) ---------- */
+  function panneauCarrousel() {
+    const l = Array.isArray(pres.carrousel) && pres.carrousel.length ? pres.carrousel : CARROUSEL_DEFAUT.map(x => ({ ...x }));
+    const cols = collectionsCarrousel();
+    return `<div class="panel">
+      <h2 class="bo-h2">Carrousel de l'accueil</h2>
+      <p class="bo-hint">Grand visuel en haut de l'accueil, qui défile toutes les 5 s. Chaque visuel présente un <strong>produit</strong> (photo, nom et prix pris dans le catalogue) ou une <strong>collection</strong> (sélection, rayon ou marque). Titre, étiquette et image sont facultatifs. 8 visuels maximum.</p>
+      <div class="car-admin">${l.map((d, i) => { const p = d.type === 'produit' && produitsParRef.get(d.cible); return `
+        <div class="car-admin__ligne">
+          <strong>${i + 1}</strong>
+          <label class="bo-field">Type<select data-boc="car" data-arg="${i}|type"><option value="produit" ${d.type === 'produit' ? 'selected' : ''}>Produit</option><option value="collection" ${d.type !== 'produit' ? 'selected' : ''}>Collection</option></select></label>
+          ${d.type === 'produit'
+            ? `<label class="bo-field">Référence<input type="text" data-boc="car" data-arg="${i}|cible" value="${esc(d.cible || '')}" placeholder="ex. MG076"><small>${p ? esc(p.designation) : d.cible ? '<span class="ko">Référence inconnue</span>' : ''}</small></label>`
+            : `<label class="bo-field">Collection<select data-boc="car" data-arg="${i}|cible">${cols.map(c => `<option value="${esc(c.lien)}" ${c.lien === d.cible ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>`}
+          <label class="bo-field">Titre<input type="text" data-boc="car" data-arg="${i}|titre" value="${esc(d.titre || '')}" placeholder="${d.type === 'produit' ? 'Nom du produit' : 'Nom de la collection'}"></label>
+          <label class="bo-field">Étiquette<input type="text" data-boc="car" data-arg="${i}|etiquette" value="${esc(d.etiquette || '')}" placeholder="NOUVEAUTÉ, PROMO…"></label>
+          <label class="bo-field">Couleur<select data-boc="car" data-arg="${i}|couleur">${['jaune', 'noir', 'rouge'].map(c => `<option ${d.couleur === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+          <label class="bo-field">Image (https://…)<input type="url" data-boc="car" data-arg="${i}|image" value="${esc(d.image || '')}" placeholder="${d.type === 'produit' ? 'Photo du produit' : 'Visuel de la collection'}"></label>
+          <span class="car-admin__btns">
+            <button type="button" class="bo-link" data-bo="car-haut" data-arg="${i}" ${i ? '' : 'disabled'} aria-label="Monter">▲</button>
+            <button type="button" class="bo-link" data-bo="car-bas" data-arg="${i}" ${i < l.length - 1 ? '' : 'disabled'} aria-label="Descendre">▼</button>
+            <button type="button" class="bo-link" data-bo="car-suppr" data-arg="${i}">Retirer</button>
+          </span>
+        </div>`; }).join('')}
+      </div>
+      <div class="panel__row">
+        ${l.length < 8 ? '<button type="button" class="btn btn--sm btn--outline" data-bo="car-ajout" data-arg="produit">+ Produit</button><button type="button" class="btn btn--sm btn--outline" data-bo="car-ajout" data-arg="collection">+ Collection</button>' : ''}
+        <a href="#/" class="btn btn--sm btn--black" target="_blank" rel="noopener">Voir l'accueil</a>
+      </div>
+    </div>`;
+  }
+  /** Enregistre le carrousel (navigateur + Supabase). */
+  function sauverCarrousel(l) {
+    pres.carrousel = l;
+    if (admin.session) supabaseAdmin().then(sb => sb.from('site_reglages').upsert({ cle: 'carrousel', valeur: l, maj: new Date().toISOString() }))
+      .then(({ error }) => toast(error ? 'Réglage local seulement : ' + error.message : 'Carrousel enregistré'));
+  }
+  const carrouselCourant = () => (Array.isArray(pres.carrousel) && pres.carrousel.length ? pres.carrousel : CARROUSEL_DEFAUT).map(x => ({ ...x }));
+
   /* ---------- Admin : À la une (5 produits mis en avant en haut de l'accueil) ---------- */
   function panneauALaUne() {
     const refs = [...(pres.aLaUne || []), '', '', '', '', ''].slice(0, 5);
@@ -4119,6 +4195,16 @@
       case 'mv-grille': bo.mvGrille = el.value; admin.mvRapport = ''; break;
       case 'mv-remplacer': bo.mvRemplacer = el.checked; return;
       case 'cpt-remplacer': bo.cptRemplacer = el.checked; return;
+      case 'car': {
+        const [i, champ2] = arg.split('|'), l = carrouselCourant(), d = l[+i]; if (!d) return;
+        let v = el.value.trim();
+        if (champ2 === 'type') { d.type = v; d.cible = v === 'produit' ? '' : collectionsCarrousel()[0]?.lien || ''; }
+        else if (champ2 === 'cible' && d.type === 'produit') { const p = produitsParRef.get(v) || produitsParRef.get(v.toUpperCase()); if (v && !p) toast('Référence inconnue : ' + v); d.cible = p ? p.ref : v; }
+        else if (champ2 === 'image' && v && !/^https:\/\//.test(v) && !/^images\//.test(v)) { toast('Adresse https:// attendue'); return; }
+        else { if (v) d[champ2] = v; else delete d[champ2]; }
+        if (champ2 === 'cible' && d.type !== 'produit') d.cible = v;
+        sauverCarrousel(l); break;
+      }
       case 'a-la-une': {
         const l = [...(pres.aLaUne || []), '', '', '', '', ''].slice(0, 5);
         const v = el.value.trim(), p = v && (produitsParRef.get(v) || produitsParRef.get(v.toUpperCase()));

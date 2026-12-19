@@ -26,6 +26,10 @@
   /* ---------- Dictionnaire ---------- */
   const D = {
     // Accueil
+    'COLLECTION': ['COLLECTION', 'COLECCIÓN', 'COLLEZIONE', 'COLEÇÃO', 'COLECȚIE', 'KOLEKCIJA', 'مجموعة', 'קולקציה'],
+    'À LA UNE': ['FEATURED', 'DESTACADO', 'IN EVIDENZA', 'EM DESTAQUE', 'RECOMANDAT', 'IZDVOJENO', 'مميز', 'מומלץ'],
+    'DÉCOUVRIR': ['DISCOVER', 'DESCUBRIR', 'SCOPRI', 'DESCOBRIR', 'DESCOPERĂ', 'OTKRIJ', 'اكتشف', 'לגלות'],
+    'Rayon {x}': ['{x} department', 'Sección {x}', 'Reparto {x}', 'Secção {x}', 'Raionul {x}', 'Odjel {x}', 'قسم {x}', 'מחלקת {x}'],
     '🚚 Arrivages': ['🚚 Incoming stock', '🚚 Llegadas', '🚚 Arrivi', '🚚 Chegadas', '🚚 Sosiri', '🚚 Dolasci', '🚚 الوصولات', '🚚 משלוחים נכנסים'],
     '⭐ À la une': ['⭐ Featured', '⭐ Destacados', '⭐ In evidenza', '⭐ Em destaque', '⭐ Recomandate', '⭐ Izdvojeno', '⭐ مميزة', '⭐ מומלצים'],
     'Les collections du moment': ['Current collections', 'Las colecciones del momento', 'Le collezioni del momento', 'As coleções do momento', 'Colecțiile momentului', 'Aktualne kolekcije', 'مجموعات الموسم', 'הקולקציות של העונה'],

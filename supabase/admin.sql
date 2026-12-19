@@ -432,3 +432,9 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 -- 25. À la une (migration « a_la_une ») : site_reglages « a_la_une » = ["REF1", …] (5 produits mis en avant sur l'accueil),
 --     réglé dans l'admin › Ports & clients ; renvoyé au client par mon_compte (« a_la_une »).
 -- =========================================================
+
+-- =========================================================
+-- 26. Carrousel de l'accueil (migration « carrousel_accueil ») : site_reglages « carrousel » =
+--     [{type: produit|collection, cible, titre, etiquette, couleur, image}, …] réglé dans l'admin › Ports & clients ;
+--     renvoyé au client par mon_compte (« carrousel »). Vide = 3 visuels par défaut.
+-- =========================================================
