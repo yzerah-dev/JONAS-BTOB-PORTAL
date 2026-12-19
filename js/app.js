@@ -98,7 +98,7 @@
    */
   const MODES = {
     standard: { titre: 'Réassort', sous: 'Colis & palette · J+5' },
-    tradepal: { titre: 'Truck Pal', sous: 'Palette · stock France · J+5' },
+    tradepal: { titre: 'Truck Pal', sous: 'Camion mixte · stock France · J+5' },
     cif: { titre: 'Palette Import', sous: 'Asie · 3 à 6 mois · CIF' },
     camion: { titre: 'Trade Truck', sous: 'Camion' },
     fob: { titre: 'Direct Usine', sous: 'Conteneur · FOB Asie' }
@@ -660,13 +660,12 @@
       })}</div>`;
     }
     if (modeAchat === 'tradepal') {
-      // Trade Pal : ligne palette (avec − / +) puis ligne camion complet (prix indicatif, commande via le commercial)
+      // Truck Pal : ligne palette (avec − / +) puis rappel du camion mixte (palettes de références différentes)
       return `<div class="buy">${lignePalette}${ligneAchat({
-        cls: 'info', titre: `Camion complet (${CONFIG.palettesParCamion} palettes)`,
-        qte: `${ICONES.camion}<span>${palettesCamion(p)} <small>pal.</small></span>`,
-        prixHtml: `<span class="buy__price">${prixPce(p.prixCamion)}</span>`,
-        sous: pastilleMarge(p, p.prixCamion),
-        aside: `<span class="buy__aside">Au camion<small>${pieces(piecesCamion(p))} pcs</small></span>`
+        cls: 'info', titre: `Camion mixte (${CONFIG.palettesParCamion} palettes, références au choix)`,
+        qte: `${ICONES.camion}<span>Camion mixte</span>`,
+        prixHtml: `<span class="buy__note">${CONFIG.palettesParCamion} pal.</span>`,
+        aside: `<span class="buy__aside">Mélangez<small>les références</small></span>`
       })}</div>`;
     }
     return `<div class="buy">${ligneAchat({
@@ -1022,9 +1021,9 @@
     const pleins = Math.floor(nbPalettes / cap), reste = nbPalettes % cap;
     return `
       <div class="truck">
-        <div class="truck__head"><strong>${pleins ? `${pleins} camion${pleins > 1 ? 's' : ''} plein${pleins > 1 ? 's' : ''} + camion en cours` : 'Camion en cours'}</strong><span>${reste} / ${cap} palettes</span></div>
+        <div class="truck__head"><strong>${pleins ? `${pleins} camion${pleins > 1 ? 's' : ''} mixte${pleins > 1 ? 's' : ''} plein${pleins > 1 ? 's' : ''} + camion en cours` : 'Camion mixte en cours'}</strong><span>${reste} / ${cap} palettes</span></div>
         <div class="truck__bar">${Array.from({ length: cap }, (_, k) => `<i class="${k < reste ? 'on' : ''}"></i>`).join('')}</div>
-        <p class="dsec__sub">${reste ? `Encore ${cap - reste} palette${cap - reste > 1 ? 's' : ''} pour compléter le camion.` : 'Camion complet.'}</p>
+        <p class="dsec__sub">${reste ? `Encore ${cap - reste} palette${cap - reste > 1 ? 's' : ''} pour compléter le camion mixte (références au choix).` : 'Camion mixte complet.'}</p>
       </div>`;
   }
 
@@ -1529,7 +1528,7 @@
       const note = $('#mode-note');
       note.hidden = modeAchat === 'standard';
       note.textContent = {
-        tradepal: 'Truck Pal : achat à la palette sur le stock France uniquement. Produits en rupture palette masqués.',
+        tradepal: `Truck Pal : achat à la palette sur le stock France, en camion mixte : mélangez les références pour remplir un camion de ${CONFIG.palettesParCamion} palettes. Produits en rupture palette masqués.`,
         cif: `Palette Import (CIF) : précommande à la palette, fabrication en Asie, livraison en ${reglagesCif().delaiMinMois} à ${reglagesCif().delaiMaxMois} mois. Minimum 1 conteneur 40' HC par port de départ.`,
         camion: `Trade Truck : camion complet de ${CONFIG.palettesParCamion} palettes d'un même produit. Seuls les produits éligibles sont affichés.`,
         fob: 'Direct Usine (FOB) : prix en dollars US au départ du port, produits hors stock compris. MOQ : 1 conteneur complet par port de départ.'
