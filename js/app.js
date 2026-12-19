@@ -18,6 +18,8 @@
     numeroWhatsApp: '[NUMÉRO]',
     // Groupes de clients (catégories ERP) qui voient la marge magasin ; modifiable dans l'admin
     categoriesAvecMarge: ['1MGSA', '2CGSA', '4BOOM', 'BOM25'],
+    // Arrivages : réservés à ces groupes de clients (réglage dans l'admin › Ports & clients ; enregistré aussi dans Supabase)
+    arrivagesCategories: [],
     // Rayons qui ont une bannière photo (images/rayons/<id>-ordinateur.jpg et -telephone.jpg, voir tools/bannieres_rayons.py)
     bannieresRayons: ['menage', 'maison', 'cuisine', 'beaute', 'textile', 'epicerie', 'bagagerie', 'bazar', 'loisirs', 'divers'],
     // Photos HD de secours quand les photos Supabase sont bloquées (aperçu claude.ai) : voir tools/photos_apercu.py
@@ -186,6 +188,12 @@
   }
   /** Cartouche « Marge xx,x % » à placer dans le bloc colis, palette ou camion. */
   /** La marge n'est présentée qu'à certains groupes de clients (réglable dans l'admin → Ports & clients). */
+  /** Arrivages réservés à certains groupes : l'équipe Jonas les voit toujours (hors aperçu « comme un client »). */
+  const arrivagesVisibles = () => {
+    if (!clientApercu && (compte.etat === 'admin' || apercuSansConnexion())) return true;
+    if (!clientApercu && data.arrivagesAutorise != null) return data.arrivagesAutorise; // décidé par Supabase pour le client connecté
+    return (pres.arrivagesCategories || CONFIG.arrivagesCategories || []).includes(clientCourant()?.categorie);
+  };
   const margeVisible = () => (pres.categoriesAvecMarge || CONFIG.categoriesAvecMarge || []).includes(clientCourant()?.categorie);
   function pastilleMarge(p, prixPaye) {
     if (!margeVisible()) return '';
@@ -835,7 +843,7 @@
           return `<a href="#/rayon/${encodeURIComponent(o.id)}" class="sheet-rayon" ${img}><strong>${esc(o.nom)}</strong><small>${n} produit${n > 1 ? 's' : ''}</small></a>`;
         }).join('')}</div>
         <div class="sheet-liens">
-          <a href="#/pilotage">🎯 Piloter mon activité</a><a href="#/arrivages">🚚 Arrivages</a><a href="#/selection/nouveautes">Nouveautés</a><a href="#/selection/top-ub">Meilleures ventes</a>
+          <a href="#/pilotage">🎯 Piloter mon activité</a>${arrivagesVisibles() ? '<a href="#/arrivages">🚚 Arrivages</a>' : ''}<a href="#/selection/nouveautes">Nouveautés</a><a href="#/selection/top-ub">Meilleures ventes</a>
           <a href="#/reassort">Réassort Express</a><a href="#/import">Import / export Excel</a><a href="#/stats">Mes statistiques</a>
         </div>`;
     } else if (type === 'recherche') {
@@ -2085,6 +2093,7 @@
   function appliquerReglages() {
     const cat = clientCourant()?.categorie;
     const masquer = prixMasques();
+    const voirArrivages = arrivagesVisibles();
     // Ports ajoutés dans le back-office
     (pres.ports || []).forEach(x => { if (!data.fob.ports.some(y => y.id === x.id)) data.fob.ports.push(x); });
     data.produits.forEach(p => {
@@ -2100,6 +2109,7 @@
       else { p.photos = e.photos ? [...e.photos] : e.photos; p.photo = e.photo; }
       p.prixUnitaire = cat && r.prix && r.prix[cat] != null ? r.prix[cat] : e.prixUnitaire;
       p.prixCamion = e.prixCamion;
+      p.arrivage = voirArrivages ? p._arrivage : undefined;
       p.fob = r.fob ? { ...(e.fob || {}), ...r.fob, prixProvisoire: r.fob.prixFob == null && e.fob?.prixProvisoire } : e.fob ? { ...e.fob } : null;
       if (masquer) { p.prixUnitaire = null; p.prixCamion = null; if (p.fob) { p.fob.prixFob = null; p.fob.prixConteneur20 = null; } }
     });
@@ -2142,11 +2152,12 @@
   function construireNavigation() {
     $('#rayons-nav').innerHTML = pres.onglets.filter(o => !o.masque)
       .map(o => `<li><a href="#/rayon/${encodeURIComponent(o.id)}" data-rayon="${esc(o.id)}">${esc(o.nom)}</a></li>`).join('')
-      + '<li><a href="#/arrivages" class="rayons-nav__arrivages" data-rayon="arrivages">Arrivages</a></li>';
+      + (arrivagesVisibles() ? '<li><a href="#/arrivages" class="rayons-nav__arrivages" data-rayon="arrivages">Arrivages</a></li>' : '');
   }
 
   /** Bandeau « Aperçu comme… » en haut de page. */
   function majApercu() {
+    construireNavigation(); // le lien Arrivages dépend du groupe affiché
     let b = $('#apercu');
     if (!clientApercu) { if (b) b.remove(); return; }
     if (!b) { b = document.createElement('div'); b.id = 'apercu'; b.className = 'apercu'; document.body.prepend(b); }
@@ -3038,6 +3049,11 @@
             <div class="bo-cats">${pres.categoriesClients.map(c => `<label class="bo-check"><input type="checkbox" data-boc="cat-marge" value="${esc(c)}" ${(pres.categoriesAvecMarge || CONFIG.categoriesAvecMarge).includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
           </div>
           <div class="panel">
+            <h2 class="bo-h2">Arrivages visibles par</h2>
+            <p class="bo-hint">Seuls ces groupes voient le rayon Arrivages, les dates d'arrivée sur les fiches et l'export des arrivages. L'équipe Jonas les voit toujours.</p>
+            <div class="bo-cats">${pres.categoriesClients.map(c => `<label class="bo-check"><input type="checkbox" data-boc="cat-arrivages" value="${esc(c)}" ${(pres.arrivagesCategories || CONFIG.arrivagesCategories).includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
+          </div>
+          <div class="panel">
             <h2 class="bo-h2">Contact sur les fichiers Excel</h2>
             <p class="bo-hint">Affiché dans le bloc « Votre contact commercial » des exports (panier, catalogue, référencement).</p>
             <div class="bo-grid2">
@@ -3452,6 +3468,14 @@
       case 'cat-marge': {
         const l = new Set(pres.categoriesAvecMarge || CONFIG.categoriesAvecMarge);
         el.checked ? l.add(el.value) : l.delete(el.value); pres.categoriesAvecMarge = [...l]; break;
+      }
+      case 'cat-arrivages': {
+        const l = new Set(pres.arrivagesCategories || CONFIG.arrivagesCategories);
+        el.checked ? l.add(el.value) : l.delete(el.value); pres.arrivagesCategories = [...l];
+        // Enregistré aussi dans Supabase : c'est lui qui décide ce que reçoit chaque client connecté
+        if (admin.session) supabaseAdmin().then(sb => sb.from('site_reglages').upsert({ cle: 'arrivages_categories', valeur: pres.arrivagesCategories, maj: new Date().toISOString() }))
+          .then(({ error }) => toast(error ? 'Réglage local seulement : ' + error.message : 'Arrivages : groupes enregistrés'));
+        break;
       }
       case 'contact-xl': pres.contactExcel = { ...(pres.contactExcel || {}), [arg]: el.value.trim() }; break;
       case 'c-q': bo.cq = el.value; rendreAdmin(); return;
@@ -4054,10 +4078,16 @@
     const tous = [...new Set(liste.map(cle))];
     const choix = tous.includes(mois) ? mois : 'tout';
     const affiches = choix === 'tout' ? liste : liste.filter(p => cle(p) === choix);
+    // Bandeau comme un rayon : photos des produits attendus
+    const vitrine = liste.filter(p => p.photo !== false && p.photos?.length).slice(0, 5);
+    const bandeau = vitrine.length >= 3 ? `<div class="rayon-banner rayon-banner--arrivages">
+        <div class="arrivages__collage" aria-hidden="true">${vitrine.map(p => `<span><img src="${esc(photoPrincipale(p))}" alt="" loading="lazy"></span>`).join('')}</div>
+        <div class="rayon-banner__text"><p class="rayon-banner__kicker">Rayon</p><h1>Arrivages</h1></div>
+      </div>` : bandeauSimple('Rayon', 'Arrivages');
     app.innerHTML = `
       <div class="container">
+        ${bandeau}
         <div class="page-head">
-          <h1>Arrivages</h1>
           <p>${liste.length} produits attendus : en route ou commandés chez nos fournisseurs${data.arrivagesMaj ? ` · mis à jour le ${fmtDateArr(data.arrivagesMaj)}` : ''}. Réservez-les auprès de votre commercial.</p>
         </div>
         <div class="chips arrivages__mois">
@@ -4147,7 +4177,7 @@
             <small>Un rayon à la fois : vos prix colis et palette, PVC, marge, stock et arrivages.</small>
             <select id="xl-quoi" aria-label="Quels produits exporter">
               ${pres.onglets.filter(o => !o.masque).map(o => `<option value="${esc(o.id)}">Rayon ${esc(o.nom)}</option>`).join('')}
-              <option value="arrivages">Les arrivages</option>
+              ${arrivagesVisibles() ? '<option value="arrivages">Les arrivages</option>' : ''}
             </select>
             <button type="button" class="btn btn--red" id="xl-catalogue">Télécharger (Excel ou PDF)</button>
           </div>
@@ -4623,6 +4653,7 @@
   function exporterCatalogue(quoi) {
     if (prixMasques()) { toast('Connectez-vous pour exporter le catalogue avec vos prix'); location.hash = '#/compte'; return; }
     let liste = [];
+    if (quoi === 'arrivages' && !arrivagesVisibles()) return toast('Arrivages non disponibles pour votre compte');
     if (quoi === 'arrivages') liste = data.produits.filter(p => p.arrivage && !p.fobSeulement && visiblePourClient(p));
     else { const o = pres.onglets.find(x => x.id === quoi && !x.masque); liste = o ? produitsOnglet(o).filter(p => visibleHorsFob(p)) : []; }
     const lignes = [['Référence', 'EAN', 'Désignation', 'Marque', 'Rayon', 'Famille', 'Pièces / colis', 'Pièces / palette', 'Prix colis HT / pce (€)', 'Prix palette HT / pce (€)', 'PVC conseillé TTC (€)', 'Marge colis (%)', 'Stock dispo (pces)', 'Arrivage prévu', 'Qté attendue', 'Pastille', 'Quantité à commander', 'Unité (colis / palette)']];
@@ -4961,7 +4992,7 @@
       case 'showroom': pageShowroom(); break;
       case 'admin': pageAdmin(); break;
       case 'stats': prixMasques() ? pageConnexionClient() : pageStats(); pageProduits = true; break;
-      case 'arrivages': pageArrivages(params.get('m')); pageProduits = true; break;
+      case 'arrivages': if (arrivagesVisibles()) { pageArrivages(params.get('m')); pageProduits = true; } else pageIntrouvable(); break;
       case 'pilotage': prixMasques() ? pageConnexionClient() : pagePilotage(); break;
       case 'mentions': pageTexte('Mentions légales'); break;
       case 'cgv': pageTexte('Conditions générales de vente'); break;
@@ -5263,7 +5294,7 @@
     if (!ferme) try {
       let j = await rpcConnecte('arrivages_site');
       if (!j) { const ar = await fetch(CONFIG.sourceArrivages, { cache: 'no-cache' }); j = ar.ok ? await ar.json() : null; }
-      if (j) { Object.entries(j.arrivages || {}).forEach(([ref, a]) => { const p = produitsParRef.get(ref); if (p) p.arrivage = a; }); data.arrivagesMaj = j.majLe; }
+      if (j) { if (j.autorise != null) data.arrivagesAutorise = j.autorise; Object.entries(j.arrivages || {}).forEach(([ref, a]) => { const p = produitsParRef.get(ref); if (p) p._arrivage = a; }); data.arrivagesMaj = j.majLe; }
     } catch { /* facultatif */ }
 
     // Historique de commandes du client (facultatif : la page statistiques s'en sert)
@@ -5388,7 +5419,8 @@
   async function majArrivagesEnDirect() {
     const j = await rpcConnecte('arrivages_site');
     if (!j?.arrivages) return null;
-    data.produits.forEach(p => { p.arrivage = j.arrivages[p.ref] || undefined; });
+    if (j.autorise != null) data.arrivagesAutorise = j.autorise;
+    data.produits.forEach(p => { p._arrivage = j.arrivages[p.ref] || undefined; });
     data.arrivagesMaj = j.majLe;
     return Object.entries(j.arrivages).map(([r, a]) => r + a.date + a.qte).join().length + ':' + Object.keys(j.arrivages).length;
   }

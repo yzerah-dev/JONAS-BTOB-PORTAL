@@ -390,3 +390,9 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     traductions_site(langue) : lecture par le site (comptes ayant accès au catalogue).
 --     admin_enregistrer_traductions(type, langue, {fr: trad}) et admin_noms_a_traduire(langue, [noms]) : équipe Jonas.
 -- =========================================================
+
+-- =========================================================
+-- 20. Arrivages réservés à des groupes (migration « site_arrivages_par_groupe »)
+--     site_reglages (clé arrivages_categories = ["1MGSA", …]) : réglée depuis l'admin › Ports & clients.
+--     arrivages_site() ne renvoie les arrivages qu'à l'équipe Jonas et aux clients de ces groupes ({autorise:false} sinon).
+-- =========================================================

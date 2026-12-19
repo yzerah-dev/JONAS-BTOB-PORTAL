@@ -1911,3 +1911,9 @@ body.is-public main { padding-bottom: 32px; }
 [dir="rtl"] .vit-hero__texte { margin-left: auto; margin-right: max(var(--gutter), calc((100vw - var(--container)) / 2 + var(--gutter))); }
 [dir="rtl"] .icon-btn.is-connecte::after { right: auto; left: 6px; }
 @media (max-width: 639px) { [dir="rtl"] .grid > .card .reassort-tag { left: auto; right: 4px; } }
+/* Rayon Arrivages : bandeau en mosaïque de produits attendus */
+.rayon-banner--arrivages { background: var(--noir); }
+.arrivages__collage { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; background: #fff; }
+.arrivages__collage span { background: #fff; display: grid; place-items: center; overflow: hidden; }
+.arrivages__collage img { position: static; width: 100%; height: 100%; object-fit: contain; padding: 8px; }
+@media (max-width: 639px) { .arrivages__collage { grid-template-columns: repeat(3, 1fr); } .arrivages__collage span:nth-child(n+4) { display: none; } }
