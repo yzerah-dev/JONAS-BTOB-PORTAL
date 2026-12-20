@@ -4215,25 +4215,39 @@
       <h2 class="bo-h2">Prix colis et prix palette</h2>
       <p class="bo-hint">Le prix colis vient de l'ERP (grille du groupe). Vous pouvez le remplacer et saisir un vrai prix palette, produit par produit (fiche produit › Prix) ou en masse par Excel. Sans prix palette saisi, la palette = prix colis − la remise par défaut ci-dessous.</p>
       <div class="bo-grid2"><label class="bo-field">Remise palette par défaut (%)<input type="number" min="0" max="50" step="0.5" data-boc="remise-pal" value="${esc(String(remisePalette()))}"></label></div>
-      <p class="bo-h3">Import Excel</p>
-      <p class="bo-hint">1. Choisissez le groupe (ou « Tous les groupes »). 2. Téléchargez le modèle (prix ERP et prix déjà saisis). 3. Remplissez « Prix colis HT » et/ou « Prix palette HT », puis importez. Case vide = on garde l'ERP / la remise par défaut. Colonne « Groupe » facultative : si remplie, elle prime.</p>
+      <p class="bo-h3">Liste de prix : export et réimport Excel</p>
+      <p class="bo-hint">1. Choisissez le groupe. 2. Exportez la liste de prix (prix ERP du jour + prix colis et palette appliqués). 3. Modifiez les prix dans Excel, puis réimportez le fichier. Seuls les prix modifiés sont enregistrés ; les autres continuent de suivre la grille ERP mise à jour chaque matin. Un prix remis à la valeur ERP (ou vidé) repasse sur l'ERP.</p>
       <div class="mv-import"><label class="bo-field">Groupe <select data-boc="px-grille"><option value="*" ${bo.pxGrille === '*' ? 'selected' : ''}>Tous les groupes · ${nb('*')}</option>${cats.map(c => `<option value="${esc(c)}" ${c === bo.pxGrille ? 'selected' : ''}>${esc(c)} · ${nb(c)} prix saisi${nb(c) > 1 ? 's' : ''}</option>`).join('')}</select></label></div>
       <div class="panel__row">
-        <button type="button" class="btn btn--sm btn--outline" data-bo="px-modele">⬇ Modèle ${bo.pxGrille === '*' ? 'tous groupes' : esc(bo.pxGrille)} (Excel)</button>
-        <label class="btn btn--sm btn--red file-btn">⬆ Importer les prix<input type="file" data-bofile="px" accept=".xlsx,.xls,.csv,.txt" hidden></label>
+        <button type="button" class="btn btn--sm btn--outline" data-bo="px-modele">⬇ Exporter la liste de prix ${bo.pxGrille === '*' ? 'tous groupes' : esc(bo.pxGrille)} (Excel)</button>
+        <label class="btn btn--sm btn--red file-btn">⬆ Réimporter la liste modifiée<input type="file" data-bofile="px" accept=".xlsx,.xls,.csv,.txt" hidden></label>
       </div>
       ${admin.pxRapport ? `<div class="report">${admin.pxRapport}</div>` : ''}
     </div>`;
   }
-  function modelePrix(grille) {
-    const lignes = [['Groupe', 'Référence', 'EAN', 'Désignation', 'Pièces / colis', 'Pièces / palette', 'Prix ERP colis HT', 'Prix colis HT', 'Prix palette HT']];
+  /** Attend les grilles ERP (lea_prix en direct pour l'admin connecté). */
+  async function attendreGrilles() {
+    chargerGrilles();
+    for (let i = 0; i < 200 && grillesErp?.chargement; i++) await new Promise(r => setTimeout(r, 150));
+    return grillesErp;
+  }
+  /** Liste de prix d'un groupe : prix ERP, prix colis et palette appliqués (modifiables), à réimporter. */
+  async function modelePrix(grille) {
+    toast('Préparation de la liste de prix…');
+    await attendreGrilles();
+    const tous = grille === '*';
+    const lignes = [['Groupe', 'Référence', 'EAN', 'Désignation', 'Pièces / colis', 'Pièces / palette', 'Stock dispo', 'Prix ERP colis HT', 'Prix colis HT', 'Prix palette HT', 'PVC TTC', 'Source']];
     data.produits.filter(p => !p.exemple && !p.fobSeulement).sort((a, b) => String(a.ref).localeCompare(String(b.ref))).forEach(p => {
-      const v = saisi(grille, p.ref), erp = grille === '*' ? '' : grillesErp?.prix?.[p.ref]?.[grille] ?? '';
-      lignes.push([grille === '*' ? '' : grille, p.ref, chiffres(p.ean) || '', p.designation, p.piecesColis ?? '', p.piecesPalette ?? '', erp, v.colis ?? '', v.palette ?? '']);
+      const v = saisi(grille, p.ref), erp = tous ? null : grillesErp?.prix?.[p.ref]?.[grille] ?? null;
+      const colis = tous ? v.colis ?? null : prixGrille(p, grille).prix, pal = tous ? v.palette ?? null : palGrille(p, grille).prix;
+      const src = v.colis != null || v.palette != null ? 'Saisi' : !tous && (saisi('*', p.ref).colis != null || saisi('*', p.ref).palette != null) ? 'Saisi tous groupes' : erp != null ? 'ERP' : 'Sans prix';
+      lignes.push([tous ? '*' : grille, p.ref, chiffres(p.ean) || '', p.designation, p.piecesColis ?? '', p.piecesPalette ?? '', p.stockDispo ?? '', erp ?? '', colis ?? '', pal ?? '', p.pvc ?? '', src]);
     });
-    exporterExcelFichier(`Prix_colis_palette_${grille === '*' ? 'tous_groupes' : grille}_${dateFichier()}.xlsx`, [{ nom: 'Prix', titre: `Prix colis et palette · ${grille === '*' ? 'tous les groupes' : 'groupe ' + grille}`, lignes,
-      largeurs: [9, 12, 16, 40, 10, 10, 12, 12, 12], saisie: ['Prix colis HT', 'Prix palette HT'], formats: { 'EAN': '@', 'Prix ERP colis HT': '#,##0.00 €', 'Prix colis HT': '#,##0.00 €', 'Prix palette HT': '#,##0.00 €' },
-      note: 'Remplissez « Prix colis HT » et/ou « Prix palette HT » (en bleu, € HT la pièce), puis importez dans l\'admin › Ports & clients. Vide = prix ERP / remise palette par défaut.' }]);
+    exporterExcelFichier(`Liste_prix_${tous ? 'tous_groupes' : grille}_${dateFichier()}.xlsx`, [{ nom: 'Prix', titre: `Liste de prix · ${tous ? 'prix communs à tous les groupes' : 'groupe ' + grille}`, lignes,
+      largeurs: [9, 12, 16, 40, 9, 9, 9, 12, 12, 12, 10, 14], saisie: ['Prix colis HT', 'Prix palette HT'],
+      formats: { 'EAN': '@', 'Prix ERP colis HT': '#,##0.00 €', 'Prix colis HT': '#,##0.00 €', 'Prix palette HT': '#,##0.00 €', 'PVC TTC': '#,##0.00 €' },
+      note: tous ? 'Prix communs à tous les groupes (passent avant les grilles ERP). Modifiez les colonnes en bleu puis réimportez dans l\'admin › Ports & clients. Case vide = on suit la grille ERP du groupe.'
+        : 'Modifiez les colonnes en bleu (€ HT la pièce) puis réimportez dans l\'admin › Ports & clients. Seuls les prix modifiés sont enregistrés : un prix colis égal au prix ERP (ou une case vidée) repasse sur l\'ERP, qui reste mis à jour chaque matin. Prix palette vide ou égal au prix colis − remise par défaut = remise par défaut.' }]);
   }
   async function importerPrix(fichier) {
     const lignes = await lireTableur(fichier);
@@ -4245,7 +4259,8 @@
     if (iRef < 0 && iEan < 0) throw new Error('colonne « Référence » ou « EAN » introuvable');
     const parEan = new Map(data.produits.map(p => [chiffres(p.ean), p])), cats = new Set(['*', ...pres.categoriesClients]);
     const num = v => { const t = String(v ?? '').replace(/[€\s]/g, '').replace(',', '.'); if (!t) return null; const x = +t; return Number.isFinite(x) && x >= 0 ? Math.round(x * 100) / 100 : undefined; };
-    const aEnvoyer = [], aSupprimer = [], inconnus = [], invalides = [];
+    const aEnvoyer = [], aSupprimer = [], inconnus = [], invalides = []; let inchanges = 0;
+    await attendreGrilles();
     lignes.slice(iTete + 1).forEach(l => {
       if (!l || !l.some(c => String(c ?? '').trim())) return;
       const code = String(l[iRef] ?? '').trim(), ean = chiffres(l[iEan] ?? '');
@@ -4253,8 +4268,19 @@
       if (!p) { if (code || ean) inconnus.push(code || ean); return; }
       const g = (iGr >= 0 && String(l[iGr] ?? '').trim()) || bo.pxGrille || '*';
       if (!cats.has(g)) { invalides.push(`${p.ref} (groupe ${g})`); return; }
-      const c = iC >= 0 ? num(l[iC]) : null, pa = iP >= 0 ? num(l[iP]) : null;
+      let c = iC >= 0 ? num(l[iC]) : null, pa = iP >= 0 ? num(l[iP]) : null;
       if (c === undefined || pa === undefined) { invalides.push(p.ref); return; }
+      if (g !== '*') {
+        // Prix égal à la grille ERP / à la remise par défaut : rien à forcer, l'ERP reste maître.
+        const erp = grillesErp?.prix?.[p.ref]?.[g], commun = saisi('*', p.ref);
+        const base = commun.colis ?? erp;
+        if (c != null && base != null && Math.abs(c - base) < 0.005) c = null;
+        const colisEff = c ?? base;
+        const palDefaut = commun.palette ?? (colisEff == null ? null : Math.round(Math.round(colisEff * 100) * coefPal()) / 100);
+        if (pa != null && palDefaut != null && Math.abs(pa - palDefaut) < 0.005) pa = null;
+      }
+      const avant = saisi(g, p.ref);
+      if ((avant.colis ?? null) === c && (avant.palette ?? null) === pa) { inchanges++; return; }
       pres.prixSaisis = pres.prixSaisis || {}; const grp = (pres.prixSaisis[g] = pres.prixSaisis[g] || {});
       grp[p.ref] = { colis: c, palette: pa };
       if (c == null && pa == null) aSupprimer.push({ g, r: p.ref }); else aEnvoyer.push({ categorie: g, reference: p.ref, prix_colis: c, prix_palette: pa, maj: new Date().toISOString(), par: admin.email || null });
@@ -4266,7 +4292,7 @@
       const parG = new Map(); aSupprimer.forEach(x => parG.set(x.g, [...(parG.get(x.g) || []), x.r]));
       for (const [g, refs] of parG) for (let i = 0; i < refs.length; i += 300) { const { error } = await sb.from('site_prix').delete().eq('categorie', g).in('reference', refs.slice(i, i + 300)); if (error) erreurs.push(error.message); }
     }
-    admin.pxRapport = `<p>✓ ${aEnvoyer.length} produit${aEnvoyer.length > 1 ? 's' : ''} avec prix saisi${aEnvoyer.length > 1 ? 's' : ''}, ${aSupprimer.length} remis${aSupprimer.length > 1 ? '' : ''} au prix ERP.</p>`
+    admin.pxRapport = `<p>✓ ${aEnvoyer.length} prix modifié${aEnvoyer.length > 1 ? 's' : ''}, ${aSupprimer.length} remis au prix ERP, ${inchanges} inchangé${inchanges > 1 ? 's' : ''}.</p>`
       + (invalides.length ? `<p class="ko">✗ ${invalides.length} ligne${invalides.length > 1 ? 's' : ''} ignorée${invalides.length > 1 ? 's' : ''} (prix ou groupe invalide) : ${esc(invalides.slice(0, 10).join(', '))}${invalides.length > 10 ? '…' : ''}</p>` : '')
       + (inconnus.length ? `<p class="ko">✗ ${inconnus.length} référence${inconnus.length > 1 ? 's' : ''} inconnue${inconnus.length > 1 ? 's' : ''} : ${esc(inconnus.slice(0, 12).join(', '))}${inconnus.length > 12 ? '…' : ''}</p>` : '')
       + (erreurs.length ? `<p class="ko">✗ Supabase : ${esc(erreurs[0])}</p>` : !admin.session ? '<p class="ko">Aperçu sans connexion : prix gardés dans ce navigateur seulement.</p>' : '<p>Enregistré dans Supabase : appliqué sur le site, dans les commandes et dans les offres.</p>');
