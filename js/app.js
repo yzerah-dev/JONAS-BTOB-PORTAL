@@ -4885,29 +4885,37 @@
     </div>`;
   }
   async function importerComptes(fichier) {
-    const lignes = await lireTableur(fichier);
+    // Tous les onglets qui ont « Code client » + « Email » (ex. Clients TCI : « Clients 2026 » puis « Clients ») ;
+    // un même client présent dans plusieurs onglets : on garde le premier e-mail valide trouvé.
     const n = v => normaliser(String(v ?? '')).trim();
     const estCode = h => /^(code|n|no|num|numero)\W*client$/.test(h) || h === 'client';
-    const iTete = lignes.findIndex(l => (l || []).some(c => estCode(n(c))) && (l || []).some(c => /^e-?mail$/.test(n(c))));
-    if (iTete < 0) throw new Error('colonnes « Code client » et « Email » introuvables');
-    const tete = lignes[iTete].map(n);
-    const iCode = tete.findIndex(estCode), iMail = tete.findIndex(h => /^e-?mail$/.test(h)), iId = tete.findIndex(h => /^(identifiant|login)/.test(h));
     const reMail = /^[^\s@;,]+@[^\s@;,]+\.[a-z]{2,}$/i;
-    let sansMail = 0;
-    const p_lignes = lignes.slice(iTete + 1).map(l => {
-      const code = String(l?.[iCode] ?? '').trim(); if (!code) return null;
-      const email = String(l[iMail] ?? '').split(/[\s;,/]+/).map(x => x.trim().replace(/^mailto:/i, '')).find(x => reMail.test(x)) || '';
-      const identifiant = iId >= 0 ? String(l[iId] ?? '').trim() : '';
-      if (!email) sansMail++;
-      return email || identifiant ? { num_client: code, email, identifiant } : null;
-    }).filter(Boolean);
+    const parCode = new Map(), lus = [];
+    for (const { nom, lignes } of await lireTableur(fichier, { onglets: true })) {
+      const iTete = lignes.findIndex(l => (l || []).some(c => estCode(n(c))) && (l || []).some(c => /^e-?mail$/.test(n(c))));
+      if (iTete < 0) continue;
+      const tete = lignes[iTete].map(n);
+      const iCode = tete.findIndex(estCode), iMail = tete.findIndex(h => /^e-?mail$/.test(h)), iId = tete.findIndex(h => /^(identifiant|login)/.test(h));
+      let nb = 0;
+      lignes.slice(iTete + 1).forEach(l => {
+        const code = String(l?.[iCode] ?? '').trim(); if (!code) return; nb++;
+        const email = String(l[iMail] ?? '').split(/[\s;,/]+/).map(x => x.trim().replace(/^mailto:/i, '')).find(x => reMail.test(x)) || '';
+        const identifiant = iId >= 0 ? String(l[iId] ?? '').trim() : '';
+        const avant = parCode.get(code) || { num_client: code, email: '', identifiant: '' };
+        parCode.set(code, { num_client: code, email: avant.email || email, identifiant: avant.identifiant || identifiant });
+      });
+      lus.push(`${nom} (${fmtNb(nb)})`);
+    }
+    if (!lus.length) throw new Error('colonnes « Code client » et « Email » introuvables');
+    const tous = [...parCode.values()], sansMail = tous.filter(x => !x.email).length;
+    const p_lignes = tous.filter(x => x.email || x.identifiant);
     if (!admin.session) throw new Error('connectez-vous à l\'admin avec votre compte Google Jonas pour enregistrer les comptes');
     const sb = await supabaseAdmin();
     const { data: r, error } = await sb.rpc('admin_importer_comptes', { p_lignes, p_remplacer: !!bo.cptRemplacer });
     if (error) throw new Error(error.message);
-    admin.cptRapport = `<p>✓ ${fmtNb(p_lignes.length)} ligne${p_lignes.length > 1 ? 's' : ''} lue${p_lignes.length > 1 ? 's' : ''} : ${fmtNb(r.crees)} compte${r.crees > 1 ? 's' : ''} créé${r.crees > 1 ? 's' : ''}, ${fmtNb(Math.max(0, r.maj - r.crees))} mis à jour.</p>
+    admin.cptRapport = `<p>Onglets lus : ${esc(lus.join(', '))}.</p><p>✓ ${fmtNb(tous.length)} client${tous.length > 1 ? 's' : ''} lu${tous.length > 1 ? 's' : ''} : ${fmtNb(r.crees)} compte${r.crees > 1 ? 's' : ''} créé${r.crees > 1 ? 's' : ''}, ${fmtNb(Math.max(0, r.maj - r.crees))} mis à jour.</p>
       <p><strong>${fmtNb(r.avec_email)}</strong> compte${r.avec_email > 1 ? 's' : ''} sur ${fmtNb(r.total)} ont maintenant un e-mail et peuvent se connecter.</p>`
-      + (sansMail ? `<p>${fmtNb(sansMail)} ligne${sansMail > 1 ? 's' : ''} sans e-mail valide.</p>` : '')
+      + (sansMail ? `<p>${fmtNb(sansMail)} client${sansMail > 1 ? 's' : ''} sans e-mail valide dans le fichier.</p>` : '')
       + (r.inconnus ? `<p class="ko">✗ ${fmtNb(r.inconnus)} code${r.inconnus > 1 ? 's' : ''} client absent${r.inconnus > 1 ? 's' : ''} de l'ERP, ignoré${r.inconnus > 1 ? 's' : ''} (${esc((r.exemples_inconnus || []).join(', '))}${r.inconnus > 15 ? '…' : ''}).</p>` : '')
       + (r.identifiants_pris ? `<p class="ko">✗ ${r.identifiants_pris} identifiant${r.identifiants_pris > 1 ? 's' : ''} déjà utilisé${r.identifiants_pris > 1 ? 's' : ''} par un autre client, ignoré${r.identifiants_pris > 1 ? 's' : ''}.</p>` : '')
       + (r.emails_partages ? `<p>ℹ️ ${fmtNb(r.emails_partages)} e-mail${r.emails_partages > 1 ? 's' : ''} partagé${r.emails_partages > 1 ? 's' : ''} par plusieurs comptes : ces clients se connectent de préférence avec leur n° client.</p>` : '');
@@ -6287,13 +6295,16 @@
   }
 
   /** Lit la 1re feuille d'un fichier Excel / CSV en lignes [[…]]. */
-  async function lireTableur(fichier) {
+  /** Lit un fichier Excel ou CSV (premier onglet ; tous les onglets avec { onglets: true }). */
+  async function lireTableur(fichier, { onglets = false } = {}) {
     if (/\.(xlsx|xls)$/i.test(fichier.name)) {
       await chargerScript(URL_XLSX);
       const wb = window.XLSX.read(await fichier.arrayBuffer(), { type: 'array' });
-      return window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+      const lire = nom => window.XLSX.utils.sheet_to_json(wb.Sheets[nom], { header: 1, raw: true, defval: '' });
+      return onglets ? wb.SheetNames.map(nom => ({ nom, lignes: lire(nom) })) : lire(wb.SheetNames[0]);
     }
-    return (await fichier.text()).split(/\r?\n/).map(l => l.split(/[;\t]/));
+    const lignes = (await fichier.text()).split(/\r?\n/).map(l => l.split(/[;\t]/));
+    return onglets ? [{ nom: fichier.name, lignes }] : lignes;
   }
   const dateFichier = () => new Date().toISOString().slice(0, 10);
   const arrondi = (n, d = 2) => n == null ? '' : Math.round(n * 10 ** d) / 10 ** d;
