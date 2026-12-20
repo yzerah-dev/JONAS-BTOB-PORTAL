@@ -1482,6 +1482,9 @@ h1, h2, h3, .section__title, .slide__title, .tile__title, .pdp__title, .page-hea
 .bo-prix tr.is-force { background: #FFF9E0; }
 .bo-prix .bo-ko { color: var(--rouge); font-weight: 900; }
 .bo-prix .bo-bas { color: #C26A00; font-weight: 800; }
+.bo-suivi .bo-ko { color: var(--rouge); font-weight: 900; }
+.bo-suivi .bo-bas { color: #C26A00; font-weight: 800; }
+.bo-suivi .bo-ok { color: #1E8E3E; font-weight: 900; }
 .bo-na { color: #B0B7BF; }
 .table-wrap { overflow-x: auto; }
 

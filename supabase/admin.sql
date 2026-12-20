@@ -483,3 +483,20 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     (site_reglages.remise_palette.pct, 5 par défaut). grille_groupe(groupe) alimente mon_compte (prix, prix_palette, remise_palette) ;
 --     passer_commande, offre_publique et prix_groupe_refs (offres e-mail) utilisent les mêmes prix. Truck Pal = palette × 0,95.
 -- =========================================================
+
+-- =========================================================
+-- 33. Suivi quotidien des grilles tarifaires (appliqué : migration surveillance_grilles_tarifaires)
+-- =========================================================
+-- L'ERP réécrit lea_prix chaque matin (lea_sync_log 'tarifs_prix', vers 06:19 Paris) ;
+-- le site lit ces prix en direct (grille_groupe, prix_effectif).
+-- Chaque matin à 07:13 Paris (pg_cron 'surveiller-grilles', '13 6 * * *' UTC),
+-- surveiller_grilles() compare lea_prix avec la photo de la veille :
+--   site_prix_erp_veille   : photo (categorie, reference, pv_ht) remplacée à chaque passage ;
+--   site_prix_changements  : jour, categorie, reference, ancien, nouveau,
+--                            type hausse | baisse | nouveau | retire,
+--                            prix_saisi = prix colis saisi dans site_prix qui masque le changement.
+--   Purge au-delà de 180 jours. RLS : lecture par les administrateurs.
+-- admin_suivi_grilles(p_jours default 30) (administrateur) : derniere_synchro, dernier_controle
+-- (fin de la dernière exécution réussie de la tâche), changements avec désignation.
+-- Affichage : Admin › Contrôle des prix › « Grilles tarifaires : suivi quotidien ».
+-- select cron.schedule('surveiller-grilles', '13 6 * * *', $$select public.surveiller_grilles()$$);

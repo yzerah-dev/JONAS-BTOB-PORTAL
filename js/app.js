@@ -2907,6 +2907,55 @@
     }
     fetch(CONFIG.sourceGrilles, { cache: 'no-cache' }).then(x => x.ok ? x.json() : null).catch(() => null).then(fini);
   }
+  /** Suivi quotidien des grilles : changements relevés chaque matin par surveiller_grilles() (Supabase). */
+  function chargerSuiviGrilles(force) {
+    if (admin.suiviGrilles && !force) return;
+    if (!admin.session || apercuSansConnexion()) { admin.suiviGrilles = { apercu: true }; return; }
+    admin.suiviGrilles = { chargement: true };
+    (async () => {
+      const sb = await supabaseAdmin();
+      const { data: d, error } = await sb.rpc('admin_suivi_grilles', { p_jours: 30 });
+      if (error) throw error;
+      return d || {};
+    })().then(d => { admin.suiviGrilles = d; }, e => { admin.suiviGrilles = { erreur: e.message || String(e) }; })
+      .then(() => { if (location.hash.startsWith('#/admin')) rendreAdmin(); });
+  }
+  function vueSuiviGrilles() {
+    const s = admin.suiviGrilles || { chargement: true };
+    const tete = `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2 class="bo-h2" style="margin:0">Grilles tarifaires : suivi quotidien</h2>
+      <div><button type="button" class="btn btn--sm btn--black" data-bo="grilles-suivi-maj">Actualiser</button></div></div>
+      <p class="bo-hint">L'ERP met à jour les grilles chaque matin (vers 6 h 20). À 7 h 13, le site compare avec la veille et relève ici chaque prix modifié, ajouté ou retiré. Les clients voient toujours le prix du jour.</p>`;
+    if (s.apercu) return `<div class="panel bo-suivi">${tete}<p class="bo-hint">Disponible une fois connecté en administrateur.</p></div>`;
+    if (s.chargement) return `<div class="panel bo-suivi">${tete}<p class="bo-hint">Chargement…</p></div>`;
+    if (s.erreur) return `<div class="panel bo-suivi">${tete}<p class="bo-ko">Lecture impossible : ${esc(s.erreur)}</p></div>`;
+    const date = v => v ? new Date(v).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' }) : '—';
+    const vieux = !s.derniere_synchro || (Date.now() - new Date(s.derniere_synchro)) > 36 * 3600e3;
+    const ch = s.changements || [];
+    const types = { hausse: '▲ Hausse', baisse: '▼ Baisse', nouveau: '＋ Nouveau', retire: '✕ Retiré' };
+    const compte = t => ch.filter(x => x.type === t).length;
+    const filtre = admin.suiviFiltre || 'tous';
+    const vus = ch.filter(x => filtre === 'tous' || (filtre === 'masque' ? x.prix_saisi != null : x.type === filtre));
+    const masques = ch.filter(x => x.prix_saisi != null).length;
+    const n = v => v != null ? prix(+v) : '—';
+    return `<div class="panel bo-suivi">${tete}
+      <p>${vieux ? '<strong class="bo-ko">⚠ Grilles ERP non mises à jour depuis plus de 36 h</strong>' : '✅ Grilles ERP à jour'} · dernière synchro ERP : <strong>${date(s.derniere_synchro)}</strong> · dernier contrôle : <strong>${date(s.dernier_controle)}</strong></p>
+      ${masques ? `<p class="bo-bas">⚠ ${masques} changement${masques > 1 ? 's' : ''} sans effet pour les clients : un prix colis saisi dans l'admin passe avant la grille. À vérifier.</p>` : ''}
+      <div class="chips">${[['tous', `Tous (${ch.length})`], ...Object.keys(types).map(t => [t, `${types[t]} (${compte(t)})`]), ['masque', `Prix saisi (${masques})`]]
+        .map(([k, l]) => `<button type="button" class="chip" data-bo="grilles-suivi-filtre" data-arg="${k}" aria-pressed="${k === filtre}">${l}</button>`).join('')}</div>
+      ${!ch.length ? '<p class="bo-hint">Aucun changement sur les 30 derniers jours (le premier relevé a lieu demain matin).</p>' : `
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Jour</th><th>Groupe</th><th>Produit</th><th>Changement</th><th>Ancien</th><th>Nouveau</th><th>Prix saisi</th></tr></thead>
+        <tbody>${vus.slice(0, 300).map(x => `<tr>
+          <td>${esc(new Date(x.jour).toLocaleDateString('fr-FR'))}</td>
+          <td>${esc(x.categorie)}</td>
+          <td><strong>${esc(x.designation || '')}</strong><br><small>${esc(x.reference)}</small></td>
+          <td class="${x.type === 'hausse' ? 'bo-ko' : x.type === 'baisse' ? 'bo-ok' : ''}">${types[x.type] || esc(x.type)}${x.ancien && x.nouveau ? ` <small>${((x.nouveau / x.ancien - 1) * 100).toFixed(1).replace('.', ',')} %</small>` : ''}</td>
+          <td>${n(x.ancien)}</td><td>${n(x.nouveau)}</td>
+          <td>${x.prix_saisi != null ? `<span class="bo-bas">${n(x.prix_saisi)}</span>` : ''}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>${vus.length > 300 ? `<p class="bo-hint">300 premiers affichés sur ${vus.length}.</p>` : ''}`}
+    </div>`;
+  }
   const categoriesTarifaires = () => [...new Set([...(grillesErp?.categories || []), ...pres.categoriesClients])].sort();
   /** Prix HT d'un produit pour une catégorie : forcé dans le back-office, sinon grille ERP. */
   /** Prix saisis dans l'admin (Supabase site_prix) : pres.prixSaisis[groupe | '*'][réf] = { colis, palette }. */
@@ -3679,7 +3728,8 @@
               <td><button type="button" class="btn btn--sm btn--black" data-bo="prod-edit-prix" data-arg="${esc(p.ref)}">Régler</button></td>
             </tr>`).join('')}</tbody>
           </table></div>${lignes.length > 200 ? `<p class="bo-hint">200 premiers affichés sur ${lignes.length}.</p>` : ''}`}
-        </div>`;
+        </div>${vueSuiviGrilles()}`;
+      if (!admin.suiviGrilles) chargerSuiviGrilles();
     }
 
     if (bo.vue === 'fob') contenu = vueFobAdmin();
@@ -3934,6 +3984,8 @@
       case 'prod-edit-prix': bo.vue = 'produits'; bo.ref = arg; bo.ancre = 'bo-s-prix'; break;
       case 'tuile': bo.vue = arg; if (el?.dataset.filtre) bo.filtrePrix = el.dataset.filtre; break;
       case 'prix-filtre': bo.filtrePrix = arg; break;
+      case 'grilles-suivi-filtre': admin.suiviFiltre = arg; break;
+      case 'grilles-suivi-maj': chargerSuiviGrilles(true); break;
       case 'liste': bo.vue = 'liste'; bo.liste = arg; break;
       // Photos du produit
       case 'ph-first': case 'ph-left': case 'ph-right': case 'ph-del': {
@@ -4268,7 +4320,7 @@
           <button type="button" class="btn btn--sm btn--outline" data-bo="cmd-recharger">↻ Actualiser</button>
         </div>
         ${l.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>N°</th><th>Date</th><th>Client</th><th>Panier</th><th>Livraison</th><th>Total HT</th><th>État</th><th></th></tr></thead><tbody>
-          ${l.map(c => `<tr${c.id === admin.cmdOuverte ? ' class="is-sel"' : ''}><td><strong>${esc(c.numero)}</strong></td><td><small>${new Date(c.cree_le).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</small></td>
+          ${l.map(c => `<tr${c.id === admin.cmdOuverte ? ' class="is-sel"' : ''}><td><strong>${esc(c.numero)}</strong></td><td><small>${new Date(c.cree_le).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' })}</small></td>
             <td>${esc(c.societe || '')}<br><small>${esc(c.num_client)} · ${esc(c.categorie || '')}</small></td><td><small>${esc(c.libelle || c.panier || '')}<br>${(c.lignes || []).length} ligne${(c.lignes || []).length > 1 ? 's' : ''}</small></td>
             <td><small>${c.date_livraison ? fmtJour(c.date_livraison) : 'à confirmer'}${c.heure_min ? `<br>${esc(c.heure_min)}–${esc(c.heure_max || '')}` : ''}${c.hayon != null ? ` · hayon ${c.hayon ? 'oui' : 'non'}` : ''}</small></td>
             <td><strong>${prix(+c.total_ht)}</strong></td>
