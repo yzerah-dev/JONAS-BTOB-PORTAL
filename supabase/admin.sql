@@ -466,3 +466,12 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     Fonction Edge envoyer-offre : apercu | test | preparer | envoyer (par lots de 25) | desinscrire (lien signé HMAC).
 --     Secrets à ajouter : GMAIL_USER, GMAIL_APP_PASSWORD (mot de passe d'application Google), GMAIL_NOM (facultatif).
 -- =========================================================
+
+-- =========================================================
+-- 31. Commandes web (migration « site_commandes »)
+--     site_commandes : n° W + année + compteur, client, panier, date et créneau de livraison, hayon, lignes (prix recalculés), total HT, statut
+--     (nouvelle → en_cours → saisie_erp → livree | annulee), exporte_le, notifie_le. Lecture / mise à jour : administrateurs.
+--     passer_commande(...) : client connecté ; prix relus dans lea_prix (groupe du client), palette = colis × 0,95, Truck = palette × 0,95,
+--     CIF = site_cif ; franco du groupe vérifié (sauf Truck Pal et CIF). mes_commandes() : historique du client.
+--     Fonction Edge notifier-commande : e-mail à l'équipe (site_reglages.commandes_notification.emails) et confirmation au client (Gmail).
+-- =========================================================

@@ -848,6 +848,13 @@
       compte.cif = j.cif || {}; compte.cifReglages = j.cif_reglages || null; // prix CIF (€ HT / pce) et capacité du conteneur // minimum / pas de vente du groupe du client, par produit // franco par livraison du groupe du client (site_reglages.franco_par_groupe)
     } catch (err) { console.warn('Compte client indisponible.', err); compte.etat = 'anonyme'; }
   }
+  /** Après une commande : e-mail à l'équipe Jonas et confirmation au client (fonction notifier-commande, sans bloquer). */
+  function avertirCommande(id) {
+    if (!id || !compte.jeton) return;
+    fetch(CONFIG.supabase.url + '/functions/v1/notifier-commande', { method: 'POST',
+      headers: { apikey: CONFIG.supabase.cle, Authorization: 'Bearer ' + compte.jeton, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }) }).catch(() => {});
+  }
   /** Appel d'une fonction Supabase avec la session du compte connecté (catalogue, arrivages…). */
   async function rpcConnecte(nom, corps = {}, delai = 20000) {
     if (!compte.jeton) return null;
@@ -3348,7 +3355,7 @@
   }
 
   function rendreAdmin() {
-    const vues = { accueil: 'Tableau de bord', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', fob: 'Direct Usine (FOB)', offres: 'Offres par e-mail', reglages: 'Ports & clients', apercu: 'Aperçu client' };
+    const vues = { accueil: 'Tableau de bord', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', fob: 'Direct Usine (FOB)', commandes: 'Commandes web', offres: 'Offres par e-mail', reglages: 'Ports & clients', apercu: 'Aperçu client' };
     if (['produits', 'prix'].includes(bo.vue)) chargerGrilles();
     let contenu = '';
 
@@ -3631,6 +3638,7 @@
 
     if (bo.vue === 'fob') contenu = vueFobAdmin();
     if (bo.vue === 'offres') { contenu = vueOffresAdmin(); if (!admin.offresChargees) chargerOffresAdmin(); }
+    if (bo.vue === 'commandes') { contenu = vueCommandesAdmin(); if (!admin.commandesChargees) chargerCommandesAdmin(); }
 
     if (bo.vue === 'reglages') {
       contenu = `
@@ -3906,6 +3914,17 @@
       case 'mv-modele': modeleMinimums(bo.mvGrille); return;
       case 'cif-modele': modeleCif(); return;
       case 'fob-nouveau': bo.fobForm = fobVide(); break;
+      case 'cmd-ouvrir': admin.cmdOuverte = admin.cmdOuverte === arg ? null : arg; break;
+      case 'cmd-recharger': admin.commandesChargees = false; break;
+      case 'cmd-export': exporterCommandesErp(); return;
+      case 'cmd-notif': {
+        const emails = String($('#cmd-notif')?.value || '').split(/[\s,;]+/).map(x => x.trim()).filter(x => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(x));
+        admin.cmdNotif = emails.join(', ');
+        if (!admin.session) { toast('Aperçu : connectez-vous pour enregistrer'); break; }
+        supabaseAdmin().then(sb => sb.from('site_reglages').upsert({ cle: 'commandes_notification', valeur: { emails } }))
+          .then(({ error }) => toast(error ? 'Erreur : ' + error.message : `${emails.length} adresse${emails.length > 1 ? 's' : ''} prévenue${emails.length > 1 ? 's' : ''} à chaque commande`));
+        break;
+      }
       case 'of-nouvelle': bo.offre = offreVide(); admin.offreApercu = null; admin.offreDest = null; break;
       case 'of-ouvrir': { const x = (admin.offres || []).find(y => y.id === arg); if (x) { bo.offre = { ...offreVide(), ...x, lignes: [...(x.lignes || [])], categories: [...(x.categories || [])] }; admin.offreApercu = null; compterDestinataires(); } bo.hautPage = true; break; }
       case 'of-ajouter': {
@@ -4107,6 +4126,68 @@
   }
   /* ---------- Admin : offres par e-mail (campagnes vers les groupes de clients) ---------- */
   const offreVide = () => ({ id: null, titre: '', accroche: '', intro: '', categories: [], lignes: [], valide_jusqu: '', mode: 'offre' });
+  /* ---------- Commandes web (site_commandes) ---------- */
+  const STATUTS_CMD = { nouvelle: 'Nouvelle', en_cours: 'En cours', saisie_erp: 'Saisie dans l\'ERP', livree: 'Livrée', annulee: 'Annulée' };
+  async function chargerCommandesAdmin() {
+    admin.commandesChargees = true;
+    if (!admin.session) { admin.commandes = []; return rendreAdmin(); }
+    const sb = await supabaseAdmin();
+    let q = sb.from('site_commandes').select('*').order('cree_le', { ascending: false }).limit(300);
+    if (admin.cmdFiltre && admin.cmdFiltre !== 'toutes') q = q.eq('statut', admin.cmdFiltre);
+    const [{ data }, { data: r }] = await Promise.all([q, sb.from('site_reglages').select('valeur').eq('cle', 'commandes_notification').maybeSingle()]);
+    admin.commandes = data || [];
+    admin.cmdNotif = (r?.valeur?.emails || []).join(', ');
+    rendreAdmin();
+  }
+  const libType = t => ({ colis: 'colis', palette: 'pal', truck: 'pal Truck', cif: 'pal CIF', camion: 'camion' }[t] || t);
+  function vueCommandesAdmin() {
+    const l = admin.commandes || [], ouv = l.find(c => c.id === admin.cmdOuverte);
+    const nb = st => l.filter(c => c.statut === st).length;
+    return `
+      <div class="panel">
+        <h2 class="bo-h2">Commandes passées sur le site</h2>
+        <p class="bo-hint">Chaque commande validée par un client arrive ici, avec ses prix recalculés sur la grille de son groupe. Exportez les nouvelles commandes pour les saisir dans l'ERP, puis passez-les en « Saisie dans l'ERP ».</p>
+        ${admin.session ? '' : '<p class="bo-hint"><strong>Aperçu :</strong> connectez-vous à l\'admin pour voir les vraies commandes.</p>'}
+        <div class="bo-inline">
+          <select data-boc="cmd-filtre">${['toutes', ...Object.keys(STATUTS_CMD)].map(k => `<option value="${k}" ${(admin.cmdFiltre || 'toutes') === k ? 'selected' : ''}>${k === 'toutes' ? 'Toutes les commandes' : STATUTS_CMD[k]}</option>`).join('')}</select>
+          <button type="button" class="btn btn--sm btn--red" data-bo="cmd-export" ${l.length ? '' : 'disabled'}>📊 Exporter pour l'ERP (${admin.cmdFiltre && admin.cmdFiltre !== 'toutes' ? l.length : nb('nouvelle')} commande${(admin.cmdFiltre && admin.cmdFiltre !== 'toutes' ? l.length : nb('nouvelle')) > 1 ? 's' : ''})</button>
+          <button type="button" class="btn btn--sm btn--outline" data-bo="cmd-recharger">↻ Actualiser</button>
+        </div>
+        ${l.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>N°</th><th>Date</th><th>Client</th><th>Panier</th><th>Livraison</th><th>Total HT</th><th>État</th><th></th></tr></thead><tbody>
+          ${l.map(c => `<tr${c.id === admin.cmdOuverte ? ' class="is-sel"' : ''}><td><strong>${esc(c.numero)}</strong></td><td><small>${new Date(c.cree_le).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</small></td>
+            <td>${esc(c.societe || '')}<br><small>${esc(c.num_client)} · ${esc(c.categorie || '')}</small></td><td><small>${esc(c.libelle || c.panier || '')}<br>${(c.lignes || []).length} ligne${(c.lignes || []).length > 1 ? 's' : ''}</small></td>
+            <td><small>${c.date_livraison ? fmtJour(c.date_livraison) : 'à confirmer'}${c.heure_min ? `<br>${esc(c.heure_min)}–${esc(c.heure_max || '')}` : ''}${c.hayon != null ? ` · hayon ${c.hayon ? 'oui' : 'non'}` : ''}</small></td>
+            <td><strong>${prix(+c.total_ht)}</strong></td>
+            <td><select data-boc="cmd-statut" data-arg="${esc(c.id)}">${Object.entries(STATUTS_CMD).map(([k, v]) => `<option value="${k}" ${c.statut === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${c.exporte_le ? '<br><small>exportée</small>' : ''}</td>
+            <td><button type="button" class="bo-link" data-bo="cmd-ouvrir" data-arg="${esc(c.id)}">${c.id === admin.cmdOuverte ? 'Fermer' : 'Détail'}</button></td></tr>`).join('')}
+        </tbody></table></div>` : `<p class="bo-hint">Aucune commande${admin.cmdFiltre && admin.cmdFiltre !== 'toutes' ? ' dans cet état' : ' pour l\'instant'}.</p>`}
+        ${ouv ? `<div class="panel" style="margin-top:14px"><h3 class="bo-h3">Commande ${esc(ouv.numero)} · ${esc(ouv.societe || ouv.num_client)}</h3>
+          <p class="bo-hint">Passée par ${esc(ouv.email || '—')}${ouv.commentaire ? ` · Commentaire : ${esc(ouv.commentaire)}` : ''}</p>
+          <div class="table-wrap"><table class="table"><thead><tr><th>Réf.</th><th>Désignation</th><th>Qté</th><th>Pièces</th><th>PU HT</th><th>Total HT</th></tr></thead><tbody>
+          ${(ouv.lignes || []).map(x => `<tr><td>${esc(x.ref)}</td><td>${esc(x.designation || '')}</td><td>${x.qte} ${libType(x.type)}</td><td>${x.pieces != null ? fmtNb(x.pieces) : '—'}</td><td>${x.pu_ht != null ? prix(+x.pu_ht) : 'à confirmer'}</td><td>${x.total_ht != null ? prix(+x.total_ht) : '—'}</td></tr>`).join('')}
+          </tbody></table></div></div>` : ''}
+      </div>
+      <div class="panel">
+        <h2 class="bo-h2">Qui est prévenu à chaque commande ?</h2>
+        <p class="bo-hint">Adresses de l'équipe (ADV, commerciaux) qui reçoivent un e-mail à chaque nouvelle commande, séparées par des virgules. Le client reçoit aussi une confirmation. Envoi depuis le Gmail configuré pour les offres.</p>
+        <div class="bo-inline"><input type="text" id="cmd-notif" value="${esc(admin.cmdNotif || '')}" placeholder="adv@jonas-france.com, commercial@jonas-france.com"><button type="button" class="btn btn--sm btn--black" data-bo="cmd-notif">💾 Enregistrer</button></div>
+      </div>`;
+  }
+  async function exporterCommandesErp() {
+    const l = (admin.commandes || []).filter(c => admin.cmdFiltre && admin.cmdFiltre !== 'toutes' ? true : c.statut === 'nouvelle');
+    if (!l.length) return toast('Aucune commande à exporter');
+    const lignes = [['N° commande', 'Date commande', 'N° client', 'Société', 'Groupe', 'Date livraison', 'Heure min', 'Heure max', 'Hayon', 'Référence', 'EAN', 'Désignation', 'Unité', 'Quantité', 'Pièces', 'PU HT (€)', 'Total HT (€)']];
+    l.forEach(c => (c.lignes || []).forEach(x => lignes.push([c.numero, new Date(c.cree_le).toLocaleDateString('fr-FR'), c.num_client, c.societe || '', c.categorie || '',
+      c.date_livraison ? fmtJour(c.date_livraison) : 'à confirmer', c.heure_min || '', c.heure_max || '', c.hayon == null ? '' : c.hayon ? 'oui' : 'non',
+      x.ref, x.ean || '', x.designation || '', libType(x.type), x.qte, x.pieces ?? '', x.pu_ht ?? '', x.total_ht ?? ''])));
+    exporterExcel(`Commandes_web_${dateFichier()}.xlsx`, [{ nom: 'Commandes', titre: `Commandes web à saisir (${l.length})`, lignes, largeurs: [12, 11, 10, 26, 8, 12, 8, 8, 7, 14, 15, 40, 8, 8, 9, 10, 12],
+      formats: { 'PU HT (€)': '#,##0.00 €', 'Total HT (€)': '#,##0.00 €' } }]);
+    if (admin.session) {
+      const sb = await supabaseAdmin();
+      await sb.from('site_commandes').update({ exporte_le: new Date().toISOString() }).in('id', l.map(c => c.id));
+      l.forEach(c => { c.exporte_le = new Date().toISOString(); });
+    }
+  }
   async function chargerOffresAdmin() {
     admin.offresChargees = true;
     if (!admin.session) { admin.offres = Object.values(pres.offresLocales || {}); return rendreAdmin(); }
@@ -4802,6 +4883,14 @@
       case 'mv-grille': bo.mvGrille = el.value; admin.mvRapport = ''; break;
       case 'mv-remplacer': bo.mvRemplacer = el.checked; return;
       case 'cpt-remplacer': bo.cptRemplacer = el.checked; return;
+      case 'cmd-filtre': admin.cmdFiltre = el.value; admin.commandesChargees = false; rendreAdmin(); return;
+      case 'cmd-statut': {
+        const c = (admin.commandes || []).find(x => x.id === arg); if (!c) return;
+        c.statut = el.value;
+        if (admin.session) supabaseAdmin().then(sb => sb.from('site_commandes').update({ statut: el.value, traite_par: admin.email || null, traite_le: new Date().toISOString() }).eq('id', arg))
+          .then(({ error }) => toast(error ? 'Erreur : ' + error.message : `${c.numero} : ${STATUTS_CMD[el.value]}`));
+        return;
+      }
       case 'of': bo.offre[arg] = el.value; return;
       case 'of-cat': { const l = new Set(bo.offre.categories); el.checked ? l.add(el.value) : l.delete(el.value); bo.offre.categories = [...l]; compterDestinataires(); break; }
       case 'of-qte': bo.offre.lignes[+arg].qte = Math.max(1, +el.value || 1); return;
@@ -6249,6 +6338,7 @@
     const g = params.get('g'), c = params.get('c'), add = params.get('add'), tout = params.get('tout') === '1';
     const o = await rpcPublic('offre_publique', { p_id: id, p_groupe: g });
     if (c) rpcPublic('offre_clic', { p_id: id, p_client: c });
+    try { localStorage.setItem('jonas-offre-source', JSON.stringify({ id, le: Date.now() })); } catch { /* facultatif */ }
     if (!o) return pageIntrouvable();
     if (o.expiree) { app.innerHTML = `<div class="container offre"><div class="empty"><strong>Cette offre est terminée</strong>« ${esc(o.titre)} » n'est plus valable. Découvrez nos nouveautés sur le site.</div></div>`; return; }
     const connecte = !prixMasques();
@@ -6532,26 +6622,42 @@
       inconnu: `<p class="cli-login__alerte">Vous êtes connecté avec <strong>${esc(compte.email || '')}</strong>, mais cette adresse n'est reliée à aucun compte client Jonas. Demandez à votre commercial de l'enregistrer, puis reconnectez-vous.</p>`,
       bloque: '<p class="cli-login__alerte">Votre compte est suspendu. Contactez votre commercial Jonas.</p>'
     }[compte.etat] || '';
+    // Entrée du site : visuel à gauche, carte de connexion à droite (empilés sur téléphone)
     app.innerHTML = `
-      <div class="container">
-        <div class="cli-login">
-          <h1>Espace professionnel</h1>
-          <p>Le catalogue Jonas est réservé à nos clients. Connectez-vous pour voir <strong>les produits, vos prix</strong>, vos commandes et piloter votre activité.</p>
-          ${msg}
-          ${compte.etat === 'anonyme' ? `
-          ${estNatif() ? '' : `<button type="button" class="btn btn--black cli-login__google" id="cli-google"><span aria-hidden="true">G</span> Continuer avec Google</button>
-          <div class="cli-login__ou"><span>ou</span></div>`}
-          <form id="cli-email" class="cli-login__form">
-            <label for="cli-email-adr">E-mail, n° client ou identifiant</label>
-            <input id="cli-email-adr" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="vous@magasin.fr ou n° client">
-            <button type="submit" class="btn btn--red">Recevoir mon lien de connexion</button>
-          </form>
-          <p class="cli-login__aide">Le lien est envoyé à l'adresse e-mail enregistrée chez Jonas pour votre compte. Pas de mot de passe à retenir.</p>`
-          : '<button type="button" class="btn btn--outline" id="cli-deconnexion">Se déconnecter</button>'}
+      <div class="cnx-page">
+        <div class="cnx">
+          <div class="cnx__visuel">
+            <img src="images/selections/nouveautes.jpg" alt="" loading="eager">
+            <div class="cnx__voile"></div>
+            <div class="cnx__accroche">
+              <span class="cnx__marque">JONAS <small>INTERNATIONAL</small></span>
+              <h2>Commandez <br>plus vite.</h2>
+              <p>Votre catalogue, vos prix et le stock en direct, au même endroit.</p>
+              <div class="cnx__points"><i class="is-on"></i><i></i><i></i></div>
+            </div>
+          </div>
+          <div class="cnx__carte cli-login">
+            <img class="cnx__logo" src="images/logo/logo-jonas-noir.png" alt="JONAS International">
+            <h1>Bon retour</h1>
+            <p class="cnx__sous">Connectez-vous à votre espace professionnel</p>
+            ${msg}
+            ${compte.etat === 'anonyme' ? `
+            ${estNatif() ? '' : `<button type="button" class="cnx__social" id="cli-google"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continuer avec Google</button>
+            <div class="cnx__ou"><span>ou avec votre identifiant</span></div>`}
+            <form id="cli-email" class="cli-login__form cnx__form">
+              <label for="cli-email-adr" class="sr-only">E-mail, n° client ou identifiant</label>
+              <div class="cnx__champ"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M3 6.5h18v11H3z M3.5 7l8.5 6.5L20.5 7"/></svg>
+                <input id="cli-email-adr" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="E-mail, n° client ou identifiant"></div>
+              <button type="submit" class="cnx__btn">Recevoir mon code de connexion <span aria-hidden="true">→</span></button>
+            </form>
+            <p class="cli-login__aide cnx__aide">🔒 Pas de mot de passe : un code à 6 chiffres est envoyé à l'adresse enregistrée chez Jonas.</p>`
+            : '<button type="button" class="cnx__social" id="cli-deconnexion">Se déconnecter</button>'}
+            <p class="cnx__pied">Pas encore client ? <a href="#/adhesion">Ouvrir un compte pro</a></p>
+          </div>
         </div>
-        <div class="cli-adhesion">
-          <div><strong>Pas encore client Jonas ?</strong><span>Importateur discount depuis 1980 : plus de 6 000 références, prix colis, palette et conteneur. Réservé aux professionnels.</span></div>
-          <a href="#/adhesion" class="btn btn--red">Demander l'ouverture d'un compte</a>
+        <div class="cnx__pour">
+          <span class="cnx__pour-titre">Idéal pour</span>
+          <span>🛒 Réassort colis</span><span>🚚 Truck Pal</span><span>📦 Palette Import</span><span>🏭 Direct Usine</span>
         </div>
       </div>`;
     $('#cli-deconnexion')?.addEventListener('click', deconnexionClient);
@@ -6853,7 +6959,7 @@
       const m = e.target.closest('[data-pdate-min]');
       if (m) { const k = m.dataset.pdateMin; datesLivraison.set(k, dateMinPanier(k)); sauverPanier(); rendreTiroir(); }
     });
-    $('#checkout-btn').addEventListener('click', () => {
+    $('#checkout-btn').addEventListener('click', async () => {
       const g = paniersListe().find(x => x.cle === panierActif); if (!g) return;
       if (g.cif && !g.pret) { toast(`Minimum 1 conteneur 40' HC : encore ${g.cap - g.palettes} palettes`); return; }
       if (g.truck && g.palettes < g.cap) { toast(`Minimum 1 camion mixte : encore ${g.cap - g.palettes} palettes`); return; }
@@ -6862,13 +6968,33 @@
       if (g.min && !g.date) { toast('Validez d\'abord votre date de livraison'); return; }
       if (!g.creneau.heures) { toast('Indiquez l\'heure minimale et l\'heure maximale de livraison'); return; }
       if (!g.creneau.hayonOk) { toast('Indiquez si un hayon est nécessaire'); return; }
-      // À brancher : envoi du panier à l'ERP / au commercial (lignes, date g.date, créneau g.creneau.debut–fin, hayon g.creneau.hayon).
+      // Enregistrement de la commande (Supabase : prix recalculés côté serveur, franco vérifié)
+      const btn = $('#checkout-btn'); if (btn.dataset.envoi) return;
+      btn.dataset.envoi = '1'; const ancien = btn.textContent; btn.textContent = 'Envoi de la commande…'; btn.disabled = true;
+      const titre = titrePanier(g.cle);
+      let numero = null, erreur = null;
+      try {
+        if (compte.etat === 'connecte' && compte.jeton) {
+          const r = await fetch(CONFIG.supabase.url + '/rest/v1/rpc/passer_commande', { method: 'POST', cache: 'no-store',
+            headers: { apikey: CONFIG.supabase.cle, Authorization: 'Bearer ' + compte.jeton, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ p_panier: g.cle, p_libelle: titre, p_date: g.date || null,
+              p_heure_min: g.creneau.debut || null, p_heure_max: g.creneau.fin || null,
+              p_hayon: typeof g.creneau.hayon === 'boolean' ? g.creneau.hayon : null,
+              p_lignes: g.lignes.map(([cle, qte]) => { const [ref, type] = cle.split('|'); return { ref, type, qte }; }),
+              p_offre: (() => { try { return JSON.parse(localStorage.getItem('jonas-offre-source') || 'null')?.id || null; } catch { return null; } })() }) });
+          const j = await r.json().catch(() => ({}));
+          if (r.ok && j?.numero) { numero = j.numero; avertirCommande(j.id); }
+          else erreur = j?.message || 'Commande non enregistrée, réessayez.';
+        } else if (apercuClient() || apercuSansConnexion()) numero = 'APERÇU';
+        else erreur = 'Connectez-vous pour passer commande.';
+      } catch { erreur = 'Connexion impossible : commande non envoyée, réessayez.'; }
+      delete btn.dataset.envoi; btn.textContent = ancien; btn.disabled = false;
+      if (erreur) { toast(erreur); return; }
       g.lignes.forEach(([cle]) => panier.delete(cle));
       datesLivraison.delete(g.cle); creneaux.delete(g.cle);
-      const titre = titrePanier(g.cle);
       majPanier();
       if (!panier.size) fermerTiroir(); else rendreTiroir();
-      toast(`${titre} transmis à votre commercial${g.date ? ' · livraison le ' + fmtDateArr(g.date) : ''} · ${libelleCreneau(g.creneau)}`);
+      toast(`✅ Commande ${numero} enregistrée · ${titre}${g.date ? ' · livraison le ' + fmtDateArr(g.date) : ''} · ${libelleCreneau(g.creneau)}`);
     });
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
