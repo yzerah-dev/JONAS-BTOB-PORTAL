@@ -62,15 +62,20 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   const F = "'Helvetica Neue',Helvetica,Arial,sans-serif";
   const R = "#D50F25", N = "#141414", G = "#6E6E73", L = "#E8E8E6", FOND = "#F4F4F2", ROSE = "#FCEBED";
 
-  let total = 0, pcsTot = 0, caPvp = 0, coutPvp = 0;
+  let total = 0, pcsTot = 0, caPvp = 0, coutPvp = 0, revente = 0;
   const infos = o.lignes.map((l) => {
     const p = prix[l.ref], v = pvp[l.ref] || l.pvc || 0, u = puL(l, p), n = piecesL(l);
     const m = p && v ? ((v / (1 + TVA) - p) / (v / (1 + TVA))) * 100 : null;
-    if (panier && u != null && n) { total += u * n; pcsTot += n; }
+    if (panier && u != null && n) { total += u * n; pcsTot += n; if (v) revente += (v / (1 + TVA)) * n; }
     if (v && u != null) { const q = panier ? n : 1; caPvp += (v / (1 + TVA)) * q; coutPvp += u * q; }
     return { l, p, v, u, n, m };
   });
   const margeMoy = caPvp ? ((caPvp - coutPvp) / caPvp) * 100 : null;
+  // Bénéfice estimé si tout le panier est revendu au prix conseillé (lignes avec PVP)
+  const coutAvecPvp = infos.reduce((t, x) => t + (panier && x.v && x.u != null ? x.u * x.n : 0), 0);
+  const benef = revente - coutAvecPvp;
+  const arrondi = (x: number) => Math.round(x).toLocaleString("fr-FR").replace(/\s/g, "&nbsp;") + "&nbsp;€";
+  const coef = (p?: number, v?: number) => p && v ? (v / p).toLocaleString("fr-FR", { maximumFractionDigits: 2, minimumFractionDigits: 2 }) : "";
   const pct = (x: number) => `${x.toLocaleString("fr-FR", { maximumFractionDigits: 0 })}&nbsp;%`;
   const gain = (p?: number, v?: number) => p && v && v / (1 + TVA) > p ? euro(v / (1 + TVA) - p) : "";
   const montant = (x: number) => euro(x).replace(/ /g, "&nbsp;");
@@ -88,8 +93,8 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
       <div style="font:800 ${t > 30 ? 10 : 8}px ${F};color:#ffffff;letter-spacing:.14em;white-space:nowrap">VOTRE PRIX</div>
       <div style="white-space:nowrap;padding-top:2px">${gros(p, t, "#ffffff")}</div>
       <div style="font:700 ${t > 30 ? 10 : 8}px ${F};color:#FFD3D8;letter-spacing:.06em">HT · LA PIÈCE</div></td></tr></table>`;
-  const pastilleMarge = (m: number | null, t = 12) => gsa && m != null && m > 0
-    ? `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${N}" style="background-color:${N};padding:5px 9px;font:800 ${t}px ${F};color:#ffffff;letter-spacing:.06em;white-space:nowrap">MARGE ${pct(m)}</td></tr></table>` : "";
+  const pastilleMarge = (m: number | null, t = 12, c = "") => gsa && m != null && m > 0
+    ? `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${N}" style="background-color:${N};padding:5px 9px;font:800 ${t}px ${F};color:#ffffff;letter-spacing:.06em;white-space:nowrap">MARGE ${pct(m)}</td>${c ? `<td bgcolor="${R}" style="background-color:${R};padding:5px 9px;font:800 ${t}px ${F};color:#ffffff;letter-spacing:.06em;white-space:nowrap">COEF ×${c}</td>` : ""}</tr></table>` : "";
   const ligneStock = (ref: string) => stock.has(ref) ? `<span style="color:${R};font-weight:800">●</span> En stock France` : "";
   const blocPanier = (l: Ligne, u: number | null, n: number, petit = false) => panier && petit
     ? `<div style="border-top:1px solid ${L};padding-top:10px;font:11px ${F};color:${G}"><b style="font:800 13px ${F};color:${N}">${qteL(l)} ${l.type === "palette" ? "pal" : "colis"}</b> · ${nb(n)} pcs<br><b style="font:800 13px ${F};color:${N};white-space:nowrap">${u != null && n ? montant(u * n) + " HT" : "—"}</b></div>`
@@ -104,7 +109,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
     <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:0">
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr><td style="padding:22px 24px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-          <td style="font:800 11px ${F};color:${R};letter-spacing:.18em">LE PRODUIT STAR</td><td align="right">${pastilleMarge(m)}</td></tr></table></td></tr>
+          <td style="font:800 11px ${F};color:${R};letter-spacing:.18em">LE PRODUIT STAR</td><td align="right">${pastilleMarge(m, 12, coef(p, v))}</td></tr></table></td></tr>
         <tr><td align="center" style="padding:14px 24px 6px"><img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="420" style="width:100%;max-width:420px;height:auto;border:0;display:block"></td></tr>
         <tr><td style="padding:10px 24px 0">
           <div style="font:800 22px/1.2 ${F};color:${N};letter-spacing:-.01em">${esc(l.designation || l.ref)}</div>
@@ -129,7 +134,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
         </td></tr>
         <tr><td style="padding:12px 12px 0">${v ? etiquette(v, 32) : ""}</td></tr>
         <tr><td style="padding:6px 12px 0">${p ? prixPro(p, 20) : `<b style="font:800 12px ${F}">Prix sur demande</b>`}</td></tr>
-        ${gsa && gain(p, v) ? `<tr><td style="padding:8px 12px 0;font:800 11px ${F};color:${R}">+ ${gain(p, v)} / pièce</td></tr>` : ""}
+        ${gsa && gain(p, v) ? `<tr><td style="padding:8px 12px 0;font:800 11px ${F};color:${R}">+ ${gain(p, v)} / pièce<br><span style="color:${N}">Coef ×${coef(p, v)}</span></td></tr>` : ""}
         <tr><td style="padding:${panier ? "6px" : "12px"} 12px 14px">${panier ? blocPanier(l, u, n, true) : bouton(lien(`&add=${encodeURIComponent(l.ref)}`), "Ajouter", R, true)}</td></tr>
       </table></td>`; };
 
@@ -141,7 +146,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
 
   const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.titre)}</title></head>
 <body style="margin:0;padding:0;background-color:${FOND}">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">${panier && total ? `Votre panier de ${euro(total)} HT est prêt : commandez-le en un clic.` : esc(o.intro || o.titre)}${gsa && margeMoy && margeMoy > 0 ? ` ${margeMoy.toFixed(0)} % de marge${panier ? " moyenne" : ""} au prix conseillé.` : ""}</div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${panier && gsa && benef > 0 ? `Investissez ${euro(total)}, revendez ${euro(revente)} HT : +${euro(benef)} de marge.` : panier && total ? `Votre panier de ${euro(total)} HT est prêt : commandez-le en un clic.` : esc(o.intro || o.titre)}${gsa && margeMoy && margeMoy > 0 ? ` ${margeMoy.toFixed(0)} % de marge${panier ? " moyenne" : ""} au prix conseillé.` : ""}</div>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${FOND}" style="background-color:${FOND}"><tr><td align="center" style="padding:0 0 28px">
 <table width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
 
@@ -152,19 +157,29 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
     <td align="right" style="font:700 12px ${F}"><a href="${esc(site)}" style="color:${N};text-decoration:none">Espace pro&nbsp;<span style="color:${R}">→</span></a></td>
   </tr></table></td></tr>
 
-  <tr><td bgcolor="${R}" style="background-color:${R};padding:30px 24px 28px">
-    <div style="font:800 11px ${F};color:#FFD3D8;letter-spacing:.2em">${panier ? "PRÉPARÉ POUR VOUS" : "LA SÉLECTION JONAS"}</div>
-    <h1 style="margin:8px 0 10px;font:900 32px/1.05 ${F};color:#ffffff;letter-spacing:-.02em">${esc(o.titre)}</h1>
+  <tr><td bgcolor="${R}" style="background-color:${R};padding:28px 24px 26px">
+    <div style="font:800 11px ${F};color:#FFD3D8;letter-spacing:.2em">${panier ? "VOTRE PANIER · PRÉPARÉ PAR JONAS" : "LA SÉLECTION JONAS"}</div>
+    ${panier && gsa && benef > 0
+      ? `<h1 style="margin:10px 0 6px;font:900 30px/1.08 ${F};color:#ffffff;letter-spacing:-.02em">Investissez ${arrondi(total)}.<br>Revendez ${arrondi(revente)}.</h1>
+    <p style="margin:0 0 18px;font:14px ${F};color:#FFE6E9">${esc(o.titre)}${d.societe ? ` · pour ${esc(d.societe)}` : ""} · montants HT</p>
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;margin:0 0 18px"><tr>
+      <td style="padding:16px 18px"><div style="font:800 10px ${F};color:${N};letter-spacing:.16em">VOTRE BÉNÉFICE ESTIMÉ</div>
+        <div style="font:900 46px/1 ${F};color:${R};letter-spacing:-.03em;white-space:nowrap;padding-top:4px">+${arrondi(benef)}<span style="font:800 14px ${F}"> HT</span></div>
+        <div style="font:11px ${F};color:${G};padding-top:4px">en revendant ce panier au prix conseillé · marge moyenne ${pct(margeMoy || 0)}</div></td>
+    </tr></table>`
+      : `<h1 style="margin:8px 0 10px;font:900 32px/1.05 ${F};color:#ffffff;letter-spacing:-.02em">${esc(o.titre)}</h1>
     ${d.societe ? `<p style="margin:0 0 4px;font:700 14px ${F};color:#ffffff">Bonjour ${esc(d.societe)},</p>` : ""}
-    ${o.intro ? `<p style="margin:0 0 20px;font:15px/1.5 ${F};color:#FFE6E9">${esc(o.intro).replace(/\n/g, "<br>")}</p>` : ""}
-    ${(panier && total) || (gsa && margeMoy && margeMoy > 0) ? `<table cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px"><tr>
-      ${panier && total ? chiffre("TOTAL", `${montant(total)}<span style="font:800 12px ${F}"> HT</span>`, `${o.lignes.length} produit${o.lignes.length > 1 ? "s" : ""} · ${nb(pcsTot)} pcs`) : ""}
-      ${gsa && margeMoy && margeMoy > 0 ? chiffre(panier ? "MARGE MOYENNE" : "MARGE", pct(margeMoy), "au prix conseillé") : ""}
-    </tr></table>` : ""}
+    ${panier && total ? `<p style="margin:0 0 16px;font:900 24px ${F};color:#ffffff">${montant(total)}<span style="font:800 12px ${F}"> HT</span></p>` : ""}`}
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px"><tr>
+      ${infos.slice(0, 4).map((x) => `<td width="25%" style="padding:0 3px"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff"><tr><td align="center" style="padding:6px"><img src="${esc(abs(x.l.photo))}" alt="" width="120" style="width:100%;max-width:120px;height:auto;border:0;display:block"></td></tr></table></td>`).join("")}
+      ${infos.length < 4 ? `<td width="${(4 - Math.min(4, infos.length)) * 25}%"></td>` : ""}
+    </tr></table>
+    ${o.intro ? `<p style="margin:0 0 18px;font:14px/1.5 ${F};color:#FFE6E9">${esc(o.intro).replace(/\n/g, "<br>")}</p>` : ""}
     <table cellpadding="0" cellspacing="0" border="0"><tr>
       <td style="padding:0 10px 0 0">${boutonBlanc(lien("&tout=1"), panier ? "Commander&nbsp;→" : "Tout ajouter&nbsp;→")}</td>
       ${panier ? `<td>${boutonContour(lien("&modifier=1"), "Modifier")}</td>` : ""}
     </tr></table>
+    ${panier && total && gsa && benef > 0 ? `<p style="margin:12px 0 0;font:12px ${F};color:#FFD3D8">${o.lignes.length} produits · ${nb(pcsTot)} pcs · total ${montant(total)} HT</p>` : ""}
   </td></tr>
 
   ${vedette ? star(vedette) : ""}
@@ -173,8 +188,8 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   <tr><td style="padding:0 6px"><table width="100%" cellpadding="0" cellspacing="0" border="0">${grille}</table></td></tr>` : ""}
 
   <tr><td style="padding:16px 12px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${R}" style="background-color:${R}"><tr><td align="center" style="padding:28px 22px">
-    <div style="font:900 22px/1.2 ${F};color:#ffffff;letter-spacing:-.01em">${panier ? (total ? `Votre panier de ${montant(total)} HT est prêt` : "Votre panier est prêt") : "Profitez-en avant la fin de l'offre"}</div>
-    <div style="font:14px ${F};color:#FFE6E9;margin:6px 0 18px">${panier ? "Un clic, et il vous attend dans votre espace. Il ne reste qu'à choisir la date de livraison." : "Les produits arrivent dans votre panier, prêts à commander."}</div>
+    <div style="font:900 22px/1.2 ${F};color:#ffffff;letter-spacing:-.01em">${panier ? (gsa && benef > 0 ? `+${arrondi(benef)} de marge vous attendent` : total ? `Votre panier de ${montant(total)} HT est prêt` : "Votre panier est prêt") : "Profitez-en avant la fin de l'offre"}</div>
+    <div style="font:14px ${F};color:#FFE6E9;margin:6px 0 18px">${panier ? `Un clic, et votre panier de ${montant(total)} HT vous attend dans votre espace. Il ne reste qu'à choisir la date de livraison.` : "Les produits arrivent dans votre panier, prêts à commander."}</div>
     <table cellpadding="0" cellspacing="0" border="0" align="center"><tr><td>${boutonBlanc(lien("&tout=1"), panier ? "Commander ce panier →" : "Tout ajouter au panier →")}</td></tr></table>
   </td></tr></table></td></tr>
 
