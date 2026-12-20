@@ -19,7 +19,7 @@ async function signature(texte: string) {
 }
 
 type Ligne = { ref: string; type?: string; qte?: number; designation?: string; photo?: string; pieces?: number; pieces_palette?: number; pvc?: number };
-type Offre = { id: string; titre: string; intro: string | null; categories: string[]; lignes: Ligne[]; valide_jusqu: string | null; site_url: string | null; mode?: string; colonnes?: number };
+type Offre = { id: string; titre: string; intro: string | null; categories: string[]; lignes: Ligne[]; valide_jusqu: string | null; site_url: string | null; mode?: string; colonnes?: number; accroche?: string | null };
 
 async function prixGroupe(categorie: string, refs: string[]) {
   const { data } = await service.from("lea_prix").select("reference, pv_ht").eq("categorie", categorie).in("reference", refs);
@@ -146,7 +146,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
 
   const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.titre)}</title></head>
 <body style="margin:0;padding:0;background-color:${FOND}">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">${panier && gsa && benef > 0 ? `Investissez ${euro(total)}, revendez ${euro(revente)} HT : +${euro(benef)} de marge.` : panier && total ? `Votre panier de ${euro(total)} HT est prêt : commandez-le en un clic.` : esc(o.intro || o.titre)}${gsa && margeMoy && margeMoy > 0 ? ` ${margeMoy.toFixed(0)} % de marge${panier ? " moyenne" : ""} au prix conseillé.` : ""}</div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${o.accroche ? esc(o.accroche) + " " : ""}${panier && gsa && benef > 0 ? `Investissez ${euro(total)}, revendez ${euro(revente)} HT : +${euro(benef)} de marge.` : panier && total ? `Votre panier de ${euro(total)} HT est prêt : commandez-le en un clic.` : esc(o.intro || o.titre)}${gsa && margeMoy && margeMoy > 0 ? ` ${margeMoy.toFixed(0)} % de marge${panier ? " moyenne" : ""} au prix conseillé.` : ""}</div>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${FOND}" style="background-color:${FOND}"><tr><td align="center" style="padding:0 0 28px">
 <table width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
 
@@ -158,6 +158,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   </tr></table></td></tr>
 
   <tr><td bgcolor="${R}" style="background-color:${R};padding:28px 24px 26px">
+    ${o.accroche ? `<p style="margin:0 0 18px;padding:0 0 18px;border-bottom:2px solid #F0606F;font:800 21px/1.3 ${F};color:#ffffff;letter-spacing:-.01em">${esc(o.accroche)}</p>` : ""}
     <div style="font:800 11px ${F};color:#FFD3D8;letter-spacing:.2em">${panier ? "VOTRE PANIER · PRÉPARÉ PAR JONAS" : "LA SÉLECTION JONAS"}</div>
     ${panier && gsa && benef > 0
       ? `<h1 style="margin:10px 0 6px;font:900 30px/1.08 ${F};color:#ffffff;letter-spacing:-.02em">Investissez ${arrondi(total)}.<br>Revendez ${arrondi(revente)}.</h1>

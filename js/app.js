@@ -4106,7 +4106,7 @@
     </div>`;
   }
   /* ---------- Admin : offres par e-mail (campagnes vers les groupes de clients) ---------- */
-  const offreVide = () => ({ id: null, titre: '', intro: '', categories: [], lignes: [], valide_jusqu: '', mode: 'offre' });
+  const offreVide = () => ({ id: null, titre: '', accroche: '', intro: '', categories: [], lignes: [], valide_jusqu: '', mode: 'offre' });
   async function chargerOffresAdmin() {
     admin.offresChargees = true;
     if (!admin.session) { admin.offres = Object.values(pres.offresLocales || {}); return rendreAdmin(); }
@@ -4136,6 +4136,7 @@
           <p class="bo-hint">L'e-mail part de votre Gmail. Chaque client y voit <strong>les prix de son groupe</strong> ; « Ajouter au panier » ouvre le site avec le produit au panier, prêt à valider. Sans connexion, la page de l'offre montre les prix et garde les produits jusqu'à la connexion.</p>
           <div class="bo-grid2">
             <label class="bo-field bo-field--large">Titre (objet de l'e-mail)<input type="text" data-boc="of" data-arg="titre" value="${esc(o.titre)}" placeholder="ex. Arrivage Noël : -20 % sur la déco"></label>
+            <label class="bo-field bo-field--large">Phrase d'accroche <small>(en grand, tout en haut de l'e-mail : elle doit déclencher l'achat)</small><textarea rows="2" data-boc="of" data-arg="accroche" placeholder="ex. Les premiers froids arrivent : vos clients vont chercher bonnets et parapluies. Soyez en rayon avant vos concurrents.">${esc(o.accroche || '')}</textarea></label>
             <label class="bo-field bo-field--large">Message<textarea rows="3" data-boc="of" data-arg="intro" placeholder="Quelques lignes pour présenter l'offre">${esc(o.intro || '')}</textarea></label>
             <label class="bo-field">Valable jusqu'au<input type="date" data-boc="of" data-arg="valide_jusqu" value="${esc(o.valide_jusqu || '')}"></label>
           </div>
@@ -4192,7 +4193,7 @@
   async function enregistrerOffre() {
     const o = bo.offre;
     if (!o.titre.trim()) throw new Error('Titre obligatoire');
-    const ligne = { titre: o.titre.trim(), intro: o.intro || null, categories: o.categories, lignes: o.lignes, valide_jusqu: o.valide_jusqu || null, mode: o.mode === 'panier' ? 'panier' : 'offre',
+    const ligne = { titre: o.titre.trim(), accroche: (o.accroche || '').trim() || null, intro: o.intro || null, categories: o.categories, lignes: o.lignes, valide_jusqu: o.valide_jusqu || null, mode: o.mode === 'panier' ? 'panier' : 'offre',
       site_url: location.origin + location.pathname.replace(/[^/]*$/, ''), cree_par: admin.email || null };
     if (!admin.session) { o.id = o.id || crypto.randomUUID(); pres.offresLocales = { ...(pres.offresLocales || {}), [o.id]: { ...o, ...ligne, id: o.id, statut: 'brouillon', cree_le: new Date().toISOString() } }; admin.offres = Object.values(pres.offresLocales); return; }
     const sb = await supabaseAdmin();
