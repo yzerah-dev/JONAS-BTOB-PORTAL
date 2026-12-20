@@ -65,7 +65,10 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   const desinscription = `${site}/#/desinscription?o=${o.id}&c=${encodeURIComponent(d.num_client)}&k=${k}`;
   const validite = o.valide_jusqu ? new Date(o.valide_jusqu + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : "";
   const F = "'Helvetica Neue',Helvetica,Arial,sans-serif";
-  const R = "#D50F25", N = "#141414", G = "#6E6E73", L = "#E8E8E6", FOND = "#F4F4F2", ROSE = "#FCEBED";
+  const R = "#D50F25", N = "#141414", G = "#6E6E73", L = "#E8E8E6", FOND = "#F4F4F2", ROSE = "#FCEBED", J = "#FFD200";
+  // Jours restants avant la fin de l'offre (compte à rebours)
+  const jours = o.valide_jusqu ? Math.ceil((new Date(o.valide_jusqu + "T23:59:59").getTime() - Date.now()) / 864e5) : null;
+  const rebours = jours != null && jours >= 0 ? (jours <= 1 ? "DERNIER JOUR" : `PLUS QUE ${jours} JOURS`) : "";
 
   let total = 0, pcsTot = 0, caPvp = 0, coutPvp = 0;
   const infos = o.lignes.map((l) => {
@@ -97,7 +100,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
       <div style="white-space:nowrap;padding-top:2px">${gros(p, t, "#ffffff")}</div>
       <div style="font:700 ${t > 30 ? 10 : 8}px ${F};color:#FFD3D8;letter-spacing:.06em">HT · LA PIÈCE</div></td></tr></table>`;
   const pastilleMarge = (m: number | null, t = 12, c = "") => gsa && m != null && m > 0
-    ? `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${N}" style="background-color:${N};padding:5px 9px;font:800 ${t}px ${F};color:#ffffff;letter-spacing:.06em;white-space:nowrap">MARGE ${pct(m)}</td>${c ? `<td bgcolor="${R}" style="background-color:${R};padding:5px 9px;font:800 ${t}px ${F};color:#ffffff;letter-spacing:.06em;white-space:nowrap">COEF ×${c}</td>` : ""}</tr></table>` : "";
+    ? `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${J}" style="background-color:${J};padding:5px 9px;font:900 ${t}px ${F};color:${N};letter-spacing:.06em;white-space:nowrap">MARGE ${pct(m)}</td>${c ? `<td bgcolor="${R}" style="background-color:${R};padding:5px 9px;font:800 ${t}px ${F};color:#ffffff;letter-spacing:.06em;white-space:nowrap">COEF ×${c}</td>` : ""}</tr></table>` : "";
   const ligneStock = (ref: string) => stock.has(ref) ? `<span style="color:${R};font-weight:800">●</span> En stock France` : "";
   const blocPanier = (l: Ligne, u: number | null, n: number, petit = false) => panier && petit
     ? `<div style="border-top:1px solid ${L};padding-top:10px;font:11px ${F};color:${G}"><b style="font:800 13px ${F};color:${N}">${qteL(l)} ${l.type === "palette" ? "pal" : "colis"}</b> · ${nb(n)} pcs<br><b style="font:800 13px ${F};color:${N};white-space:nowrap">${u != null && n ? montant(u * n) + " HT" : "—"}</b></div>`
@@ -112,7 +115,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
     <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:0">
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr><td style="padding:22px 24px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-          <td style="font:800 11px ${F};color:${R};letter-spacing:.18em">LE PRODUIT STAR</td><td align="right">${pastilleMarge(m, 12)}</td></tr></table></td></tr>
+          <td><table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${N}" style="background-color:${N};padding:5px 9px;font:900 11px ${F};color:${J};letter-spacing:.16em;white-space:nowrap">★ LE PRODUIT STAR</td></tr></table></td><td align="right">${pastilleMarge(m, 12)}</td></tr></table></td></tr>
         <tr><td align="center" style="padding:10px 16px 4px"><img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="500" style="width:100%;max-width:500px;height:auto;border:0;display:block"></td></tr>
         <tr><td style="padding:10px 24px 0">
           <div style="font:900 24px/1.15 ${F};color:${N};letter-spacing:-.01em">${esc(l.designation || l.ref)}</div>
@@ -152,7 +155,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
 <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${FOND}" style="background-color:${FOND}"><tr><td align="center" style="padding:0 0 28px">
 <table width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
 
-  <tr><td bgcolor="${N}" align="center" style="background-color:${N};padding:8px 16px;font:700 11px ${F};color:#ffffff;letter-spacing:.08em">RÉSERVÉ AUX PROS${validite ? ` · JUSQU'AU ${validite.toUpperCase()}` : ""}</td></tr>
+  <tr><td bgcolor="${N}" align="center" style="background-color:${N};padding:8px 16px;font:700 11px ${F};color:#ffffff;letter-spacing:.08em">RÉSERVÉ AUX PROS${rebours ? ` · <span style="color:${J}">${rebours}</span>` : validite ? ` · JUSQU'AU ${validite.toUpperCase()}` : ""}</td></tr>
 
   <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:18px 24px"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
     <td><img src="${esc(abs("images/logo/logo-jonas-noir.png"))}" alt="JONAS International" width="120" style="display:block;border:0"></td>
@@ -160,7 +163,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   </tr></table></td></tr>
 
   <tr><td bgcolor="${R}" style="background-color:${R};padding:18px 20px 16px">
-    ${o.accroche ? `<p style="margin:0 0 10px;font:800 16px/1.3 ${F};color:#ffffff">${esc(o.accroche)}</p>` : ""}
+    ${o.accroche ? `<p style="margin:0 0 10px;font:800 16px/1.3 ${F};color:${J}">${esc(o.accroche)}</p>` : ""}
     <h1 style="margin:0 0 6px;font:900 21px/1.15 ${F};color:#ffffff;letter-spacing:-.01em">${esc(o.titre)}</h1>
     ${d.societe ? `<p style="margin:0 0 6px;font:700 14px ${F};color:#ffffff">Bonjour ${esc(d.societe)},</p>` : ""}
     ${o.intro ? `<p style="margin:0 0 12px;font:12px/1.45 ${F};color:#FFE6E9">${esc(o.intro).replace(/\n/g, "<br>")}</p>` : ""}
@@ -172,14 +175,19 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   </td></tr>
 
   ${vedette ? star(vedette) : ""}
+  <tr><td bgcolor="${N}" style="background-color:${N};padding:12px 20px"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td style="font:800 13px ${F};color:#ffffff">${panier ? `Votre panier vous attend${total ? ` · <span style="color:${J}">${montant(total)} HT</span>` : ""}` : "Ajoutez toute la sélection en un clic"}</td>
+    <td align="right"><table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${J}" style="background-color:${J}"><a href="${esc(lien("&tout=1"))}" style="display:block;background-color:${J};color:${N};font:900 13px ${F};text-decoration:none;padding:9px 14px;white-space:nowrap">Commander&nbsp;→</a></td></tr></table></td>
+  </tr></table></td></tr>
 
-  ${autres.length ? `<tr><td style="padding:30px 18px 14px"><div style="font:900 20px ${F};color:${N};letter-spacing:-.01em">${panier ? "Complétez votre panier" : "Les autres produits"}</div><div style="width:44px;height:4px;background-color:${R};margin-top:8px;line-height:4px;font-size:0">&nbsp;</div></td></tr>
+  ${autres.length ? `<tr><td style="padding:30px 18px 14px"><div style="font:900 20px ${F};color:${N};letter-spacing:-.01em">${panier ? "Complétez votre panier" : "Les autres produits"}</div><div style="width:44px;height:5px;background-color:${J};margin-top:8px;line-height:5px;font-size:0">&nbsp;</div></td></tr>
   <tr><td style="padding:0 6px"><table width="100%" cellpadding="0" cellspacing="0" border="0">${grille}</table></td></tr>` : ""}
 
   <tr><td style="padding:16px 12px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${R}" style="background-color:${R}"><tr><td align="center" style="padding:28px 22px">
+    ${rebours ? `<div style="font:900 11px ${F};color:${J};letter-spacing:.16em;margin-bottom:6px">⏳ ${rebours}</div>` : ""}
     <div style="font:900 22px/1.2 ${F};color:#ffffff;letter-spacing:-.01em">${panier ? "Votre panier est prêt" : "Profitez-en avant la fin de l'offre"}</div>
     <div style="font:14px ${F};color:#FFE6E9;margin:6px 0 18px">${panier ? "Un clic, et il vous attend dans votre espace. Il ne reste qu'à choisir la date de livraison." : "Les produits arrivent dans votre panier, prêts à commander."}</div>
-    <table cellpadding="0" cellspacing="0" border="0" align="center"><tr><td>${boutonBlanc(lien("&tout=1"), panier ? "Commander ce panier →" : "Tout ajouter au panier →")}</td></tr></table>
+    <table cellpadding="0" cellspacing="0" border="0" align="center"><tr><td bgcolor="${J}" style="background-color:${J}"><a href="${esc(lien("&tout=1"))}" style="display:block;background-color:${J};color:${N};font:900 16px ${F};text-decoration:none;padding:15px 26px">${panier ? "Commander ce panier →" : "Tout ajouter au panier →"}</a></td></tr></table>
   </td></tr></table></td></tr>
 
   <tr><td style="padding:18px 12px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff"><tr>
