@@ -143,8 +143,8 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
 
   const [vedette, ...autres] = infos;
   const grille = autres.reduce((t: string[], x, i) => (i % 2 ? t : [...t, `<tr>${fiche(x)}${autres[i + 1] ? fiche(autres[i + 1]) : '<td width="50%"></td>'}</tr>`]), []).join("");
-  const boutonBlanc = (href: string, texte: string) => `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#ffffff" style="background-color:#ffffff"><a href="${esc(href)}" style="display:block;background-color:#ffffff;color:${R};font:900 15px ${F};text-decoration:none;padding:14px 22px;letter-spacing:.02em">${texte}</a></td></tr></table>`;
-  const boutonContour = (href: string, texte: string) => `<table cellpadding="0" cellspacing="0" border="0"><tr><td style="border:2px solid #ffffff"><a href="${esc(href)}" style="display:block;color:#ffffff;font:800 14px ${F};text-decoration:none;padding:12px 18px">${texte}</a></td></tr></table>`;
+  const boutonBlanc = (href: string, texte: string) => `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#ffffff" style="background-color:#ffffff"><a href="${esc(href)}" style="display:block;background-color:#ffffff;color:${R};font:900 14px ${F};text-decoration:none;padding:11px 18px;letter-spacing:.02em">${texte}</a></td></tr></table>`;
+  const boutonContour = (href: string, texte: string) => `<table cellpadding="0" cellspacing="0" border="0"><tr><td style="border:2px solid #ffffff"><a href="${esc(href)}" style="display:block;color:#ffffff;font:800 13px ${F};text-decoration:none;padding:9px 14px">${texte}</a></td></tr></table>`;
 
   const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.titre)}</title></head>
 <body style="margin:0;padding:0;background-color:${FOND}">
@@ -159,17 +159,16 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
     <td align="right" style="font:700 12px ${F}"><a href="${esc(site)}" style="color:${N};text-decoration:none">Espace pro&nbsp;<span style="color:${R}">→</span></a></td>
   </tr></table></td></tr>
 
-  <tr><td bgcolor="${R}" style="background-color:${R};padding:28px 24px 26px">
-    ${o.accroche ? `<p style="margin:0 0 18px;padding:0 0 18px;border-bottom:2px solid #F0606F;font:800 21px/1.3 ${F};color:#ffffff;letter-spacing:-.01em">${esc(o.accroche)}</p>` : ""}
-    <div style="font:800 11px ${F};color:#FFD3D8;letter-spacing:.2em">${panier ? "VOTRE PANIER · PRÉPARÉ PAR JONAS" : "LA SÉLECTION JONAS"}</div>
-    <h1 style="margin:8px 0 10px;font:900 30px/1.06 ${F};color:#ffffff;letter-spacing:-.02em">${esc(o.titre)}</h1>
+  <tr><td bgcolor="${R}" style="background-color:${R};padding:18px 20px 16px">
+    ${o.accroche ? `<p style="margin:0 0 10px;font:800 16px/1.3 ${F};color:#ffffff">${esc(o.accroche)}</p>` : ""}
+    <h1 style="margin:0 0 6px;font:900 21px/1.15 ${F};color:#ffffff;letter-spacing:-.01em">${esc(o.titre)}</h1>
     ${d.societe ? `<p style="margin:0 0 6px;font:700 14px ${F};color:#ffffff">Bonjour ${esc(d.societe)},</p>` : ""}
-    ${o.intro ? `<p style="margin:0 0 18px;font:14px/1.5 ${F};color:#FFE6E9">${esc(o.intro).replace(/\n/g, "<br>")}</p>` : ""}
+    ${o.intro ? `<p style="margin:0 0 12px;font:12px/1.45 ${F};color:#FFE6E9">${esc(o.intro).replace(/\n/g, "<br>")}</p>` : ""}
     <table cellpadding="0" cellspacing="0" border="0"><tr>
       <td style="padding:0 10px 0 0">${boutonBlanc(lien("&tout=1"), panier ? "Commander&nbsp;→" : "Tout ajouter&nbsp;→")}</td>
       ${panier ? `<td>${boutonContour(lien("&modifier=1"), "Modifier")}</td>` : ""}
     </tr></table>
-    ${panier ? `<p style="margin:12px 0 0;font:12px ${F};color:#FFD3D8">${o.lignes.length} produit${o.lignes.length > 1 ? "s" : ""} · ${nb(pcsTot)} pcs${total ? ` · ${montant(total)} HT` : ""}</p>` : ""}
+    ${panier ? `<p style="margin:8px 0 0;font:11px ${F};color:#FFD3D8">${o.lignes.length} produit${o.lignes.length > 1 ? "s" : ""} · ${nb(pcsTot)} pcs${total ? ` · ${montant(total)} HT` : ""}</p>` : ""}
   </td></tr>
 
   ${vedette ? star(vedette) : ""}
