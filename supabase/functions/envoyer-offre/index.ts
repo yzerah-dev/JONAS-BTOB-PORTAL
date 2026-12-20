@@ -18,8 +18,8 @@ async function signature(texte: string) {
   return [...new Uint8Array(s)].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-type Ligne = { ref: string; type?: string; qte?: number; designation?: string; photo?: string; pieces?: number; pvc?: number };
-type Offre = { id: string; titre: string; intro: string | null; categories: string[]; lignes: Ligne[]; valide_jusqu: string | null; site_url: string | null };
+type Ligne = { ref: string; type?: string; qte?: number; designation?: string; photo?: string; pieces?: number; pieces_palette?: number; pvc?: number };
+type Offre = { id: string; titre: string; intro: string | null; categories: string[]; lignes: Ligne[]; valide_jusqu: string | null; site_url: string | null; mode?: string };
 
 async function prixGroupe(categorie: string, refs: string[]) {
   const { data } = await service.from("lea_prix").select("reference, pv_ht").eq("categorie", categorie).in("reference", refs);
@@ -33,6 +33,11 @@ async function pvpCatalogue(refs: string[]) {
 }
 const estGsa = (g: string) => /GSA/i.test(g || "");
 const TVA = 0.2;
+const COEF_PALETTE = 0.95; // prix palette = prix colis × 0,95 (comme sur le site)
+const qteL = (l: Ligne) => Math.max(1, +(l.qte || 1));
+const piecesL = (l: Ligne) => l.type === "palette" ? qteL(l) * (l.pieces_palette || 0) : qteL(l) * (l.pieces || 1);
+const puL = (l: Ligne, p?: number) => p == null ? null : l.type === "palette" ? Math.round(Math.round(p * 100) * COEF_PALETTE) / 100 : p;
+const nb = (n: number) => n.toLocaleString("fr-FR");
 
 // Bouton compatible avec toutes les messageries : la couleur est portée par la cellule (bgcolor) et le lien
 const bouton = (href: string, texte: string, couleur: string, large = false) =>
@@ -41,6 +46,8 @@ const bouton = (href: string, texte: string, couleur: string, large = false) =>
 
 async function courriel(o: Offre, d: { num_client: string; societe?: string; categorie: string }, prix: Record<string, number>, pvp: Record<string, number> = {}) {
   const gsa = estGsa(d.categorie);
+  const panier = o.mode === "panier";
+  const total = panier ? o.lignes.reduce((t, l) => { const u = puL(l, prix[l.ref]); return t + (u != null && piecesL(l) ? u * piecesL(l) : 0); }, 0) : 0;
   const site = (o.site_url || "").replace(/\/+$/, "");
   const abs = (u?: string) => !u ? "" : /^https?:\/\//.test(u) ? u : `${site}/${u.replace(/^\.?\//, "")}`;
   const lien = (q: string) => `${site}/#/offre/${o.id}?g=${encodeURIComponent(d.categorie)}&c=${encodeURIComponent(d.num_client)}${q}`;
@@ -61,7 +68,10 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
           <td bgcolor="#F3F4F6" style="background-color:#F3F4F6;border-radius:8px 0 0 8px;padding:8px 10px;font:12px Arial,sans-serif;color:#374151">PVP conseillé<br><b style="font:800 15px Arial,sans-serif;color:#111">${euro(v)} TTC</b></td>
           ${m != null && m > 0 ? `<td bgcolor="#E7F6EC" style="background-color:#E7F6EC;border-radius:0 8px 8px 0;padding:8px 10px;font:12px Arial,sans-serif;color:#166534">Votre marge<br><b style="font:800 15px Arial,sans-serif;color:#166534">${m.toLocaleString("fr-FR", { maximumFractionDigits: 0 })} %</b></td>` : ""}
         </tr></table></td></tr>` : ""}
-        <tr><td style="padding:0 14px 14px">${bouton(lien(`&add=${encodeURIComponent(l.ref)}`), "Ajouter au panier", "#E3301F", true)}</td></tr>
+        ${panier ? `<tr><td style="padding:0 14px 14px"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+          <td style="border-top:1px solid #E5E7EB;padding:10px 0 0;font:13px Arial,sans-serif;color:#111">Quantité<br><b style="font:800 15px Arial,sans-serif">${qteL(l)} ${l.type === "palette" ? "pal" : "colis"}</b>${piecesL(l) ? ` <span style="color:#6B7682">· ${nb(piecesL(l))} pcs</span>` : ""}</td>
+          <td align="right" style="border-top:1px solid #E5E7EB;padding:10px 0 0;font:13px Arial,sans-serif;color:#111">Sous-total<br><b style="font:800 15px Arial,sans-serif">${puL(l, p) != null && piecesL(l) ? euro(puL(l, p)! * piecesL(l)) + " HT" : "—"}</b></td>
+        </tr></table></td></tr>` : `<tr><td style="padding:0 14px 14px">${bouton(lien(`&add=${encodeURIComponent(l.ref)}`), "Ajouter au panier", "#E3301F", true)}</td></tr>`}
       </table></td>`;
   });
   const rangees = []; for (let i = 0; i < cartes.length; i += 2) rangees.push(`<tr>${cartes[i]}${cartes[i + 1] || '<td width="50%"></td>'}</tr>`);
@@ -70,12 +80,15 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
     <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:18px 22px;border-radius:14px 14px 0 0;border-bottom:4px solid #E3301F"><img src="${esc(abs("images/logo/logo-jonas-noir.png"))}" alt="JONAS International" width="150" style="display:block;border:0"></td></tr>
     <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:22px">
-      <p style="margin:0 0 6px;font:800 12px Arial,sans-serif;letter-spacing:.12em;color:#E3301F">OFFRE RÉSERVÉE AUX CLIENTS JONAS</p>
+      <p style="margin:0 0 6px;font:800 12px Arial,sans-serif;letter-spacing:.12em;color:#E3301F">${panier ? "VOTRE PANIER PRÉPARÉ PAR JONAS" : "OFFRE RÉSERVÉE AUX CLIENTS JONAS"}</p>
       <h1 style="margin:0 0 10px;font:900 26px Arial,sans-serif;color:#111">${esc(o.titre)}</h1>
       ${d.societe ? `<p style="margin:0 0 8px;font:15px Arial,sans-serif;color:#111">Bonjour ${esc(d.societe)},</p>` : ""}
       ${o.intro ? `<p style="margin:0 0 12px;font:15px/1.5 Arial,sans-serif;color:#374151">${esc(o.intro).replace(/\n/g, "<br>")}</p>` : ""}
       ${validite ? `<p style="margin:0 0 14px;font:700 13px Arial,sans-serif;color:#111">⏳ Offre valable jusqu'au ${validite}</p>` : ""}
-      ${bouton(lien("&tout=1"), "Tout ajouter au panier et commander", "#111111")}
+      ${panier ? `${total ? `<p style="margin:0 0 14px;font:15px Arial,sans-serif;color:#111">Total du panier : <b style="font:900 22px Arial,sans-serif">${euro(total)} HT</b></p>` : ""}
+      <table cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:0 8px 8px 0">${bouton(lien("&tout=1"), "Commander ce panier", "#E3301F")}</td><td style="padding:0 0 8px">${bouton(lien("&modifier=1"), "Modifier le panier", "#111111")}</td></tr></table>
+      <p style="margin:4px 0 0;font:12px Arial,sans-serif;color:#6B7682">« Commander » met tout le panier dans votre espace client, prêt à valider. « Modifier » vous laisse ajuster les quantités avant.</p>`
+      : bouton(lien("&tout=1"), "Tout ajouter au panier et commander", "#111111")}
     </td></tr>
     <tr><td bgcolor="#F3F4F6" style="background-color:#F3F4F6;padding:6px 0"><table width="100%" cellpadding="0" cellspacing="0">${rangees.join("")}</table></td></tr>
     <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:18px 22px;border-radius:0 0 14px 14px;font:12px/1.5 Arial,sans-serif;color:#6B7682">
@@ -84,8 +97,8 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
       <a href="${esc(desinscription)}" style="color:#6B7682">Ne plus recevoir les offres par e-mail</a>
     </td></tr>
   </table></td></tr></table></body></html>`;
-  const texte = `${o.titre}\n\n${o.intro || ""}\n\n` + o.lignes.map((l) => `- ${l.designation || l.ref} (réf. ${l.ref}) : ${prix[l.ref] ? euro(prix[l.ref]) + " HT / pce" : "prix sur demande"}${gsa && (pvp[l.ref] || l.pvc) ? ` · PVP ${euro(pvp[l.ref] || l.pvc!)} TTC` : ""} → ${lien(`&add=${encodeURIComponent(l.ref)}`)}`).join("\n")
-    + `\n\nTout commander : ${lien("&tout=1")}\n\nNe plus recevoir les offres : ${desinscription}`;
+  const texte = `${o.titre}\n\n${o.intro || ""}\n\n` + o.lignes.map((l) => `- ${l.designation || l.ref} (réf. ${l.ref})${panier ? ` × ${qteL(l)} ${l.type === "palette" ? "pal" : "colis"}` : ""} : ${prix[l.ref] ? euro(prix[l.ref]) + " HT / pce" : "prix sur demande"}${gsa && (pvp[l.ref] || l.pvc) ? ` · PVP ${euro(pvp[l.ref] || l.pvc!)} TTC` : ""} → ${lien(`&add=${encodeURIComponent(l.ref)}`)}`).join("\n")
+    + (panier && total ? `\n\nTotal du panier : ${euro(total)} HT` : "") + `\n\nTout commander : ${lien("&tout=1")}${panier ? `\nModifier le panier : ${lien("&modifier=1")}` : ""}\n\nNe plus recevoir les offres : ${desinscription}`;
   return { html, texte };
 }
 

@@ -25,6 +25,12 @@
 
   /* ---------- Dictionnaire ---------- */
   const D = {
+    // Panier préparé (offre en mode panier)
+    'Panier préparé par Jonas': ['Cart prepared by Jonas', 'Cesta preparada por Jonas', 'Carrello preparato da Jonas', 'Carrinho preparado pela Jonas', 'Coș pregătit de Jonas', 'Košarica koju je pripremio Jonas', 'سلة أعدّتها Jonas', 'עגלה שהוכנה על ידי Jonas'],
+    '🛒 Commander ce panier': ['🛒 Order this cart', '🛒 Pedir esta cesta', '🛒 Ordina questo carrello', '🛒 Encomendar este carrinho', '🛒 Comandă acest coș', '🛒 Naruči ovu košaricu', '🛒 اطلب هذه السلة', '🛒 הזמנת העגלה הזו'],
+    '✏️ Modifier le panier': ['✏️ Edit the cart', '✏️ Modificar la cesta', '✏️ Modifica il carrello', '✏️ Alterar o carrinho', '✏️ Modifică coșul', '✏️ Izmijeni košaricu', '✏️ تعديل السلة', '✏️ עריכת העגלה'],
+    'Total du panier': ['Cart total', 'Total de la cesta', 'Totale carrello', 'Total do carrinho', 'Total coș', 'Ukupno košarica', 'إجمالي السلة', 'סה״כ עגלה'],
+    'Modifier : ajustez les quantités, puis validez votre panier': ['Edit: adjust the quantities, then confirm your cart', 'Modificar: ajuste las cantidades y valide su cesta', 'Modifica: regola le quantità, poi conferma il carrello', 'Alterar: ajuste as quantidades e valide o carrinho', 'Modificare: ajustați cantitățile, apoi validați coșul', 'Izmjena: prilagodite količine pa potvrdite košaricu', 'تعديل: اضبط الكميات ثم أكّد سلتك', 'עריכה: עדכנו כמויות ואשרו את העגלה'],
     // Offres par e-mail
     'Offre Jonas': ['Jonas offer', 'Oferta Jonas', 'Offerta Jonas', 'Oferta Jonas', 'Ofertă Jonas', 'Jonas ponuda', 'عرض Jonas', 'מבצע Jonas'],
     "Offre Jonas · jusqu'au {n} {mois}": ['Jonas offer · until {mois} {n}', 'Oferta Jonas · hasta el {n} de {mois}', 'Offerta Jonas · fino al {n} {mois}', 'Oferta Jonas · até {n} de {mois}', 'Ofertă Jonas · până la {n} {mois}', 'Jonas ponuda · do {n}. {mois}', 'عرض Jonas · حتى {n} {mois}', 'מבצע Jonas · עד {n} ב{mois}'],

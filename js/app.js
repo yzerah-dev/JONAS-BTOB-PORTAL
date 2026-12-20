@@ -3915,6 +3915,13 @@
         if (bo.offre.lignes.some(l => l.ref === p.ref)) return toast('Déjà dans l\'offre');
         bo.offre.lignes.push(ligneOffre(p)); break;
       }
+      case 'of-panier': {
+        // Reprend le panier en cours (colis / palette) comme panier prêt à commander
+        const l = [...panier].filter(([cle, q]) => q > 0 && ['colis', 'palette'].includes(cle.split('|')[1])).map(([cle, q]) => {
+          const [ref, type] = cle.split('|'); const p = produitsParRef.get(ref); return p ? { ...ligneOffre(p), type, qte: q } : null; }).filter(Boolean);
+        if (!l.length) return toast('Votre panier est vide : ajoutez des produits sur le site, puis revenez ici');
+        bo.offre.lignes = l; bo.offre.mode = 'panier'; toast(`${l.length} ligne${l.length > 1 ? 's' : ''} reprise${l.length > 1 ? 's' : ''} du panier`); break;
+      }
       case 'of-retirer': bo.offre.lignes.splice(+arg, 1); break;
       case 'of-enregistrer': enregistrerOffre().then(() => { toast(admin.session ? 'Offre enregistrée' : 'Offre gardée dans ce navigateur (aperçu)'); sauverPresentation(); rendreAdmin(); }).catch(e => toast(e.message)); return;
       case 'of-apercu': if (!admin.session) return toast('Aperçu disponible une fois connecté sur le site en ligne');
@@ -4099,7 +4106,7 @@
     </div>`;
   }
   /* ---------- Admin : offres par e-mail (campagnes vers les groupes de clients) ---------- */
-  const offreVide = () => ({ id: null, titre: '', intro: '', categories: [], lignes: [], valide_jusqu: '' });
+  const offreVide = () => ({ id: null, titre: '', intro: '', categories: [], lignes: [], valide_jusqu: '', mode: 'offre' });
   async function chargerOffresAdmin() {
     admin.offresChargees = true;
     if (!admin.session) { admin.offres = Object.values(pres.offresLocales || {}); return rendreAdmin(); }
@@ -4116,7 +4123,7 @@
   }
   function ligneOffre(p) {
     const photo = photoPrincipale(p);
-    return { ref: p.ref, type: 'colis', qte: 1, designation: p.designationFr || p.designation, photo: /^https?:/.test(photo) ? photo : new URL(photo, location.href).href, pieces: p.piecesColis || null, pvc: p.pvc || null };
+    return { ref: p.ref, type: 'colis', qte: 1, designation: p.designationFr || p.designation, photo: /^https?:/.test(photo) ? photo : new URL(photo, location.href).href, pieces: p.piecesColis || null, pieces_palette: p.piecesPalette || null, pvc: p.pvc || null };
   }
   function vueOffresAdmin() {
     const o = bo.offre || (bo.offre = offreVide());
@@ -4132,6 +4139,11 @@
             <label class="bo-field bo-field--large">Message<textarea rows="3" data-boc="of" data-arg="intro" placeholder="Quelques lignes pour présenter l'offre">${esc(o.intro || '')}</textarea></label>
             <label class="bo-field">Valable jusqu'au<input type="date" data-boc="of" data-arg="valide_jusqu" value="${esc(o.valide_jusqu || '')}"></label>
           </div>
+          <p class="bo-h3">Type d'envoi</p>
+          <div class="bo-cats">
+            <label class="bo-check"><input type="radio" name="of-mode" data-boc="of" data-arg="mode" value="offre" ${o.mode !== 'panier' ? 'checked' : ''}> Offre · le client choisit ses produits</label>
+            <label class="bo-check"><input type="radio" name="of-mode" data-boc="of" data-arg="mode" value="panier" ${o.mode === 'panier' ? 'checked' : ''}> Panier prêt à commander · quantités et total, « Commander » ou « Modifier »</label>
+          </div>
           <p class="bo-h3">Groupes de clients</p>
           <div class="bo-cats">${pres.categoriesClients.map(c => `<label class="bo-check"><input type="checkbox" data-boc="of-cat" value="${esc(c)}" ${o.categories.includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
           <p class="bo-hint">${o.categories.length ? (nb ? `<strong>${fmtNb(nb.total)}</strong> client${nb.total > 1 ? 's' : ''} avec e-mail (désinscrits et comptes bloqués exclus).` : admin.session ? 'Calcul des destinataires…' : 'Destinataires calculés une fois connecté.') : 'Cochez au moins un groupe.'}</p>
@@ -4141,7 +4153,7 @@
               <label>Qté<input type="number" min="1" data-boc="of-qte" data-arg="${i}" value="${l.qte || 1}"></label>
               <select data-boc="of-type" data-arg="${i}"><option value="colis" ${l.type !== 'palette' ? 'selected' : ''}>colis</option><option value="palette" ${l.type === 'palette' ? 'selected' : ''}>palette</option></select>
               <button type="button" class="bo-link" data-bo="of-retirer" data-arg="${i}">Retirer</button></div>`).join('')}</div>
-          <div class="bo-inline"><input type="text" id="of-ajout" placeholder="Référence ou EAN à ajouter" autocomplete="off"><button type="button" class="btn btn--sm btn--outline" data-bo="of-ajouter">+ Ajouter</button></div>
+          <div class="bo-inline"><input type="text" id="of-ajout" placeholder="Référence ou EAN à ajouter" autocomplete="off"><button type="button" class="btn btn--sm btn--outline" data-bo="of-ajouter">+ Ajouter</button><button type="button" class="btn btn--sm btn--outline" data-bo="of-panier">📥 Reprendre mon panier</button></div>
           <div class="panel__row">
             <button type="button" class="btn btn--black" data-bo="of-enregistrer">💾 Enregistrer</button>
             <button type="button" class="btn btn--outline" data-bo="of-apercu" ${o.id ? '' : 'disabled'}>👁 Aperçu de l'e-mail</button>
@@ -4180,7 +4192,7 @@
   async function enregistrerOffre() {
     const o = bo.offre;
     if (!o.titre.trim()) throw new Error('Titre obligatoire');
-    const ligne = { titre: o.titre.trim(), intro: o.intro || null, categories: o.categories, lignes: o.lignes, valide_jusqu: o.valide_jusqu || null,
+    const ligne = { titre: o.titre.trim(), intro: o.intro || null, categories: o.categories, lignes: o.lignes, valide_jusqu: o.valide_jusqu || null, mode: o.mode === 'panier' ? 'panier' : 'offre',
       site_url: location.origin + location.pathname.replace(/[^/]*$/, ''), cree_par: admin.email || null };
     if (!admin.session) { o.id = o.id || crypto.randomUUID(); pres.offresLocales = { ...(pres.offresLocales || {}), [o.id]: { ...o, ...ligne, id: o.id, statut: 'brouillon', cree_le: new Date().toISOString() } }; admin.offres = Object.values(pres.offresLocales); return; }
     const sb = await supabaseAdmin();
@@ -6258,18 +6270,35 @@
       const m = px != null ? ((v / (1 + CONFIG.tva) - px) / (v / (1 + CONFIG.tva))) * 100 : null;
       return `<span class="offre__pvp">PVP ${prix(v)} TTC${m != null && m > 0 ? ` · <em>Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</em>` : ''}</span>`;
     };
+    // Panier prêt à commander : quantités, sous-totaux et total HT
+    const estPanier = o.mode === 'panier';
+    const piecesL = l => { const p = produitsParRef.get(l.ref), q = Math.max(1, +l.qte || 1);
+      return l.type === 'palette' ? q * (l.pieces_palette || p?.piecesPalette || 0) : q * (l.pieces || p?.piecesColis || 1); };
+    const puL = l => { const px = prixDe(l); return l.type === 'palette' && px != null ? Math.round(Math.round(px * 100) * CONFIG.coefPalette) / 100 : px; };
+    const totalPanier = lignes.reduce((t, l) => t + (puL(l) != null ? puL(l) * piecesL(l) : 0), 0);
+    const qteTexte = l => `${Math.max(1, +l.qte || 1)} ${l.type === 'palette' ? 'pal' : 'colis'} · ${fmtNb(piecesL(l))} pcs`;
+    const recap = () => `<div class="offre__liste">${lignes.map(l => `
+            <article class="offre__produit">
+              <img src="${esc(l.photo || IMAGE_VIDE)}" alt="" loading="lazy">
+              <div><strong>${esc(l.designation || l.ref)}</strong><small>Réf. ${esc(l.ref)} · <b>${qteTexte(l)}</b></small>${blocPvp(l)}</div>
+              <b>${puL(l) != null ? prix(puL(l) * piecesL(l)) + '<small> HT</small>' : '<span class="prix-na">Prix sur demande</span>'}</b>
+            </article>`).join('')}
+          ${totalPanier ? `<p class="offre__total">Total du panier <strong>${prix(totalPanier)} HT</strong></p>` : ''}</div>`;
     app.innerHTML = `
       <div class="container offre">
         <div class="offre__tete">
-          <p class="offre__kicker">Offre Jonas${validite ? ` · jusqu'au ${validite}` : ''}</p>
+          <p class="offre__kicker">${estPanier ? 'Panier préparé par Jonas' : 'Offre Jonas'}${validite ? ` · jusqu'au ${validite}` : ''}</p>
           <h1>${esc(o.titre)}</h1>
           ${o.intro ? `<p class="offre__intro">${esc(o.intro).replace(/\n/g, '<br>')}</p>` : ''}
           ${connecte
-            ? `<button type="button" class="btn btn--red src__gros" id="offre-tout">🛒 Tout ajouter au panier</button>`
+            ? (estPanier ? `<div class="offre__cta"><button type="button" class="btn btn--red src__gros" id="offre-tout">🛒 Commander ce panier</button><a href="#offre-modifier" class="btn btn--outline" id="offre-modif">✏️ Modifier le panier</a></div>`
+                : `<button type="button" class="btn btn--red src__gros" id="offre-tout">🛒 Tout ajouter au panier</button>`)
             : `<div class="offre__cta"><a href="#/compte" class="btn btn--red">Se connecter pour commander</a><a href="#/adhesion" class="btn btn--outline">Devenir client Jonas</a></div>
                <p class="offre__note">${add || tout ? 'Les produits choisis seront ajoutés à votre panier dès votre connexion.' : 'Prix réservés aux professionnels, hors taxes.'}</p>`}
         </div>
-        ${connecte ? `<div class="grid">${lignes.map(l => produitsParRef.get(l.ref)).filter(Boolean).map(p => carteProduit(p)).join('')}</div>`
+        ${estPanier ? recap() : ''}
+        ${connecte ? `${estPanier ? '<h2 class="offre__h2" id="offre-modifier">Modifier : ajustez les quantités, puis validez votre panier</h2>' : ''}<div class="grid">${lignes.map(l => produitsParRef.get(l.ref)).filter(Boolean).map(p => carteProduit(p)).join('')}</div>`
+          : estPanier ? ''
           : `<div class="offre__liste">${lignes.map(l => `
             <article class="offre__produit">
               <img src="${esc(l.photo || IMAGE_VIDE)}" alt="" loading="lazy">
@@ -6277,6 +6306,8 @@
               <b>${prixDe(l) != null ? prixPce(prixDe(l)) : '<span class="prix-na">Prix sur demande</span>'}</b>
             </article>`).join('')}</div>`}
       </div>`;
+    $('#offre-modif')?.addEventListener('click', e => { e.preventDefault(); $('#offre-modifier')?.scrollIntoView({ behavior: 'smooth' }); });
+    if (params.get('modifier') === '1' && connecte) setTimeout(() => $('#offre-modifier')?.scrollIntoView({ behavior: 'smooth' }), 300);
     $('#offre-tout')?.addEventListener('click', () => { const n = ajouterOffreAuPanier(o, null); toast(n ? `${n} produit${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} au panier` : 'Déjà au panier ou indisponible'); if (n) ouvrirTiroir(); });
   }
   /** Après connexion : produits d'offre en attente → panier. */
