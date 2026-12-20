@@ -475,3 +475,11 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --     CIF = site_cif ; franco du groupe vérifié (sauf Truck Pal et CIF). mes_commandes() : historique du client.
 --     Fonction Edge notifier-commande : e-mail à l'équipe (site_reglages.commandes_notification.emails) et confirmation au client (Gmail).
 -- =========================================================
+
+-- =========================================================
+-- 32. Prix colis et palette saisis dans l'admin (migrations « site_prix_colis_palette », « prix_effectifs_partout »)
+--     site_prix (categorie | '*', reference, prix_colis, prix_palette) : administrateurs seulement.
+--     prix_effectif(ref, groupe) : colis = saisi (groupe, puis '*') sinon lea_prix ; palette = saisie sinon colis − remise
+--     (site_reglages.remise_palette.pct, 5 par défaut). grille_groupe(groupe) alimente mon_compte (prix, prix_palette, remise_palette) ;
+--     passer_commande, offre_publique et prix_groupe_refs (offres e-mail) utilisent les mêmes prix. Truck Pal = palette × 0,95.
+-- =========================================================

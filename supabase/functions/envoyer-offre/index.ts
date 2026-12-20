@@ -21,9 +21,15 @@ async function signature(texte: string) {
 type Ligne = { ref: string; type?: string; qte?: number; designation?: string; photo?: string; pieces?: number; pieces_palette?: number; pvc?: number };
 type Offre = { id: string; titre: string; intro: string | null; categories: string[]; lignes: Ligne[]; valide_jusqu: string | null; site_url: string | null; mode?: string; colonnes?: number; accroche?: string | null };
 
+// Prix effectifs du groupe (saisis dans l'admin, sinon ERP) : colis et palette
+const palettes: Record<string, Record<string, number>> = {};
 async function prixGroupe(categorie: string, refs: string[]) {
-  const { data } = await service.from("lea_prix").select("reference, pv_ht").eq("categorie", categorie).in("reference", refs);
-  return Object.fromEntries((data || []).map((x) => [x.reference, +x.pv_ht]));
+  const { data } = await service.rpc("prix_groupe_refs", { p_cat: categorie, p_refs: refs });
+  const colis: Record<string, number> = {}, pal: Record<string, number> = {};
+  Object.entries((data || {}) as Record<string, { colis: number | null; palette: number | null }>).forEach(([r, v]) => {
+    if (v?.colis != null) colis[r] = +v.colis; if (v?.palette != null) pal[r] = +v.palette; });
+  palettes[categorie] = pal;
+  return colis;
 }
 
 // PVP conseillé TTC (catalogue du site), pour afficher la marge du magasin aux groupes GSA
@@ -46,13 +52,8 @@ const TVA = 0.2;
 const COEF_PALETTE = 0.95; // prix palette = prix colis × 0,95 (comme sur le site)
 const qteL = (l: Ligne) => Math.max(1, +(l.qte || 1));
 const piecesL = (l: Ligne) => l.type === "palette" ? qteL(l) * (l.pieces_palette || 0) : qteL(l) * (l.pieces || 1);
-const puL = (l: Ligne, p?: number) => p == null ? null : l.type === "palette" ? Math.round(Math.round(p * 100) * COEF_PALETTE) / 100 : p;
+const puL = (l: Ligne, p?: number, pal?: number) => p == null ? null : l.type === "palette" ? (pal ?? Math.round(Math.round(p * 100) * COEF_PALETTE) / 100) : p;
 const nb = (n: number) => n.toLocaleString("fr-FR");
-
-// Bouton compatible avec toutes les messageries : la couleur est portée par la cellule (bgcolor) et le lien
-const bouton = (href: string, texte: string, couleur: string, large = false) =>
-  `<table cellpadding="0" cellspacing="0" border="0"${large ? ' width="100%"' : ""}><tr><td align="center" bgcolor="${couleur}" style="background-color:${couleur};border-radius:10px">` +
-  `<a href="${esc(href)}" style="display:block;background-color:${couleur};border:1px solid ${couleur};border-radius:10px;color:#ffffff;font:800 15px Arial,sans-serif;text-decoration:none;padding:13px 20px;text-align:center">${texte}</a></td></tr></table>`;
 
 async function courriel(o: Offre, d: { num_client: string; societe?: string; categorie: string }, prix: Record<string, number>, pvp: Record<string, number> = {}, stock: Set<string> = new Set(), desc: Record<string, string> = {}) {
   // Direction artistique : rouge Jonas + blanc, noir pour le texte, étiquettes de prix façon rayon.
@@ -65,20 +66,18 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   const desinscription = `${site}/#/desinscription?o=${o.id}&c=${encodeURIComponent(d.num_client)}&k=${k}`;
   const validite = o.valide_jusqu ? new Date(o.valide_jusqu + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : "";
   const F = "'Helvetica Neue',Helvetica,Arial,sans-serif";
-  const R = "#D50F25", N = "#141414", G = "#6E6E73", L = "#E8E8E6", FOND = "#F4F4F2", ROSE = "#FCEBED", J = "#FFD200";
+  const R = "#D50F25", N = "#141414", G = "#6E6E73", FOND = "#F4F4F2", J = "#FFD200";
   // Jours restants avant la fin de l'offre (compte à rebours)
   const jours = o.valide_jusqu ? Math.ceil((new Date(o.valide_jusqu + "T23:59:59").getTime() - Date.now()) / 864e5) : null;
   const rebours = jours != null && jours >= 0 ? (jours <= 1 ? "DERNIER JOUR" : `PLUS QUE ${jours} JOURS`) : "";
 
-  let total = 0, pcsTot = 0, caPvp = 0, coutPvp = 0;
+  let total = 0, pcsTot = 0;
   const infos = o.lignes.map((l) => {
-    const p = prix[l.ref], v = pvp[l.ref] || l.pvc || 0, u = puL(l, p), n = piecesL(l);
+    const p = prix[l.ref], v = pvp[l.ref] || l.pvc || 0, u = puL(l, p, palettes[d.categorie]?.[l.ref]), n = piecesL(l);
     const m = p && v ? ((v / (1 + TVA) - p) / (v / (1 + TVA))) * 100 : null;
     if (panier && u != null && n) { total += u * n; pcsTot += n; }
-    if (v && u != null) { const q = panier ? n : 1; caPvp += (v / (1 + TVA)) * q; coutPvp += u * q; }
     return { l, p, v, u, n, m };
   });
-  const margeMoy = caPvp ? ((caPvp - coutPvp) / caPvp) * 100 : null;
   const pct = (x: number) => `${x.toLocaleString("fr-FR", { maximumFractionDigits: 0 })}&nbsp;%`;
   // « x200 GANTS 3701… » → « 200 gants » ; on retire les EAN et la ligne qui répète la désignation
   const points = (l: Ligne) => String(desc[l.ref] || "").split(/\r?\n/).map((t) => t.replace(/\b\d{8,14}\b/g, "").replace(/^\s*x\s*(\d+)/i, "$1").replace(/\s+/g, " ").trim())
@@ -99,16 +98,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
       <div style="font:800 ${t > 30 ? 10 : 8}px ${F};color:#ffffff;letter-spacing:.14em;white-space:nowrap">VOTRE PRIX</div>
       <div style="white-space:nowrap;padding-top:2px">${gros(p, t, "#ffffff")}</div>
       <div style="font:700 ${t > 30 ? 10 : 8}px ${F};color:#FFD3D8;letter-spacing:.06em">HT · LA PIÈCE</div></td></tr></table>`;
-  const pastilleMarge = (m: number | null, t = 12, c = "") => gsa && m != null && m > 0
-    ? `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${J}" style="background-color:${J};padding:5px 9px;font:900 ${t}px ${F};color:${N};letter-spacing:.06em;white-space:nowrap">MARGE ${pct(m)}</td>${c ? `<td bgcolor="${R}" style="background-color:${R};padding:5px 9px;font:800 ${t}px ${F};color:#ffffff;letter-spacing:.06em;white-space:nowrap">COEF ×${c}</td>` : ""}</tr></table>` : "";
   const ligneStock = (ref: string) => stock.has(ref) ? `<span style="color:${R};font-weight:800">●</span> En stock France` : "";
-  const blocPanier = (l: Ligne, u: number | null, n: number, petit = false) => panier && petit
-    ? `<div style="border-top:1px solid ${L};padding-top:10px;font:11px ${F};color:${G}"><b style="font:800 13px ${F};color:${N}">${qteL(l)} ${l.type === "palette" ? "pal" : "colis"}</b> · ${nb(n)} pcs<br><b style="font:800 13px ${F};color:${N};white-space:nowrap">${u != null && n ? montant(u * n) + " HT" : "—"}</b></div>`
-    : panier
-    ? `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${L}"><tr>
-        <td style="padding:${petit ? "10px 0 0" : "14px 0 0"};font:${petit ? 11 : 12}px ${F};color:${G}">Quantité<br><b style="font:800 ${petit ? 13 : 16}px ${F};color:${N}">${qteL(l)} ${l.type === "palette" ? "pal" : "colis"}</b> <span style="white-space:nowrap">· ${nb(n)} pcs</span></td>
-        <td align="right" style="padding:${petit ? "10px 0 0" : "14px 0 0"};font:${petit ? 11 : 12}px ${F};color:${G}">Sous-total<br><b style="font:800 ${petit ? 13 : 16}px ${F};color:${N};white-space:nowrap">${u != null && n ? montant(u * n) + " HT" : "—"}</b></td></tr></table>`
-    : "";
 
   // ——— Mailing « qui vend » : le produit d'abord, un bouton à chaque écran, des mots courts ———
   const presentoir = (l: Ligne) => /display|pr[ée]sentoir/i.test(desc[l.ref] || "");

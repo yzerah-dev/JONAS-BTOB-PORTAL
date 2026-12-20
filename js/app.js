@@ -173,10 +173,14 @@
   }
 
   /** Prix palette = prix colis × 0,95, arrondi au centime (calcul en centimes pour éviter les erreurs d'arrondi). */
+  /** Remise palette par défaut (%) : réglage admin (Supabase), sinon CONFIG.coefPalette. */
+  const remisePalette = () => +(compte.remisePalette ?? pres.remisePalette ?? Math.round((1 - CONFIG.coefPalette) * 1000) / 10);
+  const coefPal = () => 1 - remisePalette() / 100;
+  /** Prix palette : saisi dans l'admin pour le produit (et le groupe), sinon prix colis − remise palette par défaut. */
   function prixPalette(p) {
+    if (p.prixPalette != null) return p.prixPalette;
     if (p.prixUnitaire == null) return null;
-    const centimes = Math.round(p.prixUnitaire * 100);
-    return Math.round(centimes * CONFIG.coefPalette) / 100;
+    return Math.round(Math.round(p.prixUnitaire * 100) * coefPal()) / 100;
   }
 
   /** Prix Truck Pal = prix palette × 0,95 (camion mixte), arrondi au centime. */
@@ -841,6 +845,7 @@
       compte.etat = 'connecte'; compte.info = { num_client: j.num_client, societe: j.societe, categorie: j.categorie };
       data.client = { ...data.client, civilite: '', nom: j.societe || 'Client ' + j.num_client, numClient: j.num_client, categorie: j.categorie || data.client.categorie, connecte: true };
       compte.prix = j.prix || {}; // appliqués au catalogue par appliquerPrixClient()
+      compte.prixPalette = j.prix_palette || {}; compte.remisePalette = j.remise_palette ?? null;
       compte.franco = j.franco ?? null;
       compte.minimums = j.minimums || {};
       compte.aLaUne = Array.isArray(j.a_la_une) ? j.a_la_une : null;
@@ -900,6 +905,8 @@
       if (v == null || p.fobSeulement) return;
       p.prixUnitaire = +v; if (p._erp) p._erp.prixUnitaire = +v; n++;
     });
+    // Prix palette saisis pour le groupe du client (sinon remise palette par défaut)
+    data.produits.forEach(p => { const pp = compte.prixPalette?.[p.ref]; p.prixPalette = pp != null ? +pp : null; });
     data.prixClient = n;
   }
   /** Site fermé : sans connexion (client reconnu ou équipe Jonas), on ne montre que la connexion et la demande d'adhésion. */
@@ -2773,11 +2780,13 @@
         sb.from('site_cif').select('reference,prix,pieces_palette').then(({ data: r }) => {
           if (!r) return; pres.cifPrix = {}; r.forEach(x => { pres.cifPrix[x.reference] = { prix: +x.prix, pal: x.pieces_palette }; }); appliquerReglages();
         });
+        chargerPrixSaisis(sb);
         sb.from('site_minimums').select('categorie,reference,minimum,pas').then(({ data: r }) => {
           if (!r) return; pres.minimums = {};
           r.forEach(x => { (pres.minimums[x.categorie] = pres.minimums[x.categorie] || {})[x.reference] = { min: x.minimum, pas: x.pas }; });
         });
-        sb.from('site_reglages').select('cle,valeur').in('cle', ['franco_par_groupe', 'arrivages_categories', 'cif', 'a_la_une', 'carrousel']).then(({ data: r }) => (r || []).forEach(x => {
+        sb.from('site_reglages').select('cle,valeur').in('cle', ['franco_par_groupe', 'arrivages_categories', 'cif', 'a_la_une', 'carrousel', 'remise_palette']).then(({ data: r }) => (r || []).forEach(x => {
+          if (x.cle === 'remise_palette') { pres.remisePalette = +(x.valeur?.pct ?? 5); return; }
           if (x.cle === 'carrousel') { if (Array.isArray(x.valeur) && x.valeur.length) pres.carrousel = x.valeur; } else if (x.cle === 'a_la_une') pres.aLaUne = Array.isArray(x.valeur) ? x.valeur : []; else if (x.cle === 'cif') pres.cif = x.valeur; else if (x.cle === 'franco_par_groupe') pres.franco = x.valeur; else if (Array.isArray(x.valeur)) pres.arrivagesCategories = x.valeur;
         }));
       }
@@ -2900,7 +2909,36 @@
   }
   const categoriesTarifaires = () => [...new Set([...(grillesErp?.categories || []), ...pres.categoriesClients])].sort();
   /** Prix HT d'un produit pour une catégorie : forcé dans le back-office, sinon grille ERP. */
+  /** Prix saisis dans l'admin (Supabase site_prix) : pres.prixSaisis[groupe | '*'][réf] = { colis, palette }. */
+  const saisi = (cat, ref) => pres.prixSaisis?.[cat]?.[ref] || {};
+  async function chargerPrixSaisis(sb) {
+    const lignes = []; for (let de = 0; ; de += 1000) {
+      const { data: r } = await sb.from('site_prix').select('categorie,reference,prix_colis,prix_palette').range(de, de + 999);
+      if (!r) return; lignes.push(...r); if (r.length < 1000) break;
+    }
+    pres.prixSaisis = {};
+    lignes.forEach(x => { (pres.prixSaisis[x.categorie] = pres.prixSaisis[x.categorie] || {})[x.reference] = { colis: x.prix_colis == null ? null : +x.prix_colis, palette: x.prix_palette == null ? null : +x.prix_palette }; });
+    if (bo.vue === 'produits' || bo.vue === 'prix') rendreAdmin();
+  }
+  async function sauverPrixSaisi(cat, ref) {
+    const v = saisi(cat, ref);
+    if (!admin.session) return toast('Aperçu : prix gardé dans ce navigateur (connectez-vous pour l\'appliquer aux clients)');
+    const sb = await supabaseAdmin();
+    const { error } = v.colis == null && v.palette == null
+      ? await sb.from('site_prix').delete().eq('categorie', cat).eq('reference', ref)
+      : await sb.from('site_prix').upsert({ categorie: cat, reference: ref, prix_colis: v.colis ?? null, prix_palette: v.palette ?? null, maj: new Date().toISOString(), par: admin.email || null });
+    toast(error ? 'Prix non enregistré : ' + error.message : `Prix ${cat === '*' ? 'tous groupes' : cat} enregistré · appliqué aux clients à leur prochaine connexion`);
+  }
+  /** Prix palette d'une grille : saisi (groupe, puis tous groupes), sinon prix colis − remise par défaut. */
+  function palGrille(p, cat) {
+    const v = saisi(cat, p.ref).palette ?? saisi('*', p.ref).palette;
+    if (v != null) return { prix: v, saisi: true };
+    const c = prixGrille(p, cat).prix;
+    return { prix: c == null ? null : Math.round(Math.round(c * 100) * coefPal()) / 100, saisi: false };
+  }
   function prixGrille(p, cat) {
+    const s1 = saisi(cat, p.ref).colis ?? saisi('*', p.ref).colis;
+    if (s1 != null) return { prix: s1, force: true };
     const force = reglage(p.ref).prix?.[cat];
     if (force != null) return { prix: force, force: true };
     const erp = grillesErp?.prix?.[p.ref]?.[cat];
@@ -3305,29 +3343,37 @@
     requestAnimationFrame(() => document.getElementById('bo-s-ia')?.scrollIntoView({ block: 'nearest' }));
   }
 
-  /** Tableau des prix par grille tarifaire, avec prix forcé et contrôle de marge. */
+  /** Tableau des prix par grille : prix colis et prix palette saisis (Supabase), palette appliquée et marges. */
   function tableauGrilles(p) {
     if (!grillesErp || grillesErp.chargement) return '<p class="bo-hint">Chargement des grilles tarifaires…</p>';
     const cats = categoriesTarifaires();
+    const champ = (type, cat, val, ph) => `<input type="number" step="0.01" min="0" inputmode="decimal" data-boc="${type}" data-arg="${esc(cat)}" value="${val ?? ''}" placeholder="${ph ?? ''}" aria-label="${type === 'p-pal' ? 'Prix palette' : 'Prix colis'} ${esc(cat)}">`;
+    const tous = saisi('*', p.ref);
     return `
       ${grillesErp.absent ? '<p class="bo-warn">Fichier des grilles absent (tools/sync_erp.py --grilles) : seule la grille MAA26 est connue.</p>' : ''}
       <div class="table-wrap"><table class="table bo-prix">
-        <thead><tr><th>Grille</th><th>Prix ERP HT</th><th>Prix forcé HT</th><th>Palette</th><th>Marge colis</th></tr></thead>
-        <tbody>${cats.map(cat => {
+        <thead><tr><th>Groupe</th><th>Prix ERP HT</th><th>Prix colis HT</th><th>Prix palette HT</th><th>Palette appliquée</th><th>Marge colis</th><th>Marge palette</th></tr></thead>
+        <tbody>
+          <tr class="${tous.colis != null || tous.palette != null ? 'is-force' : ''}"><th>Tous les groupes <small>(si rien de saisi pour le groupe)</small></th><td>—</td>
+            <td>${champ('p-prix', '*', tous.colis, '')}</td><td>${champ('p-pal', '*', tous.palette, '')}</td><td>—</td><td>—</td><td>—</td></tr>
+          ${cats.map(cat => {
           const erp = grillesErp.prix?.[p.ref]?.[cat] ?? (cat === 'MAA26' ? p._erp?.prixUnitaire ?? null : null);
-          const { prix: px, force } = prixGrille(p, cat);
-          const m = margeSur(p, px);
-          return `<tr class="${force ? 'is-force' : ''}">
+          const { prix: px } = prixGrille(p, cat), pal = palGrille(p, cat), s1 = saisi(cat, p.ref);
+          const m = margeSur(p, px), mp = margeSur(p, pal.prix);
+          const cls = x => x != null && x <= 0 ? 'bo-ko' : x != null && x < 20 ? 'bo-bas' : '';
+          return `<tr class="${s1.colis != null || s1.palette != null ? 'is-force' : ''}">
             <th>${esc(cat)}${cat === data.client.categorie ? ' <small>(client connecté)</small>' : ''}</th>
             <td>${erp != null ? prix(erp) : '<span class="bo-na">—</span>'}</td>
-            <td><input type="number" step="0.01" min="0" inputmode="decimal" data-boc="p-prix" data-arg="${esc(cat)}" value="${reglage(p.ref).prix?.[cat] ?? ''}" placeholder="${erp ?? ''}" aria-label="Prix forcé ${esc(cat)}"></td>
-            <td>${px != null ? prix(Math.round(px * CONFIG.coefPalette * 100) / 100) : '—'}</td>
-            <td class="${m != null && m <= 0 ? 'bo-ko' : m != null && m < 20 ? 'bo-bas' : ''}">${fmtPct(m)}</td>
+            <td>${champ('p-prix', cat, s1.colis ?? reglage(p.ref).prix?.[cat], erp ?? '')}</td>
+            <td>${champ('p-pal', cat, s1.palette, pal.saisi ? '' : pal.prix ?? '')}</td>
+            <td>${pal.prix != null ? `${prix(pal.prix)}${pal.saisi ? '' : ` <small>(−${String(remisePalette()).replace('.', ',')} %)</small>`}` : '—'}</td>
+            <td class="${cls(m)}">${fmtPct(m)}</td><td class="${cls(mp)}">${fmtPct(mp)}</td>
           </tr>`;
         }).join('')}</tbody>
       </table></div>
-      <p class="bo-hint">Un prix forcé remplace celui de la grille pour tous les clients de cette catégorie. Marge en rouge : prix au-dessus du PVC HT ; en orange : sous 20 %.</p>`;
+      <p class="bo-hint">Laissez vide pour garder le prix de l'ERP (colis) ou la remise palette par défaut (−${String(remisePalette()).replace('.', ',')} %, réglable dans Ports & clients). Un prix saisi s'applique à tous les clients du groupe, sur le site, dans les commandes et dans les offres. Marge en rouge : prix au-dessus du PVC HT ; en orange : sous 20 %.</p>`;
   }
+
 
   /** Réglages FOB du produit : port, prix, MOQ, volume. */
   function blocFobAdmin(p, r) {
@@ -3482,7 +3528,7 @@
               <label class="bo-field">PVC conseillé TTC <small>ERP : ${p._erp?.pvc != null ? prix(p._erp.pvc) : '—'}</small>
                 <input type="number" step="0.01" min="0" inputmode="decimal" data-boc="p-pvc" value="${r.pvc ?? ''}" placeholder="${p._erp?.pvc ?? ''}">
               </label>
-              <div class="bo-field"><span>Prix palette</span><small>Toujours prix colis × ${CONFIG.coefPalette} (remise palette).</small></div>
+              <div class="bo-field"><span>Prix palette</span><small>Saisissez-le par groupe ci-dessous, sinon prix colis − ${String(remisePalette()).replace('.', ',')} %.</small></div>
             </div>
             ${tableauGrilles(p)}
 
@@ -3674,6 +3720,7 @@
               ${pres.categoriesClients.map(c => `<label class="bo-field">${esc(c)}<input type="number" min="0" step="50" data-boc="franco" data-arg="${esc(c)}" placeholder="${esc(String((pres.franco || {}).defaut ?? CONFIG.francoDefaut))}" value="${esc(String((pres.franco || {}).groupes?.[c] ?? ''))}"></label>`).join('')}
             </div>
           </div>
+          ${panneauPrix()}
           ${panneauCarrousel()}
           ${panneauALaUne()}
           ${panneauCif()}
@@ -3912,6 +3959,7 @@
       }
       case 'ban-reset': delete o.banniere; toast('Photo d\'origine rétablie'); break;
       case 'mv-modele': modeleMinimums(bo.mvGrille); return;
+      case 'px-modele': modelePrix(bo.pxGrille || '*'); return;
       case 'cif-modele': modeleCif(); return;
       case 'fob-nouveau': bo.fobForm = fobVide(); break;
       case 'cmd-ouvrir': admin.cmdOuverte = admin.cmdOuverte === arg ? null : arg; break;
@@ -4106,6 +4154,72 @@
   /* ---------- Admin : import des minimums de vente (MV) par grille ----------
      Fichier Excel ou CSV : Référence (ou EAN), Minimum (pcs), Pas (pcs) ; colonne « Grille » facultative.
      Valeurs arrondies au colis. Minimum vide ou 0 = règle supprimée pour ce produit. */
+  /** Prix colis et palette saisis par l'admin : remise palette par défaut + import Excel par groupe. */
+  function panneauPrix() {
+    const cats = pres.categoriesClients;
+    if (!bo.pxGrille || !(bo.pxGrille === '*' || cats.includes(bo.pxGrille))) bo.pxGrille = '*';
+    const nb = c => Object.values(pres.prixSaisis?.[c] || {}).filter(v => v.colis != null || v.palette != null).length;
+    return `<div class="panel">
+      <h2 class="bo-h2">Prix colis et prix palette</h2>
+      <p class="bo-hint">Le prix colis vient de l'ERP (grille du groupe). Vous pouvez le remplacer et saisir un vrai prix palette, produit par produit (fiche produit › Prix) ou en masse par Excel. Sans prix palette saisi, la palette = prix colis − la remise par défaut ci-dessous.</p>
+      <div class="bo-grid2"><label class="bo-field">Remise palette par défaut (%)<input type="number" min="0" max="50" step="0.5" data-boc="remise-pal" value="${esc(String(remisePalette()))}"></label></div>
+      <p class="bo-h3">Import Excel</p>
+      <p class="bo-hint">1. Choisissez le groupe (ou « Tous les groupes »). 2. Téléchargez le modèle (prix ERP et prix déjà saisis). 3. Remplissez « Prix colis HT » et/ou « Prix palette HT », puis importez. Case vide = on garde l'ERP / la remise par défaut. Colonne « Groupe » facultative : si remplie, elle prime.</p>
+      <div class="mv-import"><label class="bo-field">Groupe <select data-boc="px-grille"><option value="*" ${bo.pxGrille === '*' ? 'selected' : ''}>Tous les groupes · ${nb('*')}</option>${cats.map(c => `<option value="${esc(c)}" ${c === bo.pxGrille ? 'selected' : ''}>${esc(c)} · ${nb(c)} prix saisi${nb(c) > 1 ? 's' : ''}</option>`).join('')}</select></label></div>
+      <div class="panel__row">
+        <button type="button" class="btn btn--sm btn--outline" data-bo="px-modele">⬇ Modèle ${bo.pxGrille === '*' ? 'tous groupes' : esc(bo.pxGrille)} (Excel)</button>
+        <label class="btn btn--sm btn--red file-btn">⬆ Importer les prix<input type="file" data-bofile="px" accept=".xlsx,.xls,.csv,.txt" hidden></label>
+      </div>
+      ${admin.pxRapport ? `<div class="report">${admin.pxRapport}</div>` : ''}
+    </div>`;
+  }
+  function modelePrix(grille) {
+    const lignes = [['Groupe', 'Référence', 'EAN', 'Désignation', 'Pièces / colis', 'Pièces / palette', 'Prix ERP colis HT', 'Prix colis HT', 'Prix palette HT']];
+    data.produits.filter(p => !p.exemple && !p.fobSeulement).sort((a, b) => String(a.ref).localeCompare(String(b.ref))).forEach(p => {
+      const v = saisi(grille, p.ref), erp = grille === '*' ? '' : grillesErp?.prix?.[p.ref]?.[grille] ?? '';
+      lignes.push([grille === '*' ? '' : grille, p.ref, chiffres(p.ean) || '', p.designation, p.piecesColis ?? '', p.piecesPalette ?? '', erp, v.colis ?? '', v.palette ?? '']);
+    });
+    exporterExcelFichier(`Prix_colis_palette_${grille === '*' ? 'tous_groupes' : grille}_${dateFichier()}.xlsx`, [{ nom: 'Prix', titre: `Prix colis et palette · ${grille === '*' ? 'tous les groupes' : 'groupe ' + grille}`, lignes,
+      largeurs: [9, 12, 16, 40, 10, 10, 12, 12, 12], saisie: ['Prix colis HT', 'Prix palette HT'], formats: { 'EAN': '@', 'Prix ERP colis HT': '#,##0.00 €', 'Prix colis HT': '#,##0.00 €', 'Prix palette HT': '#,##0.00 €' },
+      note: 'Remplissez « Prix colis HT » et/ou « Prix palette HT » (en bleu, € HT la pièce), puis importez dans l\'admin › Ports & clients. Vide = prix ERP / remise palette par défaut.' }]);
+  }
+  async function importerPrix(fichier) {
+    const lignes = await lireTableur(fichier);
+    const n = s => normaliser(String(s ?? '')).trim();
+    const iTete = lignes.findIndex(l => (l || []).some(c => /^prix (colis|palette)/.test(n(c))));
+    if (iTete < 0) throw new Error('colonnes « Prix colis HT » / « Prix palette HT » introuvables');
+    const tete = lignes[iTete].map(n), col = re => tete.findIndex(h => re.test(h));
+    const iRef = col(/^(reference|ref|code|article)/), iEan = col(/^(ean|gencod)/), iC = col(/^prix colis/), iP = col(/^prix palette/), iGr = col(/^(groupe|grille|categorie)/);
+    if (iRef < 0 && iEan < 0) throw new Error('colonne « Référence » ou « EAN » introuvable');
+    const parEan = new Map(data.produits.map(p => [chiffres(p.ean), p])), cats = new Set(['*', ...pres.categoriesClients]);
+    const num = v => { const t = String(v ?? '').replace(/[€\s]/g, '').replace(',', '.'); if (!t) return null; const x = +t; return Number.isFinite(x) && x >= 0 ? Math.round(x * 100) / 100 : undefined; };
+    const aEnvoyer = [], aSupprimer = [], inconnus = [], invalides = [];
+    lignes.slice(iTete + 1).forEach(l => {
+      if (!l || !l.some(c => String(c ?? '').trim())) return;
+      const code = String(l[iRef] ?? '').trim(), ean = chiffres(l[iEan] ?? '');
+      const p = (code && (produitsParRef.get(code) || produitsParRef.get(code.toUpperCase()))) || (ean && parEan.get(ean));
+      if (!p) { if (code || ean) inconnus.push(code || ean); return; }
+      const g = (iGr >= 0 && String(l[iGr] ?? '').trim()) || bo.pxGrille || '*';
+      if (!cats.has(g)) { invalides.push(`${p.ref} (groupe ${g})`); return; }
+      const c = iC >= 0 ? num(l[iC]) : null, pa = iP >= 0 ? num(l[iP]) : null;
+      if (c === undefined || pa === undefined) { invalides.push(p.ref); return; }
+      pres.prixSaisis = pres.prixSaisis || {}; const grp = (pres.prixSaisis[g] = pres.prixSaisis[g] || {});
+      grp[p.ref] = { colis: c, palette: pa };
+      if (c == null && pa == null) aSupprimer.push({ g, r: p.ref }); else aEnvoyer.push({ categorie: g, reference: p.ref, prix_colis: c, prix_palette: pa, maj: new Date().toISOString(), par: admin.email || null });
+    });
+    const erreurs = [];
+    if (admin.session) {
+      const sb = await supabaseAdmin();
+      for (let i = 0; i < aEnvoyer.length; i += 500) { const { error } = await sb.from('site_prix').upsert(aEnvoyer.slice(i, i + 500)); if (error) erreurs.push(error.message); }
+      const parG = new Map(); aSupprimer.forEach(x => parG.set(x.g, [...(parG.get(x.g) || []), x.r]));
+      for (const [g, refs] of parG) for (let i = 0; i < refs.length; i += 300) { const { error } = await sb.from('site_prix').delete().eq('categorie', g).in('reference', refs.slice(i, i + 300)); if (error) erreurs.push(error.message); }
+    }
+    admin.pxRapport = `<p>✓ ${aEnvoyer.length} produit${aEnvoyer.length > 1 ? 's' : ''} avec prix saisi${aEnvoyer.length > 1 ? 's' : ''}, ${aSupprimer.length} remis${aSupprimer.length > 1 ? '' : ''} au prix ERP.</p>`
+      + (invalides.length ? `<p class="ko">✗ ${invalides.length} ligne${invalides.length > 1 ? 's' : ''} ignorée${invalides.length > 1 ? 's' : ''} (prix ou groupe invalide) : ${esc(invalides.slice(0, 10).join(', '))}${invalides.length > 10 ? '…' : ''}</p>` : '')
+      + (inconnus.length ? `<p class="ko">✗ ${inconnus.length} référence${inconnus.length > 1 ? 's' : ''} inconnue${inconnus.length > 1 ? 's' : ''} : ${esc(inconnus.slice(0, 12).join(', '))}${inconnus.length > 12 ? '…' : ''}</p>` : '')
+      + (erreurs.length ? `<p class="ko">✗ Supabase : ${esc(erreurs[0])}</p>` : !admin.session ? '<p class="ko">Aperçu sans connexion : prix gardés dans ce navigateur seulement.</p>' : '<p>Enregistré dans Supabase : appliqué sur le site, dans les commandes et dans les offres.</p>');
+    return `Prix importés : ${aEnvoyer.length}`;
+  }
   function panneauImportMinimums() {
     const cats = pres.categoriesClients;
     if (!bo.mvGrille || !cats.includes(bo.mvGrille)) bo.mvGrille = cats[0] || '';
@@ -4851,11 +4965,20 @@
         break;
       }
       case 'p-pvc': { const rg = reglageModifiable(bo.ref); const v = parseFloat(String(el.value).replace(',', '.')); if (Number.isFinite(v)) rg.pvc = v; else delete rg.pvc; break; }
-      case 'p-prix': {
-        const rg = reglageModifiable(bo.ref); const v = parseFloat(String(el.value).replace(',', '.'));
-        rg.prix = rg.prix || {};
-        if (Number.isFinite(v)) rg.prix[arg] = v; else delete rg.prix[arg];
-        if (!Object.keys(rg.prix).length) delete rg.prix; break;
+      case 'p-prix': case 'p-pal': {
+        const v = parseFloat(String(el.value).replace(',', '.').replace(/\s/g, ''));
+        pres.prixSaisis = pres.prixSaisis || {}; const g = (pres.prixSaisis[arg] = pres.prixSaisis[arg] || {});
+        const x = (g[bo.ref] = g[bo.ref] || {}); x[champ === 'p-pal' ? 'palette' : 'colis'] = Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : null;
+        if (champ === 'p-prix') { const rg = reglageModifiable(bo.ref); if (rg.prix) { delete rg.prix[arg]; if (!Object.keys(rg.prix).length) delete rg.prix; } }
+        sauverPrixSaisi(arg, bo.ref); break;
+      }
+      case 'remise-pal': {
+        const v = parseFloat(String(el.value).replace(',', '.'));
+        if (!Number.isFinite(v) || v < 0 || v > 50) return toast('Remise palette entre 0 et 50 %');
+        pres.remisePalette = v;
+        if (admin.session) supabaseAdmin().then(sb => sb.from('site_reglages').upsert({ cle: 'remise_palette', valeur: { pct: v } }))
+          .then(({ error }) => toast(error ? 'Erreur : ' + error.message : `Remise palette par défaut : ${v} %`));
+        break;
       }
       case 'prix-cat': bo.cat = el.value; break;
       case 'ia-consigne': ia.consigne = el.value; return;
@@ -4881,6 +5004,7 @@
         break;
       }
       case 'mv-grille': bo.mvGrille = el.value; admin.mvRapport = ''; break;
+      case 'px-grille': bo.pxGrille = el.value; admin.pxRapport = ''; break;
       case 'mv-remplacer': bo.mvRemplacer = el.checked; return;
       case 'cpt-remplacer': bo.cptRemplacer = el.checked; return;
       case 'cmd-filtre': admin.cmdFiltre = el.value; admin.commandesChargees = false; rendreAdmin(); return;
@@ -5105,6 +5229,10 @@
         input.value = '';
         try { toast(await importerComptes(fichiers[0])); }
         catch (e) { admin.cptRapport = `<p class="ko">✗ Import impossible : ${esc(e.message)}</p>`; toast('Import impossible'); }
+      } else if (input.dataset.bofile === 'px') {
+        input.value = '';
+        try { toast(await importerPrix(fichiers[0])); }
+        catch (e) { admin.pxRapport = `<p class="ko">✗ Import impossible : ${esc(e.message)}</p>`; toast('Import impossible'); }
       } else if (input.dataset.bofile === 'mv') {
         input.value = '';
         try { toast(await importerMinimums(fichiers[0])); }
@@ -6365,7 +6493,8 @@
     const estPanier = o.mode === 'panier';
     const piecesL = l => { const p = produitsParRef.get(l.ref), q = Math.max(1, +l.qte || 1);
       return l.type === 'palette' ? q * (l.pieces_palette || p?.piecesPalette || 0) : q * (l.pieces || p?.piecesColis || 1); };
-    const puL = l => { const px = prixDe(l); return l.type === 'palette' && px != null ? Math.round(Math.round(px * 100) * CONFIG.coefPalette) / 100 : px; };
+    const puL = l => { const px = prixDe(l); if (l.type !== 'palette' || px == null) return px; const p = produitsParRef.get(l.ref);
+      if (connecte && p) return prixPalette(p); const pp = o.prix_palette?.[l.ref]; return pp != null ? +pp : Math.round(Math.round(px * 100) * coefPal()) / 100; };
     const totalPanier = lignes.reduce((t, l) => t + (puL(l) != null ? puL(l) * piecesL(l) : 0), 0);
     const qteTexte = l => `${Math.max(1, +l.qte || 1)} ${l.type === 'palette' ? 'pal' : 'colis'} · ${fmtNb(piecesL(l))} pcs`;
     const recap = () => `<div class="offre__liste">${lignes.map(l => `
