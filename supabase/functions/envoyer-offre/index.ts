@@ -74,33 +74,34 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
     `<span style="display:inline-block;background-color:${fond};color:${couleur};font:800 11px ${F};letter-spacing:.04em;padding:5px 9px;border-radius:999px;margin:0 4px 4px 0">${texte}</span>`;
 
   // ——— Style catalogue hypermarché : étiquette jaune PVP, cartouche rouge prix pro ———
-  const R = "#E3001B", J = "#FFE500";
+  // Palette : rouge profond Jonas, jaune doux (étiquette), noir, vert sobre pour la marge
+  const R = "#C8102E", J = "#FFE45C", JC = "#FFF7D1", V = "#0F7A3D";
   const partie = (x: number) => { const [e, c] = x.toFixed(2).split("."); return { e, c }; };
   // Prix « 5€99 » : gros euros, centimes en exposant
   const gros = (x: number, t: number, coul = "#111111") => { const { e, c } = partie(x);
     return `<span style="font:900 ${t}px/1 ${F};color:${coul};letter-spacing:-.03em">${e}</span><span style="font:900 ${Math.round(t * 0.48)}px/1 ${F};color:${coul};vertical-align:top">€${c}</span>`; };
-  const etiquette = (v: number, t: number) => `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${J}" style="background-color:${J};border:3px solid #111111;border-radius:12px;padding:${Math.round(t * 0.16)}px ${Math.round(t * 0.28)}px ${Math.round(t * 0.12)}px">
-      <div style="font:900 ${t > 40 ? 11 : 9}px ${F};color:${R};letter-spacing:.06em">${t > 40 ? "PRIX DE VENTE CONSEILLÉ" : "PRIX CONSEILLÉ"}</div>
+  const etiquette = (v: number, t: number) => `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${J}" style="background-color:${J};border:1px solid #E5C83A;border-radius:10px;padding:${Math.round(t * 0.16)}px ${Math.round(t * 0.28)}px ${Math.round(t * 0.12)}px">
+      <div style="font:800 ${t > 40 ? 10 : 9}px ${F};color:#5C4A00;letter-spacing:.08em">${t > 40 ? "PRIX DE VENTE CONSEILLÉ" : "PRIX CONSEILLÉ"}</div>
       <div style="white-space:nowrap">${gros(v, t)}<span style="font:800 ${t > 40 ? 12 : 9}px ${F};color:#111111"> TTC</span></div></td></tr></table>`;
-  const prixPro = (p: number, t: number) => `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${R}" style="background-color:${R};border-radius:10px;padding:${t > 30 ? "8px 12px" : "6px 9px"}">
-      <div style="font:800 ${t > 30 ? 10 : 9}px ${F};color:${J};letter-spacing:.06em">VOTRE PRIX PRO</div>
+  const prixPro = (p: number, t: number) => `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#111111" style="background-color:#111111;border-radius:10px;padding:${t > 30 ? "8px 12px" : "6px 9px"}">
+      <div style="font:800 ${t > 30 ? 10 : 9}px ${F};color:${J};letter-spacing:.08em">VOTRE PRIX PRO</div>
       <div style="white-space:nowrap">${gros(p, t, "#ffffff")}<span style="font:800 ${t > 30 ? 11 : 9}px ${F};color:#ffffff"> HT</span></div></td></tr></table>`;
   const gain = (p?: number, v?: number) => p && v && v / (1 + TVA) > p ? euro(v / (1 + TVA) - p) : "";
-  const ruban = (m: number | null) => gsa && m != null && m > 0 ? `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${R}" style="background-color:${R};border-radius:0 0 10px 0;padding:6px 12px;font:900 13px ${F};color:${J};letter-spacing:.04em">MARGE ${pct(m)}</td></tr></table>` : "";
+  const ruban = (m: number | null) => gsa && m != null && m > 0 ? `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${V}" style="background-color:${V};border-radius:0 0 10px 0;padding:5px 11px;font:800 12px ${F};color:#ffffff;letter-spacing:.05em">MARGE ${pct(m)}</td></tr></table>` : "";
 
   const carteGrande = ({ l, p, v, u, n, m }: any) => `<tr><td style="padding:0 0 14px">
-      <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border-radius:16px;border:3px solid #111111">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border-radius:16px;border:1px solid #E2E2DE">
         <tr><td style="padding:0">${ruban(m)}</td></tr>
         <tr><td align="center" style="padding:6px 20px 4px"><img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="400" style="width:100%;max-width:400px;height:auto;border:0;display:block"></td></tr>
         <tr><td style="padding:6px 20px 0">
-          <div style="font:900 20px/1.2 ${F};color:#111111;text-transform:uppercase">${esc(l.designation || l.ref)}</div>
+          <div style="font:800 20px/1.25 ${F};color:#111111">${esc(l.designation || l.ref)}</div>
           <div style="font:12px ${F};color:#6B7280;margin-top:3px">Réf. ${esc(l.ref)}${l.pieces ? ` · colis de ${l.pieces} pcs` : ""}${stock.has(l.ref) ? ` · <b style="color:#15803D">✓ en stock France</b>` : ""}</div>
         </td></tr>
         <tr><td style="padding:14px 20px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
           <td valign="middle">${v ? etiquette(v, 54) : ""}</td>
           <td valign="middle" align="right">${p ? prixPro(p, 34) : `<b style="font:800 14px ${F}">Prix sur demande</b>`}</td>
         </tr></table></td></tr>
-        ${gsa && gain(p, v) ? `<tr><td style="padding:12px 20px 0;font:800 15px ${F};color:#111111"><span style="background-color:${J};padding:2px 6px">Vous gagnez ${gain(p, v)} HT par pièce vendue</span></td></tr>` : ""}
+        ${gsa && gain(p, v) ? `<tr><td style="padding:12px 20px 0;font:800 15px ${F};color:#111111"><span style="background-color:${JC};padding:3px 7px;border-radius:4px">Vous gagnez ${gain(p, v)} HT par pièce vendue</span></td></tr>` : ""}
         ${panier ? `<tr><td style="padding:14px 20px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3F3F1" style="background-color:#F3F3F1;border-radius:10px"><tr>
           <td style="padding:10px 12px;font:12px ${F};color:#6B7280">Dans votre panier<br><b style="font:800 16px ${F};color:#111111">${qteL(l)} ${l.type === "palette" ? "palette" + (qteL(l) > 1 ? "s" : "") : "colis"}</b>${n ? ` · ${nb(n)} pcs` : ""}</td>
           <td align="right" style="padding:10px 12px;font:12px ${F};color:#6B7280">Sous-total<br><b style="font:800 16px ${F};color:#111111">${u != null && n ? euro(u * n) + " HT" : "—"}</b></td>
@@ -111,16 +112,16 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   // Variante 2 produits par ligne (fiches catalogue compactes)
   const deux = (o.colonnes || 2) === 2;
   const carte2 = ({ l, p, v, u, n, m }: any) => `<td width="50%" valign="top" style="padding:0 5px 10px">
-      <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border-radius:14px;border:2px solid #111111">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border-radius:14px;border:1px solid #E2E2DE">
         <tr><td style="padding:0">${ruban(m)}</td></tr>
         <tr><td align="center" style="padding:4px 10px 2px"><img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="240" style="width:100%;max-width:240px;height:auto;border:0;display:block"></td></tr>
         <tr><td style="padding:4px 10px 0">
-          <div style="font:900 13px/1.2 ${F};color:#111111;text-transform:uppercase">${esc(l.designation || l.ref)}</div>
+          <div style="font:800 13px/1.25 ${F};color:#111111">${esc(l.designation || l.ref)}</div>
           <div style="font:10px ${F};color:#6B7280;margin-top:2px">Réf. ${esc(l.ref)}${l.pieces ? ` · colis ${l.pieces}` : ""}${stock.has(l.ref) ? ` · <b style="color:#15803D">✓ stock</b>` : ""}</div>
         </td></tr>
         <tr><td style="padding:10px 10px 0">${v ? etiquette(v, 34) : ""}</td></tr>
         <tr><td style="padding:8px 10px 0">${p ? prixPro(p, 22) : `<b style="font:800 12px ${F}">Prix sur demande</b>`}</td></tr>
-        ${gsa && gain(p, v) ? `<tr><td style="padding:8px 10px 0;font:800 11px ${F};color:#111111"><span style="background-color:${J};padding:1px 4px">+${gain(p, v)} / pièce</span></td></tr>` : ""}
+        ${gsa && gain(p, v) ? `<tr><td style="padding:8px 10px 0;font:800 11px ${F};color:#111111"><span style="background-color:${JC};padding:2px 5px;border-radius:4px">+${gain(p, v)} / pièce</span></td></tr>` : ""}
         ${panier ? `<tr><td style="padding:10px 10px 0;font:11px ${F};color:#6B7280"><b style="font:800 12px ${F};color:#111111">${qteL(l)} ${l.type === "palette" ? "pal" : "colis"}</b>${n ? ` · ${nb(n)} pcs` : ""}<br><b style="font:800 12px ${F};color:#111111">${u != null && n ? euro(u * n) + " HT" : "—"}</b></td></tr>`
           : `<tr><td style="padding:10px 10px 0">${bouton(lien(`&add=${encodeURIComponent(l.ref)}`), "Ajouter →", R, true)}</td></tr>`}
         <tr><td style="padding:0 0 12px"></td></tr>
@@ -131,7 +132,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
     ? autres.reduce((t: string[], x, i) => (i % 2 ? t : [...t, `<tr>${carte2(x)}${autres[i + 1] ? carte2(autres[i + 1]) : '<td width="50%"></td>'}</tr>`]), []).join("")
     : autres.map(carteGrande).join("");
 
-  const ctaPrincipal = panier ? bouton(lien("&tout=1"), "Commander →", "#E3001B") : bouton(lien("&tout=1"), "Tout ajouter au panier →", "#E3001B");
+  const ctaPrincipal = panier ? bouton(lien("&tout=1"), "Commander →", "#C8102E") : bouton(lien("&tout=1"), "Tout ajouter au panier →", "#C8102E");
   const avantage = (icone: string, titre: string, texte: string) => `<td width="33%" valign="top" align="center" style="padding:10px 4px">
       <div style="font:16px ${F}">${icone}</div><div style="font:800 11px ${F};color:#111111;margin-top:3px">${titre}</div><div style="font:10px ${F};color:#6B7280">${texte}</div></td>`;
 
@@ -147,20 +148,20 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   </tr></table></td></tr>
 
   <tr><td bgcolor="${R}" style="background-color:${R};border-radius:16px;padding:18px 20px 16px">
-    <div style="font:900 12px ${F};letter-spacing:.14em;color:${J}">${panier ? "VOTRE PANIER PRÉPARÉ PAR JONAS" : "CATALOGUE PRO JONAS"}</div>
-    <h1 style="margin:4px 0 8px;font:900 26px/1.1 ${F};color:#ffffff;text-transform:uppercase">${esc(o.titre)}</h1>
-    ${validite ? `<span style="display:inline-block;background-color:${J};color:#111111;font:900 12px ${F};padding:5px 10px;border-radius:6px">⏳ JUSQU'AU ${validite.toUpperCase()}</span>` : ""}
+    <div style="font:800 11px ${F};letter-spacing:.16em;color:#FFD9DE">${panier ? "VOTRE PANIER PRÉPARÉ PAR JONAS" : "CATALOGUE PRO JONAS"}</div>
+    <h1 style="margin:5px 0 10px;font:900 24px/1.15 ${F};color:#ffffff">${esc(o.titre)}</h1>
+    ${validite ? `<span style="display:inline-block;background-color:#ffffff;color:${R};font:800 12px ${F};padding:5px 10px;border-radius:6px">⏳ Jusqu'au ${validite}</span>` : ""}
   </td></tr>
   <tr><td style="padding:0 0 12px"></td></tr>
   ${vedette ? `<tr><td><table width="100%" cellpadding="0" cellspacing="0" border="0">${carteGrande(vedette)}</table></td></tr>` : ""}
 
   <tr><td bgcolor="#111111" style="background-color:#111111;border-radius:16px 16px 0 0;padding:22px 22px 18px">
-    <div style="font:900 11px ${F};letter-spacing:.14em;color:${J}">${panier ? "VOTRE PANIER EN UN CLIC" : "COMMANDEZ EN UN CLIC"}</div>
+    <div style="font:800 11px ${F};letter-spacing:.14em;color:#9CA0A8">${panier ? "VOTRE PANIER EN UN CLIC" : "COMMANDEZ EN UN CLIC"}</div>
     ${d.societe ? `<p style="margin:0 0 4px;font:14px ${F};color:#ffffff">Bonjour ${esc(d.societe)},</p>` : ""}
     ${o.intro ? `<p style="margin:6px 0 12px;font:13px/1.5 ${F};color:#C9CBD0">${esc(o.intro).replace(/\n/g, "<br>")}</p>` : ""}
     ${(panier && total) || (gsa && margeMoy) ? `<table cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px"><tr>
       ${panier && total ? `<td valign="top" style="padding:0 22px 0 0"><div style="font:11px ${F};color:#9CA0A8">Total du panier</div><div style="font:900 20px ${F};color:#ffffff;white-space:nowrap">${euro(total).replace(/ /g, "&nbsp;")}&nbsp;<span style="font:700 11px ${F};color:#9CA0A8">HT</span></div><div style="font:11px ${F};color:#9CA0A8">${o.lignes.length} produit${o.lignes.length > 1 ? "s" : ""} · ${nb(pcsTot)} pcs</div></td>` : ""}
-      ${gsa && margeMoy && margeMoy > 0 ? `<td valign="top" style="padding:0"><div style="font:11px ${F};color:#9CA0A8">Marge${panier ? " moyenne" : ""}</div><div style="font:900 20px ${F};color:#4ADE80">${pct(margeMoy)}</div><div style="font:11px ${F};color:#9CA0A8">au PVP conseillé</div></td>` : ""}
+      ${gsa && margeMoy && margeMoy > 0 ? `<td valign="top" style="padding:0"><div style="font:11px ${F};color:#9CA0A8">Marge${panier ? " moyenne" : ""}</div><div style="font:900 20px ${F};color:${J}">${pct(margeMoy)}</div><div style="font:11px ${F};color:#9CA0A8">au PVP conseillé</div></td>` : ""}
     </tr></table>` : ""}
     <table cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:0 8px 4px 0">${ctaPrincipal}</td>
       ${panier ? `<td style="padding:0 0 4px"><table cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="border:2px solid #ffffff;border-radius:10px"><a href="${esc(lien("&modifier=1"))}" style="display:block;color:#ffffff;font:800 14px ${F};text-decoration:none;padding:10px 14px">Modifier</a></td></tr></table></td>` : ""}
@@ -177,7 +178,7 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
   <tr><td bgcolor="${R}" align="center" style="background-color:${R};border-radius:16px;padding:24px 20px">
     <div style="font:900 19px/1.25 ${F};color:#ffffff">${panier ? (total ? `Votre panier de ${euro(total)} HT est prêt` : "Votre panier est prêt") : "Profitez-en avant la fin de l'offre"}</div>
     <div style="font:14px ${F};color:#FFE3DF;margin:6px 0 18px">${panier ? "Un clic pour le retrouver dans votre espace, il ne reste qu'à choisir la date de livraison." : "Les produits arrivent dans votre panier, prêts à commander."}</div>
-    <table cellpadding="0" cellspacing="0" border="0" align="center"><tr><td align="center" bgcolor="${J}" style="background-color:${J};border-radius:10px"><a href="${esc(lien("&tout=1"))}" style="display:block;background-color:${J};color:#111111;font:900 16px ${F};text-decoration:none;padding:14px 26px;border-radius:10px">${panier ? "Commander ce panier →" : "Tout ajouter au panier →"}</a></td></tr></table>
+    <table cellpadding="0" cellspacing="0" border="0" align="center"><tr><td align="center" bgcolor="#ffffff" style="background-color:#ffffff;border-radius:10px"><a href="${esc(lien("&tout=1"))}" style="display:block;background-color:#ffffff;color:${R};font:900 16px ${F};text-decoration:none;padding:14px 26px;border-radius:10px">${panier ? "Commander ce panier →" : "Tout ajouter au panier →"}</a></td></tr></table>
   </td></tr>
 
   <tr><td align="center" style="padding:26px 20px 8px;font:12px/1.6 ${F};color:#8A8F98">
