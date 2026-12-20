@@ -31,6 +31,11 @@ async function pvpCatalogue(refs: string[]) {
   const { data } = await service.from("site_catalogue_articles").select("ref, donnees").in("ref", refs);
   return Object.fromEntries((data || []).map((x: any) => [x.ref, +x.donnees?.pvcTTC || 0]).filter((x) => x[1] > 0));
 }
+// Références disponibles en stock France (pastille « En stock » de l'e-mail)
+async function enStock(refs: string[]) {
+  const { data } = await service.from("lea_articles").select("reference, stock_dispo").in("reference", refs);
+  return new Set((data || []).filter((x: any) => +x.stock_dispo > 0).map((x: any) => x.reference));
+}
 const estGsa = (g: string) => /GSA/i.test(g || "");
 const TVA = 0.2;
 const COEF_PALETTE = 0.95; // prix palette = prix colis × 0,95 (comme sur le site)
@@ -44,61 +49,101 @@ const bouton = (href: string, texte: string, couleur: string, large = false) =>
   `<table cellpadding="0" cellspacing="0" border="0"${large ? ' width="100%"' : ""}><tr><td align="center" bgcolor="${couleur}" style="background-color:${couleur};border-radius:10px">` +
   `<a href="${esc(href)}" style="display:block;background-color:${couleur};border:1px solid ${couleur};border-radius:10px;color:#ffffff;font:800 15px Arial,sans-serif;text-decoration:none;padding:13px 20px;text-align:center">${texte}</a></td></tr></table>`;
 
-async function courriel(o: Offre, d: { num_client: string; societe?: string; categorie: string }, prix: Record<string, number>, pvp: Record<string, number> = {}) {
+async function courriel(o: Offre, d: { num_client: string; societe?: string; categorie: string }, prix: Record<string, number>, pvp: Record<string, number> = {}, stock: Set<string> = new Set()) {
   const gsa = estGsa(d.categorie);
   const panier = o.mode === "panier";
-  const total = panier ? o.lignes.reduce((t, l) => { const u = puL(l, prix[l.ref]); return t + (u != null && piecesL(l) ? u * piecesL(l) : 0); }, 0) : 0;
   const site = (o.site_url || "").replace(/\/+$/, "");
-  const abs = (u?: string) => !u ? "" : /^https?:\/\//.test(u) ? u : `${site}/${u.replace(/^\.?\//, "")}`;
+  const abs = (u?: string) => !u ? "" : /^(https?|cid):/.test(u) ? u : `${site}/${u.replace(/^\.?\//, "")}`;
   const lien = (q: string) => `${site}/#/offre/${o.id}?g=${encodeURIComponent(d.categorie)}&c=${encodeURIComponent(d.num_client)}${q}`;
   const k = await signature(`${o.id}|${d.num_client}`);
   const desinscription = `${site}/#/desinscription?o=${o.id}&c=${encodeURIComponent(d.num_client)}&k=${k}`;
-  const validite = o.valide_jusqu ? new Date(o.valide_jusqu + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : "";
-  const cartes = o.lignes.map((l) => {
-    const p = prix[l.ref];
-    const v = pvp[l.ref] || l.pvc || 0;
+  const validite = o.valide_jusqu ? new Date(o.valide_jusqu + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : "";
+  const F = "Arial,Helvetica,sans-serif";
+  // Chiffres de l'en-tête : total du panier, pièces, marge moyenne pondérée (GSA)
+  let total = 0, pcsTot = 0, caPvp = 0, coutPvp = 0;
+  const infos = o.lignes.map((l) => {
+    const p = prix[l.ref], v = pvp[l.ref] || l.pvc || 0, u = puL(l, p), n = piecesL(l);
     const m = p && v ? ((v / (1 + TVA) - p) / (v / (1 + TVA))) * 100 : null;
-    return `<td width="50%" valign="top" style="padding:8px">
-      <table width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="border:1px solid #E5E7EB;border-radius:12px;background-color:#ffffff">
-        <tr><td align="center" style="padding:12px"><img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="220" style="width:100%;max-width:220px;height:auto;border:0;display:block"></td></tr>
-        <tr><td style="padding:0 14px 4px;font:700 15px Arial,sans-serif;color:#111">${esc(l.designation || l.ref)}</td></tr>
-        <tr><td style="padding:0 14px 8px;font:12px Arial,sans-serif;color:#6B7682">Réf. ${esc(l.ref)}${l.pieces ? ` · colis de ${l.pieces} pcs` : ""}${!gsa && v ? ` · PVC conseillé ${euro(v)}` : ""}</td></tr>
-        <tr><td style="padding:0 14px 10px;font:900 22px Arial,sans-serif;color:#111">${p ? `${euro(p)}<span style="font:600 12px Arial,sans-serif;color:#6B7682"> HT / pce</span>` : `<span style="font:700 14px Arial,sans-serif">Prix sur demande</span>`}</td></tr>
-        ${gsa && v ? `<tr><td style="padding:0 14px 12px"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-          <td bgcolor="#F3F4F6" style="background-color:#F3F4F6;border-radius:8px 0 0 8px;padding:8px 10px;font:12px Arial,sans-serif;color:#374151">PVP conseillé<br><b style="font:800 15px Arial,sans-serif;color:#111">${euro(v)} TTC</b></td>
-          ${m != null && m > 0 ? `<td bgcolor="#E7F6EC" style="background-color:#E7F6EC;border-radius:0 8px 8px 0;padding:8px 10px;font:12px Arial,sans-serif;color:#166534">Votre marge<br><b style="font:800 15px Arial,sans-serif;color:#166534">${m.toLocaleString("fr-FR", { maximumFractionDigits: 0 })} %</b></td>` : ""}
-        </tr></table></td></tr>` : ""}
-        ${panier ? `<tr><td style="padding:0 14px 14px"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-          <td style="border-top:1px solid #E5E7EB;padding:10px 0 0;font:13px Arial,sans-serif;color:#111">Quantité<br><b style="font:800 15px Arial,sans-serif">${qteL(l)} ${l.type === "palette" ? "pal" : "colis"}</b>${piecesL(l) ? ` <span style="color:#6B7682">· ${nb(piecesL(l))} pcs</span>` : ""}</td>
-          <td align="right" style="border-top:1px solid #E5E7EB;padding:10px 0 0;font:13px Arial,sans-serif;color:#111">Sous-total<br><b style="font:800 15px Arial,sans-serif">${puL(l, p) != null && piecesL(l) ? euro(puL(l, p)! * piecesL(l)) + " HT" : "—"}</b></td>
-        </tr></table></td></tr>` : `<tr><td style="padding:0 14px 14px">${bouton(lien(`&add=${encodeURIComponent(l.ref)}`), "Ajouter au panier", "#E3301F", true)}</td></tr>`}
-      </table></td>`;
+    if (panier && u != null && n) { total += u * n; pcsTot += n; }
+    if (v && u != null) { const q = panier ? n : 1; caPvp += (v / (1 + TVA)) * q; coutPvp += u * q; }
+    return { l, p, v, u, n, m };
   });
-  const rangees = []; for (let i = 0; i < cartes.length; i += 2) rangees.push(`<tr>${cartes[i]}${cartes[i + 1] || '<td width="50%"></td>'}</tr>`);
-  const html = `<!doctype html><html lang="fr"><body style="margin:0;background-color:#F3F4F6">
-  <table width="100%" cellpadding="0" cellspacing="0" bgcolor="#F3F4F6" style="background-color:#F3F4F6"><tr><td align="center" style="padding:20px 10px">
-  <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
-    <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:18px 22px;border-radius:14px 14px 0 0;border-bottom:4px solid #E3301F"><img src="${esc(abs("images/logo/logo-jonas-noir.png"))}" alt="JONAS International" width="150" style="display:block;border:0"></td></tr>
-    <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:22px">
-      <p style="margin:0 0 6px;font:800 12px Arial,sans-serif;letter-spacing:.12em;color:#E3301F">${panier ? "VOTRE PANIER PRÉPARÉ PAR JONAS" : "OFFRE RÉSERVÉE AUX CLIENTS JONAS"}</p>
-      <h1 style="margin:0 0 10px;font:900 26px Arial,sans-serif;color:#111">${esc(o.titre)}</h1>
-      ${d.societe ? `<p style="margin:0 0 8px;font:15px Arial,sans-serif;color:#111">Bonjour ${esc(d.societe)},</p>` : ""}
-      ${o.intro ? `<p style="margin:0 0 12px;font:15px/1.5 Arial,sans-serif;color:#374151">${esc(o.intro).replace(/\n/g, "<br>")}</p>` : ""}
-      ${validite ? `<p style="margin:0 0 14px;font:700 13px Arial,sans-serif;color:#111">⏳ Offre valable jusqu'au ${validite}</p>` : ""}
-      ${panier ? `${total ? `<p style="margin:0 0 14px;font:15px Arial,sans-serif;color:#111">Total du panier : <b style="font:900 22px Arial,sans-serif">${euro(total)} HT</b></p>` : ""}
-      <table cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:0 8px 8px 0">${bouton(lien("&tout=1"), "Commander ce panier", "#E3301F")}</td><td style="padding:0 0 8px">${bouton(lien("&modifier=1"), "Modifier le panier", "#111111")}</td></tr></table>
-      <p style="margin:4px 0 0;font:12px Arial,sans-serif;color:#6B7682">« Commander » met tout le panier dans votre espace client, prêt à valider. « Modifier » vous laisse ajuster les quantités avant.</p>`
-      : bouton(lien("&tout=1"), "Tout ajouter au panier et commander", "#111111")}
-    </td></tr>
-    <tr><td bgcolor="#F3F4F6" style="background-color:#F3F4F6;padding:6px 0"><table width="100%" cellpadding="0" cellspacing="0">${rangees.join("")}</table></td></tr>
-    <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:18px 22px;border-radius:0 0 14px 14px;font:12px/1.5 Arial,sans-serif;color:#6B7682">
-      Prix en euros hors taxes, selon vos conditions et dans la limite des stocks disponibles. Commande validée sur le site après connexion à votre espace client.<br>
-      Jonas International — leader du discount depuis 1980.<br>
-      <a href="${esc(desinscription)}" style="color:#6B7682">Ne plus recevoir les offres par e-mail</a>
-    </td></tr>
-  </table></td></tr></table></body></html>`;
-  const texte = `${o.titre}\n\n${o.intro || ""}\n\n` + o.lignes.map((l) => `- ${l.designation || l.ref} (réf. ${l.ref})${panier ? ` × ${qteL(l)} ${l.type === "palette" ? "pal" : "colis"}` : ""} : ${prix[l.ref] ? euro(prix[l.ref]) + " HT / pce" : "prix sur demande"}${gsa && (pvp[l.ref] || l.pvc) ? ` · PVP ${euro(pvp[l.ref] || l.pvc!)} TTC` : ""} → ${lien(`&add=${encodeURIComponent(l.ref)}`)}`).join("\n")
-    + (panier && total ? `\n\nTotal du panier : ${euro(total)} HT` : "") + `\n\nTout commander : ${lien("&tout=1")}${panier ? `\nModifier le panier : ${lien("&modifier=1")}` : ""}\n\nNe plus recevoir les offres : ${desinscription}`;
+  const margeMoy = caPvp ? ((caPvp - coutPvp) / caPvp) * 100 : null;
+  const pct = (x: number) => `${x.toLocaleString("fr-FR", { maximumFractionDigits: 0 })} %`;
+  const pastille = (texte: string, fond: string, couleur: string) =>
+    `<span style="display:inline-block;background-color:${fond};color:${couleur};font:800 11px ${F};letter-spacing:.04em;padding:5px 9px;border-radius:999px;margin:0 4px 4px 0">${texte}</span>`;
+
+  const cartes = infos.map(({ l, p, v, u, n, m }) => `<tr><td style="padding:0 0 16px">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border-radius:16px;border:1px solid #ECECEC">
+        <tr><td align="center" bgcolor="#ffffff" style="background-color:#ffffff;padding:22px 22px 8px;border-radius:16px 16px 0 0">
+          <img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="420" style="width:100%;max-width:420px;height:auto;border:0;display:block"></td></tr>
+        <tr><td style="padding:10px 24px 0">
+          ${stock.has(l.ref) ? pastille("✓ EN STOCK FRANCE", "#E7F6EC", "#166534") : ""}${gsa && m != null && m > 0 ? pastille(`MARGE ${pct(m)}`, "#FFF1E6", "#C2410C") : ""}
+          <div style="font:800 19px/1.3 ${F};color:#111111;margin:6px 0 4px">${esc(l.designation || l.ref)}</div>
+          <div style="font:12px ${F};color:#8A8F98">Réf. ${esc(l.ref)}${l.pieces ? ` · colis de ${l.pieces} pcs` : ""}</div>
+        </td></tr>
+        <tr><td style="padding:14px 24px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+          <td valign="bottom" style="font:900 32px ${F};color:#111111;letter-spacing:-.02em">${p ? euro(p) : `<span style="font:700 16px ${F}">Prix sur demande</span>`}${p ? `<span style="font:700 13px ${F};color:#8A8F98;letter-spacing:0"> HT / pce</span>` : ""}</td>
+          ${v ? `<td valign="bottom" align="right" style="font:12px ${F};color:#8A8F98">Prix public conseillé<br><b style="font:800 17px ${F};color:#111111">${euro(v)}</b> TTC</td>` : ""}
+        </tr></table></td></tr>
+        ${panier ? `<tr><td style="padding:16px 24px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F6F6F4" style="background-color:#F6F6F4;border-radius:12px"><tr>
+          <td style="padding:12px 14px;font:12px ${F};color:#6B7280">Dans votre panier<br><b style="font:800 16px ${F};color:#111111">${qteL(l)} ${l.type === "palette" ? "palette" + (qteL(l) > 1 ? "s" : "") : "colis"}</b>${n ? ` · ${nb(n)} pcs` : ""}</td>
+          <td align="right" style="padding:12px 14px;font:12px ${F};color:#6B7280">Sous-total<br><b style="font:800 16px ${F};color:#111111">${u != null && n ? euro(u * n) + " HT" : "—"}</b></td>
+        </tr></table></td></tr>` : ""}
+        <tr><td style="padding:16px 24px 24px">${panier ? "" : bouton(lien(`&add=${encodeURIComponent(l.ref)}`), "Ajouter au panier →", "#E3301F", true)}</td></tr>
+      </table></td></tr>`).join("");
+
+  const ctaPrincipal = panier ? bouton(lien("&tout=1"), "Commander ce panier →", "#E3301F") : bouton(lien("&tout=1"), "Tout ajouter au panier →", "#E3301F");
+  const avantage = (icone: string, titre: string, texte: string) => `<td width="33%" valign="top" align="center" style="padding:16px 8px">
+      <div style="font:22px ${F}">${icone}</div><div style="font:800 13px ${F};color:#111111;margin-top:6px">${titre}</div><div style="font:12px ${F};color:#6B7280;margin-top:2px">${texte}</div></td>`;
+
+  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.titre)}</title></head>
+<body style="margin:0;padding:0;background-color:#EFEFEC">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${panier && total ? `Votre panier de ${euro(total)} HT est prêt : commandez-le en un clic.` : esc(o.intro || o.titre)}${gsa && margeMoy && margeMoy > 0 ? ` ${pct(margeMoy)} de marge${panier ? " moyenne" : ""} au prix conseillé.` : ""}</div>
+<table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#EFEFEC" style="background-color:#EFEFEC"><tr><td align="center" style="padding:24px 12px">
+<table width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
+
+  <tr><td style="padding:0 4px 16px"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td><img src="${esc(abs("images/logo/logo-jonas-noir.png"))}" alt="JONAS International" width="130" style="display:block;border:0"></td>
+    <td align="right" style="font:700 12px ${F}"><a href="${esc(site)}" style="color:#111111;text-decoration:none">Mon espace pro →</a></td>
+  </tr></table></td></tr>
+
+  <tr><td bgcolor="#111111" style="background-color:#111111;border-radius:20px 20px 0 0;padding:34px 30px 30px">
+    <div style="font:800 12px ${F};letter-spacing:.16em;color:#FF5A47">${panier ? "VOTRE PANIER PRÉPARÉ PAR JONAS" : "OFFRE RÉSERVÉE AUX PROS"}</div>
+    <h1 style="margin:10px 0 12px;font:900 30px/1.15 ${F};color:#ffffff;letter-spacing:-.02em">${esc(o.titre)}</h1>
+    ${d.societe ? `<p style="margin:0 0 6px;font:15px ${F};color:#ffffff">Bonjour ${esc(d.societe)},</p>` : ""}
+    ${o.intro ? `<p style="margin:0 0 18px;font:15px/1.55 ${F};color:#C9CBD0">${esc(o.intro).replace(/\n/g, "<br>")}</p>` : ""}
+    ${validite ? `<p style="margin:0 0 22px"><span style="display:inline-block;background-color:#E3301F;color:#ffffff;font:800 12px ${F};padding:7px 12px;border-radius:999px">⏳ Jusqu'au ${validite} seulement</span></p>` : ""}
+    ${(panier && total) || (gsa && margeMoy) ? `<table cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px"><tr>
+      ${panier && total ? `<td style="padding:0 28px 0 0"><div style="font:12px ${F};color:#9CA0A8">Total du panier</div><div style="font:900 28px ${F};color:#ffffff;letter-spacing:-.02em">${euro(total)} <span style="font:700 13px ${F};color:#9CA0A8">HT</span></div><div style="font:12px ${F};color:#9CA0A8">${o.lignes.length} produit${o.lignes.length > 1 ? "s" : ""} · ${nb(pcsTot)} pcs</div></td>` : ""}
+      ${gsa && margeMoy && margeMoy > 0 ? `<td style="padding:0"><div style="font:12px ${F};color:#9CA0A8">Votre marge${panier ? " moyenne" : ""}</div><div style="font:900 28px ${F};color:#4ADE80;letter-spacing:-.02em">${pct(margeMoy)}</div><div style="font:12px ${F};color:#9CA0A8">au prix public conseillé</div></td>` : ""}
+    </tr></table>` : ""}
+    <table cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:0 10px 10px 0">${ctaPrincipal}</td>
+      ${panier ? `<td style="padding:0 0 10px"><table cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="border:2px solid #ffffff;border-radius:10px"><a href="${esc(lien("&modifier=1"))}" style="display:block;color:#ffffff;font:800 15px ${F};text-decoration:none;padding:11px 18px">Modifier le panier</a></td></tr></table></td>` : ""}
+    </tr></table>
+  </td></tr>
+
+  <tr><td bgcolor="#ffffff" style="background-color:#ffffff;border-radius:0 0 20px 20px;padding:0 10px"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    ${avantage("🚚", "Livré en J+5", "jours ouvrés après commande")}${avantage("📦", "Stock en France", "expédié de notre entrepôt")}${avantage("💶", "Prix pros HT", "selon vos conditions")}
+  </tr></table></td></tr>
+
+  <tr><td style="padding:28px 4px 14px;font:900 20px ${F};color:#111111">${panier ? "Le contenu de votre panier" : "Les produits de l'offre"}</td></tr>
+  <tr><td><table width="100%" cellpadding="0" cellspacing="0" border="0">${cartes}</table></td></tr>
+
+  <tr><td bgcolor="#E3301F" align="center" style="background-color:#E3301F;border-radius:20px;padding:30px 24px">
+    <div style="font:900 22px/1.25 ${F};color:#ffffff">${panier ? (total ? `Votre panier de ${euro(total)} HT est prêt` : "Votre panier est prêt") : "Profitez-en avant la fin de l'offre"}</div>
+    <div style="font:14px ${F};color:#FFE3DF;margin:6px 0 18px">${panier ? "Un clic pour le retrouver dans votre espace, il ne reste qu'à choisir la date de livraison." : "Les produits arrivent dans votre panier, prêts à commander."}</div>
+    <table cellpadding="0" cellspacing="0" border="0" align="center"><tr><td align="center" bgcolor="#ffffff" style="background-color:#ffffff;border-radius:10px"><a href="${esc(lien("&tout=1"))}" style="display:block;background-color:#ffffff;color:#E3301F;font:900 16px ${F};text-decoration:none;padding:14px 26px;border-radius:10px">${panier ? "Commander ce panier →" : "Tout ajouter au panier →"}</a></td></tr></table>
+  </td></tr>
+
+  <tr><td align="center" style="padding:26px 20px 8px;font:12px/1.6 ${F};color:#8A8F98">
+    <b style="color:#111111">JONAS International</b> · leader du discount depuis 1980<br>
+    Prix en euros hors taxes, selon vos conditions et dans la limite des stocks disponibles.<br>Commande validée sur le site après connexion à votre espace client.<br>
+    <a href="${esc(desinscription)}" style="color:#8A8F98">Ne plus recevoir nos offres par e-mail</a>
+  </td></tr>
+</table></td></tr></table></body></html>`;
+  const texte = `${o.titre}\n\n${o.intro || ""}\n\n` + infos.map(({ l, p, v, u, n }) => `- ${l.designation || l.ref} (réf. ${l.ref})${panier ? ` × ${qteL(l)} ${l.type === "palette" ? "pal" : "colis"}` : ""} : ${p ? euro(p) + " HT / pce" : "prix sur demande"}${v ? ` · PVP ${euro(v)} TTC` : ""}${panier && u != null && n ? ` · sous-total ${euro(u * n)} HT` : ""}${panier ? "" : ` → ${lien(`&add=${encodeURIComponent(l.ref)}`)}`}`).join("\n")
+    + (panier && total ? `\n\nTotal du panier : ${euro(total)} HT` : "") + `\n\n${panier ? "Commander ce panier" : "Tout ajouter au panier"} : ${lien("&tout=1")}${panier ? `\nModifier le panier : ${lien("&modifier=1")}` : ""}\n\nNe plus recevoir les offres : ${desinscription}`;
   return { html, texte };
 }
 
@@ -128,10 +173,11 @@ Deno.serve(async (req) => {
   if (!/^https:\/\//.test(o.site_url || "") && !/^http:\/\/localhost/.test(o.site_url || "")) return rep({ ok: false, message: "Adresse du site manquante : enregistrez l'offre depuis le site en ligne" }, 400);
   const refs = (o.lignes as Ligne[]).map((l) => l.ref);
   const pvp = await pvpCatalogue(refs);
+  const stock = await enStock(refs);
 
   if (b.action === "apercu") {
     const g = String(b.categorie || o.categories[0] || "");
-    const { html } = await courriel(o, { num_client: "APERCU", societe: "Magasin exemple", categorie: g }, await prixGroupe(g, refs), pvp);
+    const { html } = await courriel(o, { num_client: "APERCU", societe: "Magasin exemple", categorie: g }, await prixGroupe(g, refs), pvp, stock);
     return rep({ ok: true, html });
   }
 
@@ -143,7 +189,7 @@ Deno.serve(async (req) => {
     const g = String(b.categorie || o.categories[0] || "");
     const dest = String(b.email || "").trim();
     if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(dest)) return rep({ ok: false, message: "Adresse de test invalide" }, 400);
-    const { html, texte } = await courriel(o, { num_client: "TEST", societe: "Test", categorie: g }, await prixGroupe(g, refs), pvp);
+    const { html, texte } = await courriel(o, { num_client: "TEST", societe: "Test", categorie: g }, await prixGroupe(g, refs), pvp, stock);
     try { await s.client.send({ from: de, to: dest, subject: `[TEST] ${o.titre}`, content: texte, html }); } catch (e) { return rep({ ok: false, message: "Envoi Gmail refusé : " + (e as Error).message }, 502); }
     finally { await s.client.close().catch(() => {}); }
     return rep({ ok: true });
@@ -168,7 +214,7 @@ Deno.serve(async (req) => {
       const g = k?.categorie || o.categories[0];
       prixCache[g] = prixCache[g] || await prixGroupe(g, refs);
       try {
-        const { html, texte } = await courriel(o, { num_client: d.num_client, societe: k?.societe || "", categorie: g }, prixCache[g], pvp);
+        const { html, texte } = await courriel(o, { num_client: d.num_client, societe: k?.societe || "", categorie: g }, prixCache[g], pvp, stock);
         await s.client.send({ from: de, to: d.email, subject: o.titre, content: texte, html });
         await service.from("site_offres_envois").update({ statut: "envoye", envoye_le: new Date().toISOString(), erreur: null }).eq("offre_id", o.id).eq("num_client", d.num_client);
         envoyes++;

@@ -2126,8 +2126,8 @@ body.is-natif { padding-top: env(safe-area-inset-top); }
 .offre__cta { display: flex; flex-wrap: wrap; gap: 10px; }
 .offre__note { margin: 0; font-size: 13px; color: rgba(255,255,255,.7); }
 .offre__liste { display: grid; gap: 10px; }
-.offre__produit { display: grid; grid-template-columns: 72px 1fr auto; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--bordure); border-radius: 12px; background: var(--blanc); }
-.offre__produit img { width: 72px; height: 72px; object-fit: contain; border-radius: 8px; background: #fff; }
+.offre__produit { display: grid; grid-template-columns: 140px 1fr auto; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--bordure); border-radius: 12px; background: var(--blanc); }
+.offre__produit img { width: 140px; height: 140px; object-fit: contain; border-radius: 8px; background: #fff; }
 .offre__produit small { display: block; color: var(--gris-texte); font-size: 12px; }
 .offre__produit b { font-size: 18px; white-space: nowrap; }
 .offre-admin__lignes { display: grid; gap: 8px; margin: 8px 0; }
@@ -2137,7 +2137,7 @@ body.is-natif { padding-top: env(safe-area-inset-top); }
 .offre-admin__ligne input { width: 64px; }
 .offre-admin__apercu { width: 100%; height: 640px; border: 1px solid var(--bordure); border-radius: 12px; margin-top: 12px; background: #fff; }
 .bo-h3 { font-weight: 800; margin: 12px 0 6px; }
-@media (max-width: 639px) { .offre__produit { grid-template-columns: 56px 1fr; } .offre__produit b { grid-column: 2; } .offre-admin__ligne { grid-template-columns: 44px 1fr; } }
+@media (max-width: 639px) { .offre__produit { grid-template-columns: 110px 1fr; } .offre__produit img { width: 110px; height: 110px; } .offre__produit b { grid-column: 2; } .offre-admin__ligne { grid-template-columns: 44px 1fr; } }
 .offre__produit b small { display: inline; }
 .offre__pvp { display: block; margin-top: 4px; font-size: .82rem; color: var(--ink, #111); }
 .offre__pvp em { font-style: normal; font-weight: 800; color: #166534; background: #E7F6EC; padding: 1px 6px; border-radius: 6px; }
