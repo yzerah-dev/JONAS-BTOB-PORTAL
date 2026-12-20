@@ -19,7 +19,7 @@ async function signature(texte: string) {
 }
 
 type Ligne = { ref: string; type?: string; qte?: number; designation?: string; photo?: string; pieces?: number; pieces_palette?: number; pvc?: number };
-type Offre = { id: string; titre: string; intro: string | null; categories: string[]; lignes: Ligne[]; valide_jusqu: string | null; site_url: string | null; mode?: string };
+type Offre = { id: string; titre: string; intro: string | null; categories: string[]; lignes: Ligne[]; valide_jusqu: string | null; site_url: string | null; mode?: string; colonnes?: number };
 
 async function prixGroupe(categorie: string, refs: string[]) {
   const { data } = await service.from("lea_prix").select("reference, pv_ht").eq("categorie", categorie).in("reference", refs);
@@ -93,6 +93,29 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
         <tr><td style="padding:16px 24px 24px">${panier ? "" : bouton(lien(`&add=${encodeURIComponent(l.ref)}`), "Ajouter au panier →", "#E3301F", true)}</td></tr>
       </table></td></tr>`).join("");
 
+  // Variante 2 produits par ligne (cartes compactes)
+  const deux = (o.colonnes || 2) === 2;
+  const carte2 = ({ l, p, v, u, n, m }: any) => `<td width="50%" valign="top" style="padding:0 6px 12px">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border-radius:14px;border:1px solid #ECECEC">
+        <tr><td align="center" style="padding:14px 12px 4px"><img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="250" style="width:100%;max-width:250px;height:auto;border:0;display:block"></td></tr>
+        <tr><td style="padding:8px 14px 0">
+          ${stock.has(l.ref) ? pastille("✓ EN STOCK", "#E7F6EC", "#166534") : ""}${gsa && m != null && m > 0 ? pastille(`MARGE ${pct(m)}`, "#FFF1E6", "#C2410C") : ""}
+          <div style="font:800 14px/1.3 ${F};color:#111111;margin:4px 0 3px">${esc(l.designation || l.ref)}</div>
+          <div style="font:11px ${F};color:#8A8F98">Réf. ${esc(l.ref)}${l.pieces ? ` · colis ${l.pieces} pcs` : ""}</div>
+        </td></tr>
+        <tr><td style="padding:10px 14px 0">
+          <div style="font:900 24px ${F};color:#111111;letter-spacing:-.02em">${p ? euro(p) : `<span style="font:700 14px ${F}">Prix sur demande</span>`}${p ? `<span style="font:700 11px ${F};color:#8A8F98;letter-spacing:0"> HT/pce</span>` : ""}</div>
+          ${v ? `<div style="font:11px ${F};color:#8A8F98;margin-top:2px">PVP conseillé <b style="color:#111111">${euro(v)}</b> TTC</div>` : ""}
+        </td></tr>
+        ${panier ? `<tr><td style="padding:10px 14px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F6F6F4" style="background-color:#F6F6F4;border-radius:10px"><tr>
+          <td style="padding:9px 10px;font:11px ${F};color:#6B7280"><b style="font:800 13px ${F};color:#111111">${qteL(l)} ${l.type === "palette" ? "pal" : "colis"}</b>${n ? ` · ${nb(n)} pcs` : ""}<br><b style="font:800 13px ${F};color:#111111">${u != null && n ? euro(u * n) + " HT" : "—"}</b></td>
+        </tr></table></td></tr>` : `<tr><td style="padding:12px 14px 0">${bouton(lien(`&add=${encodeURIComponent(l.ref)}`), "Ajouter →", "#E3301F", true)}</td></tr>`}
+        <tr><td style="padding:0 0 14px"></td></tr>
+      </table></td>`;
+  const grille = deux
+    ? infos.reduce((t: string[], x, i) => (i % 2 ? t : [...t, `<tr>${carte2(x)}${infos[i + 1] ? carte2(infos[i + 1]) : '<td width="50%"></td>'}</tr>`]), []).join("")
+    : cartes;
+
   const ctaPrincipal = panier ? bouton(lien("&tout=1"), "Commander ce panier →", "#E3301F") : bouton(lien("&tout=1"), "Tout ajouter au panier →", "#E3301F");
   const avantage = (icone: string, titre: string, texte: string) => `<td width="33%" valign="top" align="center" style="padding:16px 8px">
       <div style="font:22px ${F}">${icone}</div><div style="font:800 13px ${F};color:#111111;margin-top:6px">${titre}</div><div style="font:12px ${F};color:#6B7280;margin-top:2px">${texte}</div></td>`;
@@ -127,8 +150,8 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
     ${avantage("🚚", "Livré en J+5", "jours ouvrés après commande")}${avantage("📦", "Stock en France", "expédié de notre entrepôt")}${avantage("💶", "Prix pros HT", "selon vos conditions")}
   </tr></table></td></tr>
 
-  <tr><td style="padding:28px 4px 14px;font:900 20px ${F};color:#111111">${panier ? "Le contenu de votre panier" : "Les produits de l'offre"}</td></tr>
-  <tr><td><table width="100%" cellpadding="0" cellspacing="0" border="0">${cartes}</table></td></tr>
+  <tr><td style="padding:28px ${deux ? "10px" : "4px"} 14px;font:900 20px ${F};color:#111111">${panier ? "Le contenu de votre panier" : "Les produits de l'offre"}</td></tr>
+  <tr><td${deux ? ' style="padding:0 0 4px"' : ""}><table width="100%" cellpadding="0" cellspacing="0" border="0">${grille}</table></td></tr>
 
   <tr><td bgcolor="#E3301F" align="center" style="background-color:#E3301F;border-radius:20px;padding:30px 24px">
     <div style="font:900 22px/1.25 ${F};color:#ffffff">${panier ? (total ? `Votre panier de ${euro(total)} HT est prêt` : "Votre panier est prêt") : "Profitez-en avant la fin de l'offre"}</div>
