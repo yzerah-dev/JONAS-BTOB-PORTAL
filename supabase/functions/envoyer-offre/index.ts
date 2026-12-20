@@ -110,93 +110,96 @@ async function courriel(o: Offre, d: { num_client: string; societe?: string; cat
         <td align="right" style="padding:${petit ? "10px 0 0" : "14px 0 0"};font:${petit ? 11 : 12}px ${F};color:${G}">Sous-total<br><b style="font:800 ${petit ? 13 : 16}px ${F};color:${N};white-space:nowrap">${u != null && n ? montant(u * n) + " HT" : "—"}</b></td></tr></table>`
     : "";
 
-  // Produit star
-  const star = (x: any) => { const { l, p, v, u, n, m } = x; return `
-    <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:0">
-      <table width="100%" cellpadding="0" cellspacing="0" border="0">
-        <tr><td style="padding:22px 24px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-          <td><table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${N}" style="background-color:${N};padding:5px 9px;font:900 11px ${F};color:${J};letter-spacing:.16em;white-space:nowrap">★ LE PRODUIT STAR</td></tr></table></td><td align="right">${pastilleMarge(m, 12)}</td></tr></table></td></tr>
-        <tr><td align="center" style="padding:10px 16px 4px"><img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="500" style="width:100%;max-width:500px;height:auto;border:0;display:block"></td></tr>
-        <tr><td style="padding:10px 24px 0">
-          <div style="font:900 24px/1.15 ${F};color:${N};letter-spacing:-.01em">${esc(l.designation || l.ref)}</div>
-          <div style="font:12px ${F};color:${G};margin-top:5px">Réf. ${esc(l.ref)}${l.pieces ? ` · colis de ${l.pieces} pcs` : ""}${stock.has(l.ref) ? ` · ${ligneStock(l.ref)}` : ""}</div>
-          ${points(l).length ? `<table cellpadding="0" cellspacing="0" border="0" style="margin-top:14px"><tr><td>${points(l).map((t) => `<span style="display:inline-block;border:1px solid ${L};background-color:${FOND};padding:6px 10px;margin:0 6px 6px 0;font:700 12px ${F};color:${N}">${esc(t)}</span>`).join("")}</td></tr></table>` : ""}
-        </td></tr>
-        <tr><td style="padding:18px 24px 0"><table cellpadding="0" cellspacing="0" border="0"><tr>
-          ${v ? `<td valign="top" style="padding:0 10px 0 0">${etiquette(v, 56)}</td>` : ""}
-          <td valign="top">${p ? prixPro(p, 34) : `<b style="font:800 14px ${F}">Prix sur demande</b>`}</td>
-        </tr></table></td></tr>
-        <tr><td style="padding:${panier ? "16px" : "18px"} 24px 24px">${panier ? blocPanier(l, u, n) : bouton(lien(`&add=${encodeURIComponent(l.ref)}`), "Ajouter au panier", R, true)}</td></tr>
-      </table></td></tr>`; };
+  // ——— Mailing « qui vend » : le produit d'abord, un bouton à chaque écran, des mots courts ———
+  const presentoir = (l: Ligne) => /display|pr[ée]sentoir/i.test(desc[l.ref] || "");
+  const btn = (href: string, texte: string, fond = J, coul = N, taille = 16, large = false) => `<table cellpadding="0" cellspacing="0" border="0"${large ? ' width="100%"' : ""}><tr><td align="center" bgcolor="${fond}" style="background-color:${fond}"><a href="${esc(href)}" style="display:block;background-color:${fond};color:${coul};font:900 ${taille}px ${F};text-decoration:none;padding:${taille > 14 ? "15px 24px" : "10px 14px"};text-align:center;white-space:nowrap">${texte}</a></td></tr></table>`;
+  const badge = (t: string, fond: string, coul: string, taille = 11) => `<td bgcolor="${fond}" style="background-color:${fond};padding:5px 9px;font:900 ${taille}px ${F};color:${coul};letter-spacing:.06em;white-space:nowrap">${t}</td>`;
+  const badges = (x: any, petit = false) => { const b: string[] = [];
+    if (gsa && x.m != null && x.m > 0) b.push(badge(`MARGE ${pct(x.m)}`, J, N, petit ? 10 : 12));
+    if (presentoir(x.l)) b.push(badge("PRÉSENTOIR INCLUS", N, "#ffffff", petit ? 9 : 11));
+    if (!b.length) return "";
+    // Petites fiches : une pastille par ligne, pour ne pas élargir la colonne
+    return petit ? b.map((x) => `<table cellpadding="0" cellspacing="0" border="0" style="margin-bottom:3px"><tr>${x}</tr></table>`).join("")
+      : `<table cellpadding="0" cellspacing="0" border="0"><tr>${b.join('<td style="width:4px"></td>')}</tr></table>`; };
+  const ajout = (l: Ligne) => lien(`&add=${encodeURIComponent(l.ref)}`);
+  const cta = panier ? "Je commande ce panier&nbsp;→" : "J'ajoute la sélection&nbsp;→";
 
-  // Fiche catalogue (2 par ligne)
-  const fiche = (x: any) => { const { l, p, v, u, n, m } = x; return `<td width="50%" valign="top" style="padding:0 6px 12px">
-      <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid ${L}">
-        <tr><td style="padding:12px 12px 0;height:22px">${pastilleMarge(m, 10)}</td></tr>
-        <tr><td align="center" style="padding:8px 12px 4px"><img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="230" style="width:100%;max-width:230px;height:auto;border:0;display:block"></td></tr>
-        <tr><td style="padding:8px 12px 0">
+  // Le produit vedette, en ouverture
+  const vedetteHtml = (x: any) => { const { l, p, v, u, n } = x; return `
+    <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:16px 16px 0">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td>${badges(x)}</td></tr></table></td></tr>
+    <tr><td bgcolor="#ffffff" align="center" style="background-color:#ffffff;padding:6px 12px 0"><a href="${esc(panier ? lien("&tout=1") : ajout(l))}"><img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="520" style="width:100%;max-width:520px;height:auto;border:0;display:block"></a></td></tr>
+    <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:8px 20px 0">
+      <div style="font:900 23px/1.15 ${F};color:${N};letter-spacing:-.01em">${esc(l.designation || l.ref)}</div>
+      ${points(l).length ? `<div style="font:13px/1.5 ${F};color:#3A3A3C;margin-top:6px">${points(l).map(esc).join(" · ")}</div>` : ""}
+      <div style="font:11px ${F};color:${G};margin-top:6px">Réf. ${esc(l.ref)}${l.pieces ? ` · colis de ${l.pieces} pcs` : ""}${stock.has(l.ref) ? ` · ${ligneStock(l.ref)}` : ""}</div>
+    </td></tr>
+    <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:16px 20px 0"><table cellpadding="0" cellspacing="0" border="0"><tr>
+      ${v ? `<td valign="top" style="padding:0 10px 0 0">${etiquette(v, 54)}</td>` : ""}
+      <td valign="top">${p ? prixPro(p, 34) : `<b style="font:800 14px ${F}">Prix sur demande</b>`}</td>
+    </tr></table></td></tr>
+    <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:18px 20px 22px">${panier
+      ? `${btn(lien("&tout=1"), cta, J, N, 17, true)}<div style="font:11px ${F};color:${G};text-align:center;margin-top:8px">Dans votre panier : ${qteL(l)} ${l.type === "palette" ? "pal" : "colis"} · ${nb(n)} pcs${u != null && n ? ` · ${montant(u * n)} HT` : ""}</div>`
+      : btn(ajout(l), "J'ajoute au panier&nbsp;→", J, N, 17, true)}</td></tr>`; };
+
+  // Les autres produits, 2 par ligne
+  const carte = (x: any) => { const { l, p, v, u, n } = x; return `<td width="50%" valign="top" style="padding:0 5px 10px">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff">
+        <tr><td style="padding:10px 10px 0;height:20px" valign="top">${badges(x, true)}</td></tr>
+        <tr><td align="center" style="padding:6px 10px 0"><a href="${esc(panier ? lien("&modifier=1") : ajout(l))}"><img src="${esc(abs(l.photo))}" alt="${esc(l.designation)}" width="240" style="width:100%;max-width:240px;height:auto;border:0;display:block"></a></td></tr>
+        <tr><td style="padding:8px 10px 0">
           <div style="font:800 13px/1.25 ${F};color:${N}">${esc(l.designation || l.ref)}</div>
-          <div style="font:10px ${F};color:${G};margin-top:3px">Réf. ${esc(l.ref)}${stock.has(l.ref) ? `<br>${ligneStock(l.ref)}` : ""}</div>
-          ${points(l).length ? `<div style="font:11px/1.45 ${F};color:${N};margin-top:6px">${points(l).slice(0, 3).map((t) => `– ${esc(t)}`).join("<br>")}</div>` : ""}
+          ${points(l).length ? `<div style="font:11px/1.4 ${F};color:#3A3A3C;margin-top:4px">${points(l).slice(0, 3).map(esc).join(" · ")}</div>` : ""}
         </td></tr>
-        <tr><td style="padding:12px 12px 0">${v ? etiquette(v, 32) : ""}</td></tr>
-        <tr><td style="padding:6px 12px 0">${p ? prixPro(p, 20) : `<b style="font:800 12px ${F}">Prix sur demande</b>`}</td></tr>
-        <tr><td style="padding:${panier ? "6px" : "12px"} 12px 14px">${panier ? blocPanier(l, u, n, true) : bouton(lien(`&add=${encodeURIComponent(l.ref)}`), "Ajouter", R, true)}</td></tr>
+        <tr><td style="padding:10px 10px 0">${v ? etiquette(v, 30) : ""}</td></tr>
+        <tr><td style="padding:6px 10px 0">${p ? prixPro(p, 20) : `<b style="font:800 12px ${F}">Prix sur demande</b>`}</td></tr>
+        <tr><td style="padding:10px 10px 12px">${panier
+          ? `<div style="font:11px ${F};color:${G}"><b style="color:${N}">${qteL(l)} ${l.type === "palette" ? "pal" : "colis"}</b> · ${nb(n)} pcs${u != null && n ? `<br><b style="color:${N}">${montant(u * n)} HT</b>` : ""}</div>`
+          : btn(ajout(l), "J'ajoute&nbsp;→", R, "#ffffff", 13, true)}</td></tr>
       </table></td>`; };
 
   const [vedette, ...autres] = infos;
-  const grille = autres.reduce((t: string[], x, i) => (i % 2 ? t : [...t, `<tr>${fiche(x)}${autres[i + 1] ? fiche(autres[i + 1]) : '<td width="50%"></td>'}</tr>`]), []).join("");
-  const boutonBlanc = (href: string, texte: string) => `<table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#ffffff" style="background-color:#ffffff"><a href="${esc(href)}" style="display:block;background-color:#ffffff;color:${R};font:900 14px ${F};text-decoration:none;padding:11px 18px;letter-spacing:.02em">${texte}</a></td></tr></table>`;
-  const boutonContour = (href: string, texte: string) => `<table cellpadding="0" cellspacing="0" border="0"><tr><td style="border:2px solid #ffffff"><a href="${esc(href)}" style="display:block;color:#ffffff;font:800 13px ${F};text-decoration:none;padding:9px 14px">${texte}</a></td></tr></table>`;
+  const grille = autres.reduce((t: string[], x, i) => (i % 2 ? t : [...t, `<tr>${carte(x)}${autres[i + 1] ? carte(autres[i + 1]) : '<td width="50%"></td>'}</tr>`]), []).join("");
 
   const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.titre)}</title></head>
 <body style="margin:0;padding:0;background-color:${FOND}">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">${o.accroche ? esc(o.accroche) + " " : ""}${esc(infos.map((x) => x.l.designation || x.l.ref).slice(0, 4).join(" · "))}</div>
-<table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${FOND}" style="background-color:${FOND}"><tr><td align="center" style="padding:0 0 28px">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(o.accroche || o.intro || o.titre)}${rebours ? ` · ${rebours.toLowerCase()}` : ""}</div>
+<table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${FOND}" style="background-color:${FOND}"><tr><td align="center" style="padding:0 0 26px">
 <table width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
 
-  <tr><td bgcolor="${N}" align="center" style="background-color:${N};padding:8px 16px;font:700 11px ${F};color:#ffffff;letter-spacing:.08em">RÉSERVÉ AUX PROS${rebours ? ` · <span style="color:${J}">${rebours}</span>` : validite ? ` · JUSQU'AU ${validite.toUpperCase()}` : ""}</td></tr>
+  <tr><td bgcolor="${N}" align="center" style="background-color:${N};padding:8px 14px;font:800 11px ${F};color:#ffffff;letter-spacing:.1em">OFFRE PRO${rebours ? ` · <span style="color:${J}">${rebours}</span>` : validite ? ` · JUSQU'AU ${validite.toUpperCase()}` : ""}</td></tr>
 
-  <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:18px 24px"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-    <td><img src="${esc(abs("images/logo/logo-jonas-noir.png"))}" alt="JONAS International" width="120" style="display:block;border:0"></td>
-    <td align="right" style="font:700 12px ${F}"><a href="${esc(site)}" style="color:${N};text-decoration:none">Espace pro&nbsp;<span style="color:${R}">→</span></a></td>
-  </tr></table></td></tr>
-
-  <tr><td bgcolor="${R}" style="background-color:${R};padding:18px 20px 16px">
-    ${o.accroche ? `<p style="margin:0 0 10px;font:800 16px/1.3 ${F};color:${J}">${esc(o.accroche)}</p>` : ""}
-    <h1 style="margin:0 0 6px;font:900 21px/1.15 ${F};color:#ffffff;letter-spacing:-.01em">${esc(o.titre)}</h1>
-    ${d.societe ? `<p style="margin:0 0 6px;font:700 14px ${F};color:#ffffff">Bonjour ${esc(d.societe)},</p>` : ""}
-    ${o.intro ? `<p style="margin:0 0 12px;font:12px/1.45 ${F};color:#FFE6E9">${esc(o.intro).replace(/\n/g, "<br>")}</p>` : ""}
-    <table cellpadding="0" cellspacing="0" border="0"><tr>
-      <td style="padding:0 10px 0 0">${boutonBlanc(lien("&tout=1"), panier ? "Commander&nbsp;→" : "Tout ajouter&nbsp;→")}</td>
-      ${panier ? `<td>${boutonContour(lien("&modifier=1"), "Modifier")}</td>` : ""}
-    </tr></table>
-    ${panier ? `<p style="margin:8px 0 0;font:11px ${F};color:#FFD3D8">${o.lignes.length} produit${o.lignes.length > 1 ? "s" : ""} · ${nb(pcsTot)} pcs${total ? ` · ${montant(total)} HT` : ""}</p>` : ""}
+  <tr><td bgcolor="${R}" style="background-color:${R};padding:14px 20px 16px"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td valign="middle"><table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:6px 8px"><img src="${esc(abs("images/logo/logo-jonas-noir.png"))}" alt="JONAS International" width="96" style="display:block;border:0"></td></tr></table></td>
+    <td align="right" valign="middle" style="font:800 12px ${F}"><a href="${esc(site)}" style="color:#ffffff;text-decoration:none">Espace pro&nbsp;→</a></td>
+  </tr></table>
+    ${o.accroche ? `<div style="font:900 22px/1.18 ${F};color:#ffffff;letter-spacing:-.01em;margin-top:14px">${esc(o.accroche)}</div>` : `<div style="font:900 24px/1.15 ${F};color:#ffffff;margin-top:14px">${esc(o.titre)}</div>`}
+    ${d.societe ? `<div style="font:700 13px ${F};color:${J};margin-top:8px">Préparé pour ${esc(d.societe)}</div>` : ""}
   </td></tr>
 
-  ${vedette ? star(vedette) : ""}
-  <tr><td bgcolor="${N}" style="background-color:${N};padding:12px 20px"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-    <td style="font:800 13px ${F};color:#ffffff">${panier ? `Votre panier vous attend${total ? ` · <span style="color:${J}">${montant(total)} HT</span>` : ""}` : "Ajoutez toute la sélection en un clic"}</td>
-    <td align="right"><table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${J}" style="background-color:${J}"><a href="${esc(lien("&tout=1"))}" style="display:block;background-color:${J};color:${N};font:900 13px ${F};text-decoration:none;padding:9px 14px;white-space:nowrap">Commander&nbsp;→</a></td></tr></table></td>
-  </tr></table></td></tr>
+  ${vedette ? vedetteHtml(vedette) : ""}
 
-  ${autres.length ? `<tr><td style="padding:30px 18px 14px"><div style="font:900 20px ${F};color:${N};letter-spacing:-.01em">${panier ? "Complétez votre panier" : "Les autres produits"}</div><div style="width:44px;height:5px;background-color:${J};margin-top:8px;line-height:5px;font-size:0">&nbsp;</div></td></tr>
-  <tr><td style="padding:0 6px"><table width="100%" cellpadding="0" cellspacing="0" border="0">${grille}</table></td></tr>` : ""}
+  ${autres.length ? `<tr><td style="padding:22px 15px 10px"><table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td style="font:900 19px ${F};color:${N}">${panier ? "Aussi dans votre panier" : "Encore plus de bonnes affaires"}</td>
+    ${panier ? `<td align="right" style="font:800 12px ${F}"><a href="${esc(lien("&modifier=1"))}" style="color:${R};text-decoration:none">Modifier&nbsp;→</a></td>` : ""}
+  </tr></table><div style="width:40px;height:5px;background-color:${J};margin-top:6px;line-height:5px;font-size:0">&nbsp;</div></td></tr>
+  <tr><td style="padding:0 5px"><table width="100%" cellpadding="0" cellspacing="0" border="0">${grille}</table></td></tr>` : ""}
 
-  <tr><td style="padding:16px 12px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${R}" style="background-color:${R}"><tr><td align="center" style="padding:28px 22px">
-    ${rebours ? `<div style="font:900 11px ${F};color:${J};letter-spacing:.16em;margin-bottom:6px">⏳ ${rebours}</div>` : ""}
-    <div style="font:900 22px/1.2 ${F};color:#ffffff;letter-spacing:-.01em">${panier ? "Votre panier est prêt" : "Profitez-en avant la fin de l'offre"}</div>
-    <div style="font:14px ${F};color:#FFE6E9;margin:6px 0 18px">${panier ? "Un clic, et il vous attend dans votre espace. Il ne reste qu'à choisir la date de livraison." : "Les produits arrivent dans votre panier, prêts à commander."}</div>
-    <table cellpadding="0" cellspacing="0" border="0" align="center"><tr><td bgcolor="${J}" style="background-color:${J}"><a href="${esc(lien("&tout=1"))}" style="display:block;background-color:${J};color:${N};font:900 16px ${F};text-decoration:none;padding:15px 26px">${panier ? "Commander ce panier →" : "Tout ajouter au panier →"}</a></td></tr></table>
+  <tr><td style="padding:12px 10px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${N}" style="background-color:${N}"><tr><td align="center" style="padding:24px 20px">
+    ${rebours ? `<div style="font:900 11px ${F};color:${J};letter-spacing:.16em">⏳ ${rebours}</div>` : ""}
+    <div style="font:900 22px/1.2 ${F};color:#ffffff;margin:6px 0 4px">${panier ? `${o.lignes.length} produit${o.lignes.length > 1 ? "s" : ""} · ${nb(pcsTot)} pcs${total ? ` · ${montant(total)} HT` : ""}` : "Toute la sélection en un clic"}</div>
+    <div style="font:13px ${F};color:#BDBDC2;margin-bottom:16px">${panier ? "Tout est prêt dans votre espace : il ne reste qu'à choisir la date de livraison." : "Les produits arrivent dans votre panier, prêts à commander."}</div>
+    ${btn(lien("&tout=1"), cta, J, N, 17)}
+    ${panier ? `<div style="margin-top:12px;font:700 12px ${F}"><a href="${esc(lien("&modifier=1"))}" style="color:#ffffff">ou modifier les quantités</a></div>` : ""}
   </td></tr></table></td></tr>
 
-  <tr><td style="padding:18px 12px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff"><tr>
-    ${[["Livraison J+5", "jours ouvrés"], ["Stock en France", "expédié de notre entrepôt"], ["Prix pros HT", "selon vos conditions"]].map(([a, b]) => `<td width="33%" align="center" valign="top" style="padding:16px 6px"><div style="font:900 18px ${F};color:${R};line-height:1">✓</div><div style="font:800 12px ${F};color:${N};margin-top:6px">${a}</div><div style="font:10px ${F};color:${G};margin-top:2px">${b}</div></td>`).join("")}
+  <tr><td style="padding:14px 10px 0"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff"><tr>
+    ${[["Livré en J+5", "jours ouvrés"], ["Stock en France", "notre entrepôt"], ["Prix pros HT", "vos conditions"]].map(([a, b]) => `<td width="33%" align="center" valign="top" style="padding:14px 4px"><div style="font:900 16px ${F};color:${R};line-height:1">✓</div><div style="font:800 12px ${F};color:${N};margin-top:5px">${a}</div><div style="font:10px ${F};color:${G}">${b}</div></td>`).join("")}
   </tr></table></td></tr>
 
-  <tr><td align="center" style="padding:24px 24px 0;font:11px/1.7 ${F};color:${G}">
-    <b style="color:${N};letter-spacing:.08em">JONAS INTERNATIONAL</b><br>Leader du discount depuis 1980<br>
-    Prix en euros hors taxes, selon vos conditions et dans la limite des stocks disponibles. Commande validée sur le site après connexion à votre espace client.<br>
+  <tr><td align="center" style="padding:22px 24px 0;font:11px/1.7 ${F};color:${G}">
+    <b style="color:${N};letter-spacing:.08em">JONAS INTERNATIONAL</b> · leader du discount depuis 1980<br>
+    Prix en euros HT, selon vos conditions et dans la limite des stocks disponibles. Commande validée sur le site après connexion à votre espace client.<br>
     <a href="${esc(desinscription)}" style="color:${G}">Ne plus recevoir nos offres par e-mail</a>
   </td></tr>
 </table></td></tr></table></body></html>`;
