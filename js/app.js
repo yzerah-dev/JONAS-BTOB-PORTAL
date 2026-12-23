@@ -3742,22 +3742,41 @@
         </div>`;
     }
 
+    const GROUPES_ADMIN = [
+      ['Pilotage', [['accueil', '📊'], ['commandes', '🧾'], ['clients', '👥'], ['adhesions', '✉️'], ['rendezvous', '📅'], ['besoins', '💡'], ['caisses', '🖥️']]],
+      ['Vitrine & ventes', [['pageaccueil', '🏠'], ['promos', '🔥'], ['preeng', '🎟️'], ['offres', '📧']]],
+      ['Catalogue', [['onglets', '🗂️'], ['produits', '📦'], ['groupes', '🧩'], ['prix', '💶'], ['fob', '🚢']]],
+      ['Réglages', [['reglages', '⚙️'], ['apercu', '👁️']]]
+    ];
+    const classes = new Set(GROUPES_ADMIN.flatMap(g => g[1].map(x => x[0])));
+    Object.keys(vues).filter(k => !classes.has(k)).forEach(k => GROUPES_ADMIN[3][1].push([k, '•']));
+    const titreVue = vues[bo.vue] || (bo.vue === 'liste' ? 'Liste de produits' : 'Administration');
     app.innerHTML = `
-      <div class="container">
-        <div class="page-head bo-top">
-          <div><h1>Espace administrateur</h1><p>Produits, photos, prix, clients, rayons et FOB.${admin.email && !apercuSansConnexion() ? ` · Connecté : ${esc(admin.email)} <button type="button" class="bo-link" data-bo="deconnexion">se déconnecter</button>` : ''}</p></div>
-          <div class="bo-top__act">
-            <a href="#/admin/sourcing" class="btn btn--sm btn--red">📱 Sourcing rapide</a>
-            <button type="button" class="btn btn--sm btn--black" data-bo="xl-export">⬇ Exporter (Excel / PDF)</button>
-            <label class="btn btn--sm btn--black bo-file">⬆ Importer un Excel<input type="file" accept=".xlsx,.xls,.csv" data-bofile="excel"></label>
-            <button type="button" class="btn btn--sm btn--outline" data-bo="telecharger">Télécharger les réglages</button>
-            <label class="btn btn--sm btn--outline bo-file">Importer des réglages<input type="file" accept="application/json,.json" data-bofile="import"></label>
-            <button type="button" class="btn btn--sm btn--outline" data-bo="reset">Réinitialiser</button>
-          </div>
-        </div>
-        <p class="demo-note">Démo : les réglages sont enregistrés dans ce navigateur. En production, ils seront enregistrés dans Supabase et appliqués à tous les clients.</p>
-        <div class="chips bo-vues" role="tablist">${Object.entries(vues).map(([k, l]) => `<button type="button" class="chip" role="tab" data-bo="vue" data-arg="${k}" aria-pressed="${k === bo.vue}">${l}</button>`).join('')}</div>
-        ${contenu}
+      <div class="bo-shell">
+        <aside class="bo-side" aria-label="Menu de l'administration">
+          <div class="bo-side__tete"><strong>Administration</strong>${admin.email && !apercuSansConnexion() ? `<small>${esc(admin.email)}</small>` : '<small>Mode démonstration</small>'}</div>
+          <nav class="bo-side__nav">${GROUPES_ADMIN.map(([g, l]) => `
+            <p class="bo-side__groupe">${g}</p>
+            ${l.filter(([k]) => vues[k]).map(([k, ic]) => `<button type="button" class="bo-side__lien" data-bo="vue" data-arg="${k}" aria-current="${k === bo.vue ? 'page' : 'false'}"><span aria-hidden="true">${ic}</span>${esc(vues[k])}</button>`).join('')}`).join('')}
+          </nav>
+          <details class="bo-side__outils">
+            <summary>🛠️ Outils</summary>
+            <a href="#/admin/sourcing" class="bo-side__lien">📱 Sourcing rapide</a>
+            <button type="button" class="bo-side__lien" data-bo="xl-export">⬇️ Exporter (Excel / PDF)</button>
+            <label class="bo-side__lien bo-file">⬆️ Importer un Excel<input type="file" accept=".xlsx,.xls,.csv" data-bofile="excel"></label>
+            <button type="button" class="bo-side__lien" data-bo="telecharger">💾 Télécharger les réglages</button>
+            <label class="bo-side__lien bo-file">📂 Importer des réglages<input type="file" accept="application/json,.json" data-bofile="import"></label>
+            <button type="button" class="bo-side__lien bo-side__lien--danger" data-bo="reset">↺ Réinitialiser</button>
+          </details>
+          ${admin.email && !apercuSansConnexion() ? '<button type="button" class="bo-side__deco" data-bo="deconnexion">Se déconnecter</button>' : ''}
+        </aside>
+        <main class="bo-main">
+          <header class="bo-main__tete">
+            <h1>${esc(titreVue)}</h1>
+            ${admin.session ? '' : '<span class="bo-badge-demo" title="Les réglages sont enregistrés dans ce navigateur. Connecté, ils sont enregistrés dans Supabase et appliqués à tous les clients.">Démo · enregistré dans ce navigateur</span>'}
+          </header>
+          ${contenu}
+        </main>
       </div>`;
     if (bo.hautPage) { bo.hautPage = false; window.scrollTo(0, 0); }
     if (bo.ancre) { const a = bo.ancre; bo.ancre = null; requestAnimationFrame(() => document.getElementById(a)?.scrollIntoView({ block: 'start' })); }
@@ -7564,7 +7583,7 @@
                 ${t.hashtag ? `<p class="tiktok__hashtag">${esc(t.hashtag)}</p>` : ''}
                 <a href="#/tiktok" class="tiktok__cta">Voir les ${ps.length} stars ${ICONES.fleche}</a>
               </div>
-              <div class="tiktok__ecrans">${ps.slice(0, 4).map((p, i) => `
+              <div class="tiktok__ecrans">${ps.slice(0, 6).map((p, i) => `
                 <article class="tiktok__ecran" style="--i:${i}">
                   <a href="#/produit/${encodeURIComponent(p.ref)}" class="tiktok__video" aria-label="${esc(p.designation)}">
                     <img src="${esc(photoPrincipale(p))}" alt="" loading="lazy">
@@ -7775,6 +7794,7 @@
     const [chemin, qs] = brut.split('?');
     const params = new URLSearchParams(qs || '');
     const seg = chemin.split('/').filter(Boolean).map(decodeURIComponent);
+    document.body.classList.toggle('is-admin', seg[0] === 'admin');
     let pageProduits = false;
 
     // Liens des e-mails d'offres : ouverts même sans connexion (prix visibles, commande après connexion)
