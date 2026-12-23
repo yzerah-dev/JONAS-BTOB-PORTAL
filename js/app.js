@@ -452,7 +452,7 @@
     { id: 'bagagerie', nom: 'Bagagerie', prefixe: '2507' },
     { id: 'bazar', nom: 'Bazar', prefixe: '2508' },
     { id: 'loisirs', nom: 'Loisirs', prefixe: '2509' },
-    { id: 'divers', nom: 'Équipement magasin', prefixe: null }
+    { id: 'divers', nom: 'Matériel magasin', prefixe: null }
   ];
 
   const PETITS_MOTS = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'et', 'à', 'au', 'aux', 'en', 'pour', 'sur', 'd', 'l']);
@@ -484,7 +484,14 @@
   /* Rangement des articles que l'ERP laisse sans famille (ou dans « Textile à ranger ») :
      la désignation dit où ils vont. Règles lues dans l'ordre, la première qui colle gagne. */
   const FAMILLES_A_RANGER = /^(|YONI|NETOY|XE|MATE)$/;
-  const EQUIPEMENT = { code: '', nom: 'ÉQUIPEMENT MAGASIN & PLV' };
+  /* Matériel pour les magasins, réparti en sous-familles */
+  const SOUS_MATERIEL = [
+    [/gondol|rack|porte-?[ée]tiquet|meuble haut|rehausse/i, 'GONDOLES & RAYONNAGES'],
+    [/plv|pr[ée]sentoir|bande rives|fleche/i, 'PLV & PRÉSENTOIRS'],
+    [/bac [àa] fouille|panier+e/i, 'BACS & PANIÈRES'],
+    [/./, 'SACS & CONSOMMABLES']
+  ];
+  const materiel = d => ({ code: '', nom: SOUS_MATERIEL.find(([re]) => re.test(d || ''))[1] });
   const RANGEMENT_MOTS = [
     [/\b(plv|pr[ée]sentoir|gondol|rack|rehausse|panier+e metal|bac [àa] fouille|porte-?[ée]tiquet|meuble haut|bande rives|fleche plv|consign|pour magasin|bouteille (plastique|pet)|\bibc\b)/i, null],
     [/tondeur|pince [àa]? ?[ée]piler|miroir [àa] ventouse|peigne/i, 'ACCESSOIRES BEAUTE'],
@@ -517,9 +524,9 @@
   function familleRangee(f, designation, familles) {
     if (!FAMILLES_A_RANGER.test(f.code || '') || f.nom === 'HOMEWEAR HOMME') return f;
     const regle = RANGEMENT_MOTS.find(([re]) => re.test(designation || ''));
-    if (regle && !regle[1]) return EQUIPEMENT;
+    if (regle && !regle[1]) return materiel(designation);
     const nom = regle ? regle[1] : (f.code === 'XE' || f.code === 'MATE') ? null : f.code === 'NETOY' ? "PRODUITS D'ENTRETIEN" : null;
-    if (!nom) return (f.code === 'XE' || f.code === 'MATE') ? EQUIPEMENT : f;
+    if (!nom) return (f.code === 'XE' || f.code === 'MATE') ? materiel(designation) : f;
     return familles.find(x => x.nom === nom) || f;
   }
 
@@ -6873,7 +6880,7 @@
 
   /* ---------- Vitrine pour les visiteurs : « Devenez partenaire du leader du discount » ---------- */
   const UNIVERS_VITRINE = [['menage', 'Ménage'], ['maison', 'Maison'], ['cuisine', 'Cuisine'], ['beaute', 'Beauté'], ['textile', 'Textile'],
-    ['epicerie', 'Épicerie'], ['bagagerie', 'Bagagerie'], ['bazar', 'Bazar'], ['loisirs', 'Loisirs'], ['divers', 'Équipement magasin']];
+    ['epicerie', 'Épicerie'], ['bagagerie', 'Bagagerie'], ['bazar', 'Bazar'], ['loisirs', 'Loisirs'], ['divers', 'Matériel magasin']];
   /** Bandeau « Prenez rendez-vous dans notre showroom » (vitrine et accueil client). */
   const PHOTO_SHOWROOM = 'images/showroom/showroom.jpg';
   function blocShowroom() {
