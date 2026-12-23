@@ -7639,21 +7639,11 @@
                 <span class="marque__haut">${logo ? `<img class="marque__logo" src="${esc(logo)}" alt="${esc(m.nom || '')}" loading="lazy">` : `<span class="marque__mot">${esc(m.nom || '')}</span>`}</span>
                 <span class="marque__bas">${n ? `${n} réf.` : 'Voir'} →</span>
               </a>`; }).join('');
-    // Les autres marques (au moins 3 références, pour écarter les fautes de saisie)
-    const autres = toutes.filter(m => !vedettes.has(m.cle) && m.n >= 3);
-    const puce = m => `<a href="#/marque/${encodeURIComponent(m.lien)}" class="marque-puce"><strong>${esc(m.nom)}</strong><small>${m.n} réf.</small></a>`;
-    const VISIBLES = 24;
-    if (!htmlCartes && !autres.length) return '';
+    if (!htmlCartes) return '';
     return `
         <section class="section">
-          <div class="section__head"><h2 class="section__title">${esc(titreSection(cfg, 'marques'))}</h2>${autres.length ? `<span class="marques__total">${vedettes.size + autres.length} marques</span>` : ''}</div>
-          ${htmlCartes ? `<div class="marques">${htmlCartes}</div>` : ''}
-          ${autres.length ? `
-          <div class="marques-toutes">
-            <p class="marques-toutes__titre">Toutes nos marques</p>
-            <div class="marques-puces">${autres.slice(0, VISIBLES).map(puce).join('')}</div>
-            ${autres.length > VISIBLES ? `<details class="marques-plus"><summary>Voir les ${autres.length - VISIBLES} autres marques</summary><div class="marques-puces">${autres.slice(VISIBLES).map(puce).join('')}</div></details>` : ''}
-          </div>` : ''}
+          <div class="section__head"><h2 class="section__title">${esc(titreSection(cfg, 'marques'))}</h2></div>
+          <div class="marques">${htmlCartes}</div>
         </section>`;
   }
   function blocPilotage(cfg) {
