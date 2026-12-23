@@ -2781,10 +2781,13 @@ body.is-admin .header { border-bottom: 1px solid #ECEAE5; }
 /* « Connecter ma caisse » en rouge */
 .pil-hero__caisse, .caisse .pil-btn-caisse, .pil-btn-caisse { background: #E30613; color: #FFFFFF; border: 2px solid #E30613; }
 .pil-hero__caisse:hover, .pil-btn-caisse:hover { background: #C00511; border-color: #C00511; color: #FFFFFF; }
-/* Menu des rayons : barre jaune Jonas (remplace la barre noire) */
-.rayons-nav { background: #FFD400; }
-.rayons-nav a { color: #111111; font-weight: 900; letter-spacing: .04em; }
-.rayons-nav a:hover, .rayons-nav a.is-active { border-bottom-color: #E30613; background: rgba(0,0,0,.06); }
-.rayons-nav__arrivages { color: #E30613 !important; }
-@media (max-width: 1023px) { .rayons-nav__list { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); } }
-.rayons-nav li:first-child a { padding-left: 12px; margin-left: -12px; }
+/* Menu des rayons : ligne fine et chic, centrée (remplace la barre noire) */
+.rayons-nav { background: #FFFFFF; border-top: 1px solid var(--bordure); border-bottom: 1px solid var(--bordure); }
+.rayons-nav__list { gap: 0 !important; }
+@media (min-width: 1024px) { .rayons-nav__list { justify-content: center; } }
+.rayons-nav li + li a::before { content: "·"; color: #E30613; margin-right: 16px; font-weight: 900; }
+.rayons-nav a { color: #111111; text-transform: uppercase; letter-spacing: .18em; font-weight: 600; font-size: 12.5px; padding: 16px 8px; border-bottom: 2px solid transparent; }
+.rayons-nav li:first-child a { padding-left: 8px; }
+.rayons-nav a:hover, .rayons-nav a.is-active { color: #E30613; border-bottom-color: transparent; }
+.rayons-nav a.is-active { font-weight: 800; }
+.rayons-nav__arrivages { color: #E30613 !important; font-weight: 800 !important; }
