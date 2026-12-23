@@ -2706,3 +2706,31 @@ body.is-admin .header { border-bottom: 1px solid #ECEAE5; }
 .showroom-bandeau__txt { max-width: 680px; justify-items: center; padding: 32px 24px; }
 .showroom-bandeau .btn { justify-self: center; margin-top: 10px; font-size: 18px; padding: 16px 34px; border-radius: 999px; box-shadow: 0 10px 24px -8px rgba(227,6,19,.6); }
 @media (min-width: 860px) { .showroom-bandeau .btn { font-size: 20px; padding: 18px 42px; } }
+/* Toutes nos marques */
+.marques__total { font-size: 13px; font-weight: 800; color: var(--gris, #6B6B6B); }
+.marques-toutes { margin-top: 18px; }
+.marques-toutes__titre { margin: 0 0 10px; font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; color: #6B6B6B; }
+.marques-puces { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 720px) { .marques-puces { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .marques-puces { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.marque-puce { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 10px 12px; background: #FFFFFF; border: 1px solid var(--bordure);
+  border-radius: 10px; text-decoration: none; color: inherit; transition: border-color .15s, transform .15s; min-width: 0; }
+.marque-puce:hover { border-color: #111111; transform: translateY(-2px); }
+.marque-puce strong { font-size: 13.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.marque-puce small { flex: none; font-size: 11px; color: #8A8A8A; font-weight: 700; }
+.marques-plus { margin-top: 8px; }
+.marques-plus summary { cursor: pointer; display: inline-block; font-weight: 800; font-size: 14px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--bordure); background: #FFFFFF; margin-bottom: 8px; list-style: none; }
+.marques-plus summary::-webkit-details-marker { display: none; }
+.marques-plus[open] summary { display: none; }
+/* Piloter mon activité : explication du principe */
+.pil-principe { background: #F6F6F4; border: 1px solid var(--bordure); border-radius: 18px; padding: 20px; margin-bottom: 16px; }
+.pil-principe__chapo { margin: 0 0 14px; font-size: 15.5px; line-height: 1.5; }
+.pil-etapes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 10px; counter-reset: etape; }
+@media (min-width: 720px) { .pil-etapes { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1100px) { .pil-etapes { grid-template-columns: repeat(4, 1fr); } }
+.pil-etapes li { counter-increment: etape; position: relative; background: #FFFFFF; border-radius: 14px; padding: 16px 16px 16px 16px; display: grid; gap: 4px; border: 1px solid var(--bordure); }
+.pil-etapes li::before { content: counter(etape); position: absolute; top: 12px; right: 14px; font-weight: 900; font-size: 22px; color: #E5E5E2; }
+.pil-etapes span { font-size: 24px; }
+.pil-etapes strong { font-size: 15px; font-weight: 900; }
+.pil-etapes small { font-size: 13px; line-height: 1.45; color: #555555; }
+.pil-principe__plus { margin: 14px 0 0; font-size: 13.5px; color: #444444; line-height: 1.5; }

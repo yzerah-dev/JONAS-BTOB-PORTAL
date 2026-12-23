@@ -7492,7 +7492,7 @@
     pilotage: { nom: 'Piloter mon activité', titre: 'Piloter mon activité' },
     confiance: { nom: 'Points de confiance' }
   };
-  const ORDRE_ACCUEIL = ['discount', 'nouveautes', 'collections', 'tiktok', 'offres', 'preeng', 'arrivages', 'pret', 'alaune', 'marques', 'showroom', 'pilotage', 'confiance'];
+  const ORDRE_ACCUEIL = ['discount', 'nouveautes', 'collections', 'tiktok', 'offres', 'preeng', 'arrivages', 'pret', 'alaune', 'marques', 'pilotage', 'showroom', 'confiance'];
   const COULEURS_TUILE = { noir: 'Noir', jaune: 'Jaune', rouge: 'Rouge' };
   const accueilDefaut = () => ({
     sections: ORDRE_ACCUEIL.map(id => ({ id, actif: id !== 'alaune' })),
@@ -7609,24 +7609,51 @@
       ${ps.length ? `<div class="grid">${ps.map(p => carteProduit(p)).join('')}</div>` : '<div class="empty"><strong>Bientôt de nouvelles stars</strong></div>'}
     </div>`;
   }
+  /** Clé d'une marque, avec les variantes d'écriture regroupées (Biguine / Biguine Paris…). */
+  const ALIAS_MARQUES = { lessecretsdemamiegeorgette: 'mamiegeorgette', biguineparis: 'biguine', kwaiipop: 'kawaiipop', maisonlaya: 'maisonlayah', kiufy: 'kyufi', georgesrechhome: 'georgesrech' };
+  const NOMS_MARQUES = { kawaiipop: 'Kawaii Pop', rpparis: 'RP Paris', mamiegeorgette: 'Mamie Georgette', biguine: 'Biguine Paris', kyufi: 'Kyufi' };
+  const cleMarque = t => { const k = String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, ''); return ALIAS_MARQUES[k] || k; };
+  /** Toutes les marques du catalogue : nom le plus courant, nombre de références. */
+  function toutesMarques() {
+    const g = new Map();
+    (data?.produits || []).forEach(p => {
+      const k = cleMarque(p.marque); if (!k) return;
+      const e = g.get(k) || { cle: k, n: 0, noms: {} }; e.n++; e.noms[p.marque] = (e.noms[p.marque] || 0) + 1; g.set(k, e);
+    });
+    return [...g.values()].map(e => {
+      const noms = Object.keys(e.noms);
+      return { cle: e.cle, n: e.n, nom: NOMS_MARQUES[e.cle] || noms.sort((x, y) => e.noms[y] - e.noms[x])[0], lien: noms.sort((x, y) => x.length - y.length)[0] };
+    }).sort((x, y) => y.n - x.n || x.nom.localeCompare(y.nom, 'fr'));
+  }
   function blocMarques(cfg) {
-    const cartes = cartesVisibles(cfg.marques.cartes); if (!cartes.length) return '';
-    const norme = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
-    return `
-        <section class="section">
-          <div class="section__head"><h2 class="section__title">${esc(titreSection(cfg, 'marques'))}</h2></div>
-          <div class="marques">
-            ${cartes.map(m => {
-              const ref = MARQUES.find(x => x.cls && x.cls === m.cls) || {};
-              const coul = m.couleur || ref.couleur || '#111111', logo = m.logo || ref.logo || '';
-              const cle = norme(m.filtre || ref.filtre || m.nom);
-              const ps = cle ? (data?.produits || []).filter(p => norme(p.marque) === cle) : [];
-              return `
+    const cartes = cartesVisibles(cfg.marques.cartes);
+    const toutes = toutesMarques(), parCle = new Map(toutes.map(m => [m.cle, m]));
+    const vedettes = new Set();
+    const htmlCartes = cartes.map(m => {
+      const ref = MARQUES.find(x => x.cls && x.cls === m.cls) || {};
+      const coul = m.couleur || ref.couleur || '#111111', logo = m.logo || ref.logo || '';
+      const cle = cleMarque(m.filtre || ref.filtre || m.nom); vedettes.add(cle);
+      const n = parCle.get(cle)?.n || 0;
+      return `
               <a href="${esc(m.lien || '#/')}" class="marque" style="--m-coul:${esc(coul)}" title="${esc(m.nom || '')}${m.sous ? ' · ' + esc(m.sous) : ''}">
                 <span class="marque__haut">${logo ? `<img class="marque__logo" src="${esc(logo)}" alt="${esc(m.nom || '')}" loading="lazy">` : `<span class="marque__mot">${esc(m.nom || '')}</span>`}</span>
-                <span class="marque__bas">${ps.length ? `${ps.length} réf.` : 'Voir'} →</span>
-              </a>`; }).join('')}
-          </div>
+                <span class="marque__bas">${n ? `${n} réf.` : 'Voir'} →</span>
+              </a>`; }).join('');
+    // Les autres marques (au moins 3 références, pour écarter les fautes de saisie)
+    const autres = toutes.filter(m => !vedettes.has(m.cle) && m.n >= 3);
+    const puce = m => `<a href="#/marque/${encodeURIComponent(m.lien)}" class="marque-puce"><strong>${esc(m.nom)}</strong><small>${m.n} réf.</small></a>`;
+    const VISIBLES = 24;
+    if (!htmlCartes && !autres.length) return '';
+    return `
+        <section class="section">
+          <div class="section__head"><h2 class="section__title">${esc(titreSection(cfg, 'marques'))}</h2>${autres.length ? `<span class="marques__total">${vedettes.size + autres.length} marques</span>` : ''}</div>
+          ${htmlCartes ? `<div class="marques">${htmlCartes}</div>` : ''}
+          ${autres.length ? `
+          <div class="marques-toutes">
+            <p class="marques-toutes__titre">Toutes nos marques</p>
+            <div class="marques-puces">${autres.slice(0, VISIBLES).map(puce).join('')}</div>
+            ${autres.length > VISIBLES ? `<details class="marques-plus"><summary>Voir les ${autres.length - VISIBLES} autres marques</summary><div class="marques-puces">${autres.slice(VISIBLES).map(puce).join('')}</div></details>` : ''}
+          </div>` : ''}
         </section>`;
   }
   function blocPilotage(cfg) {
@@ -7634,6 +7661,16 @@
     return `
         <section class="section">
           <h2 class="section__title">${esc(titreSection(cfg, 'pilotage'))}</h2>
+          <div class="pil-principe">
+            <p class="pil-principe__chapo"><strong>Le principe :</strong> vous nous dites ce que vous vendez, nous veillons à ce que vous n'en manquiez jamais. Jonas achète en tenant compte de vos besoins.</p>
+            <ol class="pil-etapes">
+              <li><span>📌</span><strong>Vos permanents</strong><small>Marquez les produits toujours présents dans votre magasin, avec votre quantité habituelle.</small></li>
+              <li><span>📈</span><strong>Votre forecast</strong><small>Indiquez combien vous en vendez par an et à quel rythme vous commandez.</small></li>
+              <li><span>⏰</span><strong>On vous rappelle</strong><small>Le moment venu, nous vous prévenons : un clic et tout part au panier.</small></li>
+              <li><span>🔔</span><strong>Retour en stock</strong><small>Un produit en rupture ? Posez une alerte, vous êtes prévenu dès son retour.</small></li>
+            </ol>
+            <p class="pil-principe__plus">🧾 Bonus : branchez votre caisse, le réassort se calcule sur vos vraies ventes. Et nos acheteurs voient vos forecasts pour réserver le stock dont vous aurez besoin.</p>
+          </div>
         ${r.aRecommander.length || r.revenus.length ? `
         <a href="#/pilotage" class="pil-rappel">⏰ <strong>Piloter mon activité</strong> · ${[r.aRecommander.length ? `${r.aRecommander.length} produit${r.aRecommander.length > 1 ? 's' : ''} à recommander` : '', r.revenus.length ? `${r.revenus.length} de retour en stock` : ''].filter(Boolean).join(' · ')} ${ICONES.chevron}</a>` : ''}
         <div class="actions">
