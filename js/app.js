@@ -708,6 +708,17 @@
       : '<span class="reassort-tag reassort-tag--jamais" title="Vous n\'avez encore jamais commandé ce produit">Jamais commandé</span>';
   }
 
+  /** Équipe Jonas (connexion avec une adresse @jonas-france.com) : le stock s'affiche directement sur la cartouche. */
+  const estEquipeJonas = () => /@jonas-france\.com$/i.test(compte.email || '') || window.JONAS_APERCU_EQUIPE === true;
+  function stockCarte(p) {
+    if (!estEquipeJonas() || p.fobSeulement || p.stockDispo == null) return '';
+    const n = Math.max(0, +p.stockDispo || 0);
+    const col = p.piecesColis ? Math.floor(n / p.piecesColis) : null, pal = p.piecesPalette ? Math.floor(n / p.piecesPalette) : null;
+    const niv = n <= 0 ? 'vide' : col != null && col < 10 ? 'bas' : 'ok';
+    return `<p class="card__stock card__stock--${niv}" title="Stock disponible (visible uniquement par l'équipe Jonas)">
+      <span class="card__stock-pt" aria-hidden="true"></span><strong>${n <= 0 ? 'Rupture' : fmtNb(n) + ' pcs'}</strong>${n > 0 && col != null ? `<span>${fmtNb(col)} colis</span>` : ''}${n > 0 && pal ? `<span>${fmtNb(pal)} pal.</span>` : ''}${p.arrivage?.qte ? `<span class="card__stock-arr">+${fmtNb(p.arrivage.qte)} à venir</span>` : ''}</p>`;
+  }
+
   function carteProduit(p, { arrivage = false } = {}) {
     if (enModeFob() && p.fob) return carteFob(p);
     const m = marge(p);
@@ -726,6 +737,7 @@
           <p class="card__brand">${esc(p.marque)}</p>
           <h3 class="card__name"><a href="#/produit/${encodeURIComponent(p.ref)}">${esc(p.designation)}</a></h3>
           <p class="card__ref">${refEan}</p>
+          ${stockCarte(p)}
           ${lignePvc(p)}
           ${enModeCif() ? '' : arrivage ? ligneArrivage(p) : enRupture(p) ? ligneArrivage(p, true) : ''}
 

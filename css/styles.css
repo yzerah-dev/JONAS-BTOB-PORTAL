@@ -2866,3 +2866,13 @@ body.a-scanner .header__actions { grid-template-columns: 1fr 1fr; }
 .chip--col { background: #FFFFFF; }
 .chip--col small { color: #8A8A8A; font-weight: 600; margin-left: 2px; }
 .chip--col[aria-pressed="true"] small { color: inherit; opacity: .75; }
+/* Stock sur la cartouche (équipe Jonas uniquement) */
+.card__stock { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 6px 0 4px; padding: 6px 9px; border-radius: 8px; font-size: 12.5px; line-height: 1.2; background: #EAF7EE; color: #14532D; }
+.card__stock strong { font-weight: 800; font-size: 13.5px; }
+.card__stock span:not(.card__stock-pt) { color: inherit; opacity: .8; }
+.card__stock-pt { width: 8px; height: 8px; border-radius: 50%; background: #16A34A; flex: none; }
+.card__stock--bas { background: #FFF4E0; color: #7A4A00; }
+.card__stock--bas .card__stock-pt { background: #F59E0B; }
+.card__stock--vide { background: #FDECEC; color: #8A1111; }
+.card__stock--vide .card__stock-pt { background: #E30613; }
+.card__stock .card__stock-arr { opacity: 1 !important; font-weight: 700; color: #1D4ED8; }
