@@ -2231,3 +2231,10 @@ body.is-natif { padding-top: env(safe-area-inset-top); }
 .a-la-une .grid--une { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 1100px) { .a-la-une .grid--une { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 719px)  { .a-la-une .grid--une { grid-template-columns: 1fr; } }
+/* Nouveautés en tête d'accueil : 4 articles sur toute la largeur (2 × 2 sur téléphone) */
+.rangee--4 .rangee__track { --rg-cols: 2; }
+@media (min-width: 720px) { .rangee.rangee--4 .rangee__track { --rg-cols: 4; gap: 16px; } }
+@media (min-width: 1440px) { .rangee.rangee--4 .rangee__track { gap: 24px; } }
+.rangee--4 .rangee__track > * { display: flex; }
+.rangee--4 .mini { padding: 16px; }
+@media (min-width: 1024px) { .rangee--4 .mini__name { font-size: 17px; } .rangee--4 .mini__photo { aspect-ratio: 4 / 3; } }

@@ -1397,19 +1397,19 @@
   }
 
   /** Rangée horizontale de produits (photo d'abord, en stock, visibles pour le client). */
-  function rangeeProduits(titre, selection, critere) {
+  function rangeeProduits(titre, selection, critere, { nb = 16, classe = '' } = {}) {
     const base = p => p.enStock !== false && !p.fobSeulement;
     let liste = filtrerParMode(data.produits.filter(p => base(p) && critere(p)));
     // Sélection courte : on complète avec des produits en stock, photographiés et chiffrés
-    if (liste.length < 16) {
+    if (liste.length < nb) {
       const deja = new Set(liste.map(p => p.ref));
       liste = liste.concat(filtrerParMode(data.produits.filter(p => !deja.has(p.ref) && base(p) && p.photo !== false && p.prixUnitaire != null))
-        .sort((a, b) => (b.stockDispo || 0) - (a.stockDispo || 0)).slice(0, 16 - liste.length));
+        .sort((a, b) => (b.stockDispo || 0) - (a.stockDispo || 0)).slice(0, nb - liste.length));
     }
-    liste = liste.sort((a, b) => (b.photo !== false) - (a.photo !== false)).slice(0, 16);
+    liste = liste.sort((a, b) => (b.photo !== false) - (a.photo !== false)).slice(0, nb);
     if (!liste.length) return '';
     return `
-      <section class="section rangee">
+      <section class="section rangee ${classe}">
         <div class="section__row">
           <h2 class="section__title">${esc(titre)}</h2>
           <a href="#/selection/${selection}" class="rangee__voir">Tout voir ${ICONES.fleche}</a>
@@ -1563,20 +1563,26 @@
         <!-- Grand carrousel pleine largeur, juste sous le bienvenue -->
         ${carrouselAccueil()}
 
-        <!-- 1. Nouveautés dès l'entrée -->
-        ${rangeeProduits('Nouveautés', 'nouveautes', p => p.badge === 'NEW' || p.flags?.nouveaute || (data.selections?.nouveautes || []).includes(p.ref))}
+        <!-- Les 3 points de la stratégie, juste après le bandeau -->
+        <!-- 1. Le discount du quotidien -->
+        <section class="section">
+          <h2 class="section__title">Le discount du quotidien</h2>
+          <div class="tiles">
+            ${Object.entries(SELECTIONS).map(([id, s]) => `
+              <a href="#/selection/${id}" class="tile tile--${s.couleur}" style="background-image:url('${s.image}')">
+                <div class="tile__text">
+                  <p class="tile__kicker">${esc(s.kicker)}</p>
+                  <h3 class="tile__title">${esc(s.titre)}</h3>
+                  <span class="btn tile__btn">Voir ${ICONES.fleche}</span>
+                </div>
+              </a>`).join('')}
+          </div>
+        </section>
 
-        <!-- 2. Arrivages (clients autorisés) -->
-        ${rangeeArrivages()}
+        <!-- 2. Nouveautés : 4 articles sur la largeur -->
+        ${rangeeProduits('Nouveautés', 'nouveautes', p => p.badge === 'NEW' || p.flags?.nouveaute || (data.selections?.nouveautes || []).includes(p.ref), { nb: 4, classe: 'rangee--4' })}
 
-        <!-- Marchandise prête à charger sous 30 jours (Direct Usine) -->
-        ${rangeePretACharger()}
-
-        <!-- 3. À la une : les 5 produits mis en avant (admin › Ports & clients) -->
-        ${sectionALaUne()}
-
-        <!-- 4. Collections du moment -->
-        <!-- Les collections du moment : carrousel puis offres -->
+        <!-- 3. Collections du moment -->
         <section class="section">
           <h2 class="section__title">Les collections du moment</h2>
             <div class="offers">
@@ -1592,23 +1598,17 @@
           </div>
         </section>
 
+        <!-- Ensuite : Arrivages (clients autorisés) -->
+        ${rangeeArrivages()}
+
+        <!-- Marchandise prête à charger sous 30 jours (Direct Usine) -->
+        ${rangeePretACharger()}
+
+        <!-- À la une : les 5 produits mis en avant (admin › Ports & clients) -->
+        ${sectionALaUne()}
+
         <!-- Meilleures ventes -->
         ${rangeeProduits('Meilleures ventes', 'top-ub', p => ['TOP', 'BEST'].includes(p.badge) || p.flags?.bestSeller || p.flags?.top || (data.selections?.['top-ub'] || []).includes(p.ref))}
-
-        <!-- Le discount du quotidien -->
-        <section class="section">
-          <h2 class="section__title">Le discount du quotidien</h2>
-          <div class="tiles">
-            ${Object.entries(SELECTIONS).map(([id, s]) => `
-              <a href="#/selection/${id}" class="tile tile--${s.couleur}" style="background-image:url('${s.image}')">
-                <div class="tile__text">
-                  <p class="tile__kicker">${esc(s.kicker)}</p>
-                  <h3 class="tile__title">${esc(s.titre)}</h3>
-                  <span class="btn tile__btn">Voir ${ICONES.fleche}</span>
-                </div>
-              </a>`).join('')}
-          </div>
-        </section>
 
         <!-- Nos marques -->
         <section class="section">
