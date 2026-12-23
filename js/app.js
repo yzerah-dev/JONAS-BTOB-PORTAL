@@ -2669,18 +2669,46 @@
     if (!mega) {
       mega = document.createElement('div'); mega.id = 'rayons-mega'; mega.className = 'rayons-mega'; mega.hidden = true;
       $('.rayons-nav').appendChild(mega);
-      const fermer = () => { mega.hidden = true; $('#rayons-tous')?.setAttribute('aria-expanded', 'false'); document.body.classList.remove('mega-ouvert'); };
+      const bouton = () => $('#rayons-tous');
+      const fermer = () => { mega.hidden = true; bouton()?.setAttribute('aria-expanded', 'false'); document.body.classList.remove('mega-ouvert'); };
+      const ouvrir = id => { mega._rendu(id || mega.dataset.r); mega.hidden = false; bouton()?.setAttribute('aria-expanded', 'true'); document.body.classList.add('mega-ouvert'); };
       document.addEventListener('click', e => {
-        if (e.target.closest('#rayons-tous')) { const ouvrir = mega.hidden; mega.hidden = !ouvrir; e.target.closest('#rayons-tous').setAttribute('aria-expanded', String(ouvrir)); document.body.classList.toggle('mega-ouvert', ouvrir); return; }
+        if (e.target.closest('#rayons-tous')) { mega.hidden ? ouvrir() : fermer(); return; }
         if (!mega.hidden && (!e.target.closest('.rayons-mega__inner') || e.target.closest('a'))) fermer();
       });
       document.addEventListener('keydown', e => { if (e.key === 'Escape' && !mega.hidden) fermer(); });
       window.addEventListener('hashchange', fermer);
+      // Ordinateur : survoler un rayon de la liste de gauche change le panneau de droite
+      let minuteur;
+      mega.addEventListener('mouseover', e => { const l = e.target.closest('[data-mega]'); if (!l || l.dataset.mega === mega.dataset.r) return; clearTimeout(minuteur); minuteur = setTimeout(() => mega._rendu(l.dataset.mega), 70); });
+      mega.addEventListener('focusin', e => { const l = e.target.closest('[data-mega]'); if (l && l.dataset.mega !== mega.dataset.r) mega._rendu(l.dataset.mega, true); });
     }
-    mega.innerHTML = `<div class="container rayons-mega__inner">
-      ${onglets.map(o => `<a href="#/rayon/${encodeURIComponent(o.id)}" class="rayons-mega__carte"><img src="${esc(photo(o))}" alt="" loading="lazy"><span><strong>${esc(cap(o.nom))}</strong><small>${produitsOnglet(o).length} produits →</small></span></a>`).join('')}
-    </div>`;
+    mega.dataset.r = mega.dataset.r && onglets.some(o => o.id === mega.dataset.r) ? mega.dataset.r : (onglets[0]?.id || '');
+    mega._rendu = megaRayon;
+    if (!mega.hidden) megaRayon(mega.dataset.r);
+
+    /** Grand menu : rayons à gauche, sous-catégories et produits phares du rayon survolé à droite. */
+    function megaRayon(id, garderFocus) {
+      const o = onglets.find(x => x.id === id) || onglets[0]; if (!o) return;
+      mega.dataset.r = o.id;
+      const ps = produitsOnglet(o);
+      const sc = new Map(); ps.forEach(p => p.sousCategorie && sc.set(p.sousCategorie, (sc.get(p.sousCategorie) || 0) + 1));
+      const scs = [...sc.entries()].sort((x, y) => x[0].localeCompare(y[0], 'fr'));
+      const phares = ps.filter(p => p.photos?.length && !enRupture(p)).sort((x, y) => (y.badge === 'NEW') - (x.badge === 'NEW')).slice(0, 4);
+      const lien = `#/rayon/${encodeURIComponent(o.id)}`;
+      const actif = document.activeElement?.dataset?.mega;
+      mega.innerHTML = `<div class="container rayons-mega__inner">
+        <ul class="mega-liste">${onglets.map(x => `<li><a href="#/rayon/${encodeURIComponent(x.id)}" data-mega="${esc(x.id)}" class="${x.id === o.id ? 'is-on' : ''}"><img src="${esc(photo(x))}" alt="" loading="lazy">${esc(cap(x.nom))}<i>›</i></a></li>`).join('')}</ul>
+        <div class="mega-panneau">
+          <div class="mega-panneau__tete"><div><small>Rayon</small><h3>${esc(cap(o.nom))}</h3></div><a href="${lien}" class="btn btn--black btn--sm">Tout voir · ${ps.length} produits →</a></div>
+          ${scs.length ? `<div class="mega-sc">${scs.map(([n, c]) => `<a href="${lien}?sc=${encodeURIComponent(n)}">${esc(n)}<small>${c}</small></a>`).join('')}</div>` : ''}
+          ${phares.length ? `<p class="mega-phares__titre">À ne pas manquer</p><div class="mega-phares">${phares.map(p => `<a href="#/produit/${encodeURIComponent(p.ref)}"><span><img src="${esc(p.photos[0])}" alt="" loading="lazy">${p.badge === 'NEW' ? '<b>NEW</b>' : ''}</span><strong>${esc(p.designation)}</strong></a>`).join('')}</div>` : ''}
+        </div>
+      </div>`;
+      if (garderFocus && actif) mega.querySelector(`[data-mega="${CSS.escape(actif)}"]`)?.focus();
+    }
   }
+
 
 
   /** Bandeau « Aperçu comme… » en haut de page. */
