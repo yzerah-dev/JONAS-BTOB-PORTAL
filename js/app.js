@@ -2653,10 +2653,35 @@
   }
 
   function construireNavigation() {
-    $('#rayons-nav').innerHTML = pres.onglets.filter(o => !o.masque)
-      .map(o => `<li><a href="#/rayon/${encodeURIComponent(o.id)}" data-rayon="${esc(o.id)}">${esc(o.nom)}</a></li>`).join('')
-      + (arrivagesVisibles() ? '<li><a href="#/arrivages" class="rayons-nav__arrivages" data-rayon="arrivages">Arrivages</a></li>' : '');
+    const onglets = pres.onglets.filter(o => !o.masque);
+    const cap = t => { const x = String(t || '').toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
+    const photo = o => {
+      if (o.rayon && /^[a-z]+$/.test(o.rayon)) return `images/rayons/${o.rayon}-telephone.jpg`;
+      const p = produitsOnglet(o).find(x => x.photos?.length); return p ? p.photos[0] : 'images/rayons/divers-telephone.jpg';
+    };
+    $('#rayons-nav').innerHTML = `
+      <li class="rayons-nav__tous"><button type="button" id="rayons-tous" aria-expanded="false" aria-controls="rayons-mega"><span class="rayons-nav__burger" aria-hidden="true"><i></i><i></i><i></i></span>Tous nos rayons</button></li>
+      ${onglets.map(o => `<li><a href="#/rayon/${encodeURIComponent(o.id)}" data-rayon="${esc(o.id)}">${esc(cap(o.nom))}</a></li>`).join('')}
+      <li class="rayons-nav__sep" aria-hidden="true"></li>
+      <li><a href="#/selection/nouveautes" class="rayons-nav__plus">Nouveautés</a></li>
+      ${arrivagesVisibles() ? '<li><a href="#/arrivages" class="rayons-nav__arrivages" data-rayon="arrivages">Arrivages</a></li>' : ''}`;
+    let mega = $('#rayons-mega');
+    if (!mega) {
+      mega = document.createElement('div'); mega.id = 'rayons-mega'; mega.className = 'rayons-mega'; mega.hidden = true;
+      $('.rayons-nav').appendChild(mega);
+      const fermer = () => { mega.hidden = true; $('#rayons-tous')?.setAttribute('aria-expanded', 'false'); document.body.classList.remove('mega-ouvert'); };
+      document.addEventListener('click', e => {
+        if (e.target.closest('#rayons-tous')) { const ouvrir = mega.hidden; mega.hidden = !ouvrir; e.target.closest('#rayons-tous').setAttribute('aria-expanded', String(ouvrir)); document.body.classList.toggle('mega-ouvert', ouvrir); return; }
+        if (!mega.hidden && (!e.target.closest('.rayons-mega__inner') || e.target.closest('a'))) fermer();
+      });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && !mega.hidden) fermer(); });
+      window.addEventListener('hashchange', fermer);
+    }
+    mega.innerHTML = `<div class="container rayons-mega__inner">
+      ${onglets.map(o => `<a href="#/rayon/${encodeURIComponent(o.id)}" class="rayons-mega__carte"><img src="${esc(photo(o))}" alt="" loading="lazy"><span><strong>${esc(cap(o.nom))}</strong><small>${produitsOnglet(o).length} produits →</small></span></a>`).join('')}
+    </div>`;
   }
+
 
   /** Bandeau « Aperçu comme… » en haut de page. */
   function majApercu() {
