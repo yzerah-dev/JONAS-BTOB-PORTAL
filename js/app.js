@@ -1318,12 +1318,12 @@
   ];
 
   const MARQUES = [
-    { nom: 'Jardin d\'Orient', sous: 'Entretien', cls: 'jo', filtre: 'Jardin d\'Orient' },
-    { nom: 'Mamie Georgette', sous: 'Naturel', cls: 'mg', filtre: 'Mamie Georgette' },
-    { nom: 'ULTRAnet', sous: 'Ménage', cls: 'ul', filtre: 'Ultranet' },
-    { nom: 'BIGUINE', sous: 'Paris', cls: 'bg', filtre: 'Biguine Paris' },
-    { nom: 'Lilas', sous: 'Hygiène', cls: 'li', filtre: 'Lilas' },
-    { nom: 'KYUFI', sous: 'Thés', cls: 'ky', filtre: 'Kyufi' }
+    { nom: 'Jardin d\'Orient', sous: 'Parfums d\'intérieur & entretien', cls: 'jo', filtre: 'Jardin d\'Orient', couleur: '#0F3B2E', accent: '#D4AF37' },
+    { nom: 'Mamie Georgette', sous: 'Les secrets naturels', cls: 'mg', filtre: 'Mamie Georgette', couleur: '#E30613', accent: '#FFF4E8', logo: 'images/marques/mamie-georgette.png' },
+    { nom: 'ULTRAnet', sous: 'Le ménage malin', cls: 'ul', filtre: 'Ultranet', couleur: '#0057B8', accent: '#FFD400' },
+    { nom: 'BIGUINE', sous: 'Paris · Beauté', cls: 'bg', filtre: 'Biguine Paris', couleur: '#111111', accent: '#F4B6C2' },
+    { nom: 'Lilas', sous: 'Hygiène & bébé', cls: 'li', filtre: 'Lilas', couleur: '#7E57C2', accent: '#EDE4FF' },
+    { nom: 'KYUFI', sous: 'Thés & infusions', cls: 'ky', filtre: 'Kyufi', couleur: '#2E7D32', accent: '#E8F5E9' }
   ];
 
   /* ---------- Sélecteur de mode d'achat ---------- */
@@ -7494,14 +7494,14 @@
   const ORDRE_ACCUEIL = ['discount', 'nouveautes', 'collections', 'tiktok', 'offres', 'preeng', 'arrivages', 'pret', 'alaune', 'marques', 'showroom', 'pilotage', 'confiance'];
   const COULEURS_TUILE = { noir: 'Noir', jaune: 'Jaune', rouge: 'Rouge' };
   const accueilDefaut = () => ({
-    sections: ORDRE_ACCUEIL.map(id => ({ id, actif: true })),
+    sections: ORDRE_ACCUEIL.map(id => ({ id, actif: id !== 'alaune' })),
     discount: { pastille: 'Notre promesse', titre: 'Le discount', accent: 'du quotidien',
       chapo: 'Leader du discount depuis 1980 : des prix bas toute l\'année, des nouveautés chaque semaine et les meilleures rotations du marché.',
       cartes: Object.entries(SELECTIONS).map(([id, s]) => ({ kicker: s.kicker, titre: s.titre, couleur: s.couleur, image: s.image, lien: '#/selection/' + id })) },
     nouveautes: { nb: 4, refs: [] },
     collections: { cartes: OFFRES.map(o => ({ surtitre: o.marque, titre: o.titre, fond: o.fond, texte: o.texte, image: o.image, contain: !!o.contain, lien: o.lien })) },
     tiktok: { titre: 'Les stars de TikTok', accroche: 'Vus des millions de fois sur les réseaux : vos clients les réclament, ils partent en quelques jours.', hashtag: '#TikTokMadeMeBuyIt', image: '', refs: [] },
-    marques: { cartes: MARQUES.map(m => ({ nom: m.nom, sous: m.sous, cls: m.cls, lien: '#/marque/' + encodeURIComponent(m.filtre) })) }
+    marques: { cartes: MARQUES.map(m => ({ nom: m.nom, sous: m.sous, cls: m.cls, couleur: m.couleur, accent: m.accent, logo: m.logo || '', filtre: m.filtre, lien: '#/marque/' + encodeURIComponent(m.filtre) })) }
   });
   /** Réglages de l'accueil (publiés pour les clients connectés, sinon ceux du navigateur / de l'admin), complétés par défaut. */
   function cfgAccueil() {
@@ -7510,7 +7510,7 @@
     Object.keys(d).forEach(k => { if (k !== 'sections' && src[k] && typeof src[k] === 'object') c[k] = { ...d[k], ...src[k] }; });
     const vus = new Set(), sec = [];
     (Array.isArray(src.sections) ? src.sections : []).forEach(s => { if (SECTIONS_ACCUEIL[s?.id] && !vus.has(s.id)) { vus.add(s.id); sec.push({ ...s }); } });
-    ORDRE_ACCUEIL.forEach((id, i) => { if (!vus.has(id)) sec.splice(Math.min(i, sec.length), 0, { id, actif: true }); });
+    ORDRE_ACCUEIL.forEach((id, i) => { if (!vus.has(id)) sec.splice(Math.min(i, sec.length), 0, { id, actif: id !== 'alaune' }); });
     c.sections = sec;
     return c;
   }
@@ -7609,15 +7609,29 @@
   }
   function blocMarques(cfg) {
     const cartes = cartesVisibles(cfg.marques.cartes); if (!cartes.length) return '';
+    const norme = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
     return `
         <section class="section">
-          <h2 class="section__title">${esc(titreSection(cfg, 'marques'))}</h2>
-          <div class="brands">
-            ${cartes.map(m => `
-              <a href="${esc(m.lien || '#/')}" class="brand ${m.cls ? 'brand--' + esc(m.cls) : 'brand--libre'}">
-                <span class="brand__name">${esc(m.nom || '')}</span>
-                ${m.sous ? `<span class="brand__sub">${esc(m.sous)}</span>` : ''}
-              </a>`).join('')}
+          <div class="section__head"><h2 class="section__title">${esc(titreSection(cfg, 'marques'))}</h2></div>
+          <div class="marques">
+            ${cartes.map(m => {
+              const ref = MARQUES.find(x => x.cls && x.cls === m.cls) || {};
+              const coul = m.couleur || ref.couleur || '#111111', acc = m.accent || ref.accent || '#F5F3EE', logo = m.logo || ref.logo || '';
+              const cle = norme(m.filtre || ref.filtre || m.nom);
+              const ps = cle ? (data?.produits || []).filter(p => norme(p.marque) === cle) : [];
+              const photos = ps.filter(p => p.photos?.length).slice(0, 3);
+              return `
+              <a href="${esc(m.lien || '#/')}" class="marque" style="--m-coul:${esc(coul)};--m-acc:${esc(acc)}">
+                <span class="marque__haut">
+                  ${logo ? `<img class="marque__logo" src="${esc(logo)}" alt="${esc(m.nom || '')}" loading="lazy">`
+                         : `<span class="marque__mot">${esc(m.nom || '')}</span>`}
+                  ${photos.length ? `<span class="marque__photos">${photos.map(p => `<img src="${esc(p.photos[0])}" alt="" loading="lazy">`).join('')}</span>` : ''}
+                </span>
+                <span class="marque__bas">
+                  <span><strong>${esc(m.nom || '')}</strong>${m.sous ? `<small>${esc(m.sous)}</small>` : ''}</span>
+                  <span class="marque__cta">${ps.length ? `${ps.length} réf. ` : ''}→</span>
+                </span>
+              </a>`; }).join('')}
           </div>
         </section>`;
   }
@@ -7673,8 +7687,8 @@
   function champLien(path, v) {
     return `<label class="bo-field">Lien <small>(rayon, sélection, marque, recherche…)</small><input type="text" list="acc-liens" data-boc="acc" data-arg="${path}" value="${esc(v || '')}" placeholder="#/selection/nouveautes"></label>`;
   }
-  function champImage(path, v) {
-    return `<div class="bo-field acc-img">Image
+  function champImage(path, v, label = 'Image') {
+    return `<div class="bo-field acc-img">${esc(label)}
       <div class="acc-img__ligne">${v ? `<img src="${esc(v)}" alt="">` : '<span class="acc-img__vide">—</span>'}
         <input type="text" data-boc="acc" data-arg="${path}" value="${esc(v && !v.startsWith('data:') ? v : '')}" placeholder="${v?.startsWith('data:') ? 'Image importée' : 'https://… ou importer'}">
         <label class="btn btn--sm btn--outline bo-file">⬆ Importer<input type="file" accept="image/*" data-bofile="acc-img" data-arg="${path}"></label></div></div>`;
@@ -7692,7 +7706,7 @@
           <div class="bo-grid2">${champs.map(f => {
             const p = `${cle}.cartes.${i}.${f.k}`, v = c[f.k];
             if (f.t === 'lien') return champLien(p, v);
-            if (f.t === 'image') return champImage(p, v);
+            if (f.t === 'image') return champImage(p, v, f.l);
             if (f.t === 'couleur') return `<label class="bo-field">${f.l}<input type="color" data-boc="acc" data-arg="${p}" value="${esc(v || '#111111')}"></label>`;
             if (f.t === 'select') return `<label class="bo-field">${f.l}<select data-boc="acc" data-arg="${p}">${Object.entries(f.o).map(([k, n]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
             if (f.t === 'check') return `<label class="bo-check"><input type="checkbox" data-boc="acc" data-arg="${p}" ${v ? 'checked' : ''}> ${f.l}</label>`;
@@ -7757,7 +7771,7 @@
           ${editeurRefs('tiktok', 'Produits stars', 'Vide : les Squishy et produits « phénomène » en stock, automatiquement.')}
         </div>
       </div>
-      ${editeurCartes('marques', [{ k: 'nom', l: 'Nom' }, { k: 'sous', l: 'Sous-titre' }, { k: 'lien', t: 'lien' }], 'Nos marques')}
+      ${editeurCartes('marques', [{ k: 'nom', l: 'Nom' }, { k: 'sous', l: 'Sous-titre' }, { k: 'logo', t: 'image', l: 'Logo' }, { k: 'couleur', t: 'couleur', l: 'Couleur de la marque' }, { k: 'accent', t: 'couleur', l: 'Couleur du fond du logo' }, { k: 'filtre', l: 'Marque dans le catalogue (pour les photos)' }, { k: 'lien', t: 'lien' }], 'Nos marques')}
     </div>`;
   }
   async function imageAccueil(input) {
@@ -8075,7 +8089,9 @@
       if (img.tagName !== 'IMG' || img.src === IMAGE_VIDE) return;
       const m = /lea-photos\/([^/]+)\/(\d+)\.jpg/.exec(img.src);
       img.src = IMAGE_VIDE;
-      if (m && CONFIG.dossierPhotosApercu) photoSecours(decodeURIComponent(m[1]), +m[2]).then(v => { if (v) img.src = v; });
+      const enCartouche = img.closest('.marque__photos');
+      if (m && CONFIG.dossierPhotosApercu) photoSecours(decodeURIComponent(m[1]), +m[2]).then(v => { if (v) img.src = v; else if (enCartouche) img.remove(); });
+      else if (enCartouche) img.remove();
     }, true);
 
     // Boutons flottants réduits à l'icône quand on défile (téléphone)

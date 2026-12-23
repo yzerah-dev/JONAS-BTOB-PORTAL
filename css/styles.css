@@ -2676,3 +2676,35 @@ body.is-admin .header { border-bottom: 1px solid #ECEAE5; }
 .bo-shell input, .bo-shell select, .bo-shell textarea { font-weight: 500; }
 .bo-shell ::placeholder { color: #A9AAAE; font-weight: 400; }
 .bo-shell .bo-grid2 { gap: 14px 18px; }
+
+/* Nos marques : cartouches avec logo */
+.marques { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 720px) { .marques { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+@media (min-width: 1200px) { .marques { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.marque { display: flex; flex-direction: column; border-radius: 18px; overflow: hidden; text-decoration: none; color: inherit;
+  background: #FFFFFF; border: 1px solid #ECEAE5; box-shadow: 0 1px 2px rgba(17,17,17,.04); transition: transform .2s, box-shadow .2s; }
+.marque:hover { transform: translateY(-4px); box-shadow: 0 16px 34px -14px rgba(17,17,17,.28); }
+.marque__haut { position: relative; aspect-ratio: 1 / 0.82; display: grid; place-items: center; background: var(--m-acc);
+  background-image: radial-gradient(circle at 50% 38%, rgba(255,255,255,.75), transparent 62%); overflow: hidden; }
+.marque__logo { width: 62%; max-height: 72%; object-fit: contain; position: relative; z-index: 1; filter: drop-shadow(0 6px 12px rgba(0,0,0,.08)); }
+.marque__mot { position: relative; z-index: 1; padding: 0 10px; text-align: center; font-family: 'Red Hat Display', sans-serif; font-weight: 900;
+  font-size: clamp(18px, 2vw, 26px); letter-spacing: -.02em; line-height: 1; color: var(--m-coul); }
+.marque__photos { position: absolute; inset: auto 0 -14% 0; display: flex; justify-content: center; gap: 0; opacity: .9; }
+.marque__photos img { width: 34%; aspect-ratio: 1; object-fit: contain; background: #FFFFFF; border-radius: 12px; margin: 0 -5%;
+  box-shadow: 0 6px 14px rgba(0,0,0,.12); transform: rotate(-8deg) translateY(6px); transition: transform .25s; }
+.marque__photos img:nth-child(2) { transform: translateY(-4px); z-index: 1; }
+.marque__photos img:nth-child(3) { transform: rotate(8deg) translateY(6px); }
+.marque__photos + * { display: none; }
+.marque:has(.marque__photos) .marque__logo, .marque:has(.marque__photos) .marque__mot { margin-bottom: 34%; }
+.marque:has(.marque__photos) .marque__logo { width: 44%; }
+.marque:hover .marque__photos img:nth-child(1) { transform: rotate(-12deg) translate(-4px, 2px); }
+.marque:hover .marque__photos img:nth-child(3) { transform: rotate(12deg) translate(4px, 2px); }
+.marque__bas { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; background: var(--m-coul); color: #FFFFFF; }
+.marque__bas strong { display: block; font-size: 14.5px; font-weight: 900; line-height: 1.15; }
+.marque__bas small { display: block; font-size: 11.5px; opacity: .82; margin-top: 2px; }
+.marque__cta { flex: none; font-size: 12px; font-weight: 800; background: rgba(255,255,255,.18); border-radius: 999px; padding: 5px 10px; white-space: nowrap; }
+.marques { align-items: stretch; }
+.marque__bas { flex: 1; align-items: flex-end; min-height: 72px; }
+.marque__bas > span:first-child { min-width: 0; }
+.marque__bas small { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.marque__photos img[src^="data:"] { display: none; }
