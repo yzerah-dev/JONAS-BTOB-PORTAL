@@ -849,6 +849,7 @@
       compte.franco = j.franco ?? null;
       compte.minimums = j.minimums || {};
       compte.aLaUne = Array.isArray(j.a_la_une) ? j.a_la_une : null;
+      rpcConnecte('accueil_site').then(v => { if (v && typeof v === 'object') { compte.accueil = v; const h = location.hash; if (h === '' || h === '#' || h === '#/') router(); } });
       compte.carrousel = Array.isArray(j.carrousel) ? j.carrousel : null; // visuels du carrousel d'accueil (admin) // 5 produits mis en avant (admin)
       compte.cif = j.cif || {}; compte.cifReglages = j.cif_reglages || null; // prix CIF (€ HT / pce) et capacité du conteneur // minimum / pas de vente du groupe du client, par produit // franco par livraison du groupe du client (site_reglages.franco_par_groupe)
     } catch (err) { console.warn('Compte client indisponible.', err); compte.etat = 'anonyme'; }
@@ -1582,110 +1583,8 @@
         <!-- Grand carrousel pleine largeur, juste sous le bienvenue -->
         ${carrouselAccueil()}
 
-        <!-- Les 3 points de la stratégie, juste après le bandeau -->
-        <!-- 1. Le discount du quotidien -->
-        <section class="section discount-band">
-          <div class="discount-band__tete">
-            <div><span class="discount-band__pastille">Notre promesse</span>
-            <h2 class="discount-band__titre">Le discount <span>du quotidien</span></h2></div>
-            <p class="discount-band__chapo">Leader du discount depuis 1980 : des prix bas toute l'année, des nouveautés chaque semaine et les meilleures rotations du marché.</p>
-          </div>
-          <div class="tiles">
-            ${Object.entries(SELECTIONS).map(([id, s]) => `
-              <a href="#/selection/${id}" class="tile tile--${s.couleur}" style="background-image:url('${s.image}')">
-                <div class="tile__text">
-                  <p class="tile__kicker">${esc(s.kicker)}</p>
-                  <h3 class="tile__title">${esc(s.titre)}</h3>
-                  <span class="btn tile__btn">Voir ${ICONES.fleche}</span>
-                </div>
-              </a>`).join('')}
-          </div>
-        </section>
-
-        <!-- 2. Nouveautés : 4 articles sur la largeur -->
-        ${rangeeProduits('Nouveautés', 'nouveautes', p => p.badge === 'NEW' || p.flags?.nouveaute || (data.selections?.nouveautes || []).includes(p.ref), { nb: 4, classe: 'rangee--4', grandes: true })}
-
-        <!-- 3. Collections du moment -->
-        <section class="section">
-          <h2 class="section__title">Les collections du moment</h2>
-            <div class="offers">
-            ${OFFRES.map(o => `
-              <a href="${o.lien}" class="offer" style="background:${o.fond};color:${o.texte}">
-                <div class="offer__text">
-                  <span class="offer__brand">${esc(o.marque)}</span>
-                  <h3 class="offer__title">${esc(o.titre)}</h3>
-                  <span class="offer__cta">Découvrir →</span>
-                </div>
-                <div class="offer__img ${o.contain ? 'offer__img--contain' : ''}"><img src="${o.image}" alt="" loading="lazy"></div>
-              </a>`).join('')}
-          </div>
-        </section>
-
-        <!-- 4. Offres du moment : soldes, promos, déstockage -->
-        ${sectionPromos()}
-
-        <!-- 4. Collections en pré-engagement (belles cartouches) -->
-        ${sectionPreeng()}
-
-        <!-- Ensuite : Arrivages (clients autorisés) -->
-        ${rangeeArrivages()}
-
-        <!-- Marchandise prête à charger sous 30 jours (Direct Usine) -->
-        ${rangeePretACharger()}
-
-        <!-- À la une : les 5 produits mis en avant (admin › Ports & clients) -->
-        ${sectionALaUne()}
-
-
-        <!-- Nos marques -->
-        <section class="section">
-          <h2 class="section__title">Nos marques</h2>
-          <div class="brands">
-            ${MARQUES.map(m => `
-              <a href="#/marque/${encodeURIComponent(m.filtre)}" class="brand brand--${m.cls}">
-                <span class="brand__name">${esc(m.nom)}</span>
-                <span class="brand__sub">${esc(m.sous)}</span>
-              </a>`).join('')}
-          </div>
-        </section>
-
-        <!-- 5. Plus bas : pilotage, statistiques et outils -->
-        <div class="showroom-mini"><span>🏬 <strong>Showroom Jonas</strong> — venez voir les nouveautés et préparer vos commandes avec votre commercial.</span><a href="#/showroom" class="btn btn--red btn--sm">Prendre rendez-vous</a></div>
-
-        <section class="section">
-          <h2 class="section__title">Piloter mon activité</h2>
-        ${(() => { const r = resumePilotage(); return r.aRecommander.length || r.revenus.length ? `
-        <a href="#/pilotage" class="pil-rappel">⏰ <strong>Piloter mon activité</strong> · ${[r.aRecommander.length ? `${r.aRecommander.length} produit${r.aRecommander.length > 1 ? 's' : ''} à recommander` : '', r.revenus.length ? `${r.revenus.length} de retour en stock` : ''].filter(Boolean).join(' · ')} ${ICONES.chevron}</a>` : ''; })()}
-        <div class="actions">
-          <a href="#/pilotage" class="action action--wide action--pilotage">
-            <span class="action__icon">🎯</span>
-            <span><span class="action__title">Piloter mon activité</span><br><span class="action__sub">Permanents, alertes de retour en stock, forecast, rappels de commande</span></span>
-            <span class="action__chev">${ICONES.chevron}</span>
-          </a>
-          <a href="#/stats" class="action action--wide action--stats">
-            <span class="action__icon">${ICONES.graph}</span>
-            <span><span class="action__title">Mes statistiques</span><br><span class="action__sub">Mes commandes et conseil de réassort</span></span>
-            <span class="action__chev">${ICONES.chevron}</span>
-          </a>
-          <a href="#/reassort" class="action action--red">
-            <span class="action__icon">${ICONES.reassort}</span>
-            <span class="action__title">Réassort Express</span>
-            <span class="action__sub">Depuis mon historique</span>
-          </a>
-          <a href="#/import" class="action">
-            <span class="action__icon">${ICONES.excel}</span>
-            <span class="action__title">Import / export Excel</span>
-            <span class="action__sub">Références → panier</span>
-          </a>
-        </div>
-
-        </section>
-
-        <!-- Points de confiance -->
-        <ul class="trust">
-          ${['Stock à jour chaque soir', 'Prix colis & palette', 'Livraison France & Europe', 'Commercial dédié']
-            .map(t => `<li><span class="trust__check">${ICONES.coche}</span>${t}</li>`).join('')}
-        </ul>
+        <!-- Sections de l'accueil : ordre, affichage et contenu réglés dans l'admin › Page d'accueil -->
+        ${sectionsAccueil()}
 
       </div>`;
     demarrerCarrousel();
@@ -2812,7 +2711,8 @@
           if (!r) return; pres.minimums = {};
           r.forEach(x => { (pres.minimums[x.categorie] = pres.minimums[x.categorie] || {})[x.reference] = { min: x.minimum, pas: x.pas }; });
         });
-        sb.from('site_reglages').select('cle,valeur').in('cle', ['franco_par_groupe', 'arrivages_categories', 'cif', 'a_la_une', 'carrousel', 'remise_palette']).then(({ data: r }) => (r || []).forEach(x => {
+        sb.from('site_reglages').select('cle,valeur').in('cle', ['franco_par_groupe', 'arrivages_categories', 'cif', 'a_la_une', 'carrousel', 'remise_palette', 'accueil']).then(({ data: r }) => (r || []).forEach(x => {
+          if (x.cle === 'accueil') { if (x.valeur && typeof x.valeur === 'object') { pres.accueil = x.valeur; if (bo.vue !== 'pageaccueil') bo.accueil = null; } return; }
           if (x.cle === 'remise_palette') { pres.remisePalette = +(x.valeur?.pct ?? 5); return; }
           if (x.cle === 'carrousel') { if (Array.isArray(x.valeur) && x.valeur.length) pres.carrousel = x.valeur; } else if (x.cle === 'a_la_une') pres.aLaUne = Array.isArray(x.valeur) ? x.valeur : []; else if (x.cle === 'cif') pres.cif = x.valeur; else if (x.cle === 'franco_par_groupe') pres.franco = x.valeur; else if (Array.isArray(x.valeur)) pres.arrivagesCategories = x.valeur;
         }));
@@ -3477,7 +3377,7 @@
   }
 
   function rendreAdmin() {
-    const vues = { accueil: 'Tableau de bord', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', fob: 'Direct Usine (FOB)', commandes: 'Commandes web', offres: 'Offres par e-mail', promos: 'Offres du moment', preeng: 'Pré-engagement', reglages: 'Ports & clients', apercu: 'Aperçu client' };
+    const vues = { accueil: 'Tableau de bord', pageaccueil: 'Page d\'accueil', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', fob: 'Direct Usine (FOB)', commandes: 'Commandes web', offres: 'Offres par e-mail', promos: 'Offres du moment', preeng: 'Pré-engagement', reglages: 'Ports & clients', apercu: 'Aperçu client' };
     if (['produits', 'prix'].includes(bo.vue)) chargerGrilles();
     let contenu = '';
 
@@ -3761,6 +3661,7 @@
 
     if (bo.vue === 'fob') contenu = vueFobAdmin();
     if (bo.vue === 'offres') { contenu = vueOffresAdmin(); if (!admin.offresChargees) chargerOffresAdmin(); }
+    if (bo.vue === 'pageaccueil') contenu = vueAccueilAdmin();
     if (bo.vue === 'promos') { contenu = vuePromosAdmin(); if (!admin.promosCharge) chargerPromosAdmin(); }
     if (bo.vue === 'preeng') { contenu = vuePreengAdmin(); if (!admin.preengCharge) chargerPreengAdmin(); }
     if (bo.vue === 'commandes') { contenu = vueCommandesAdmin(); if (!admin.commandesChargees) chargerCommandesAdmin(); }
@@ -4090,6 +3991,14 @@
       }
       case 'pr-remise-tous': { const r = Math.round(+$('#pr-remise-tous')?.value || 0); if (!(r > 0 && r < 91)) return toast('Remise entre 1 et 90 %'); bo.promo.lignes.forEach(l => { l.remise = r; l.prix = null; }); break; }
       case 'pr-retirer': bo.promo.lignes.splice(+arg, 1); break;
+      case 'acc-haut': case 'acc-bas': { const [pth, i] = arg.split('|'); const l = lirePath(brouillonAccueil(), pth), j = +i + (action === 'acc-haut' ? -1 : 1);
+        if (j < 0 || j >= l.length) return; [l[+i], l[j]] = [l[j], l[+i]]; break; }
+      case 'acc-suppr': { const [pth, i] = arg.split('|'); lirePath(brouillonAccueil(), pth).splice(+i, 1); break; }
+      case 'acc-ajout': brouillonAccueil()[arg].cartes.push(arg === 'marques' ? { nom: 'Nouvelle marque', lien: '' } : arg === 'collections' ? { titre: 'Nouvelle collection', fond: '#111111', texte: '#FFFFFF', lien: '' } : { titre: 'Nouvelle carte', couleur: 'noir', lien: '' }); break;
+      case 'acc-aller': document.getElementById('acc-' + arg)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
+      case 'acc-apercu': pres.accueil = JSON.parse(JSON.stringify(brouillonAccueil())); sauverPresentation(); window.open(location.pathname + '#/', '_blank'); toast('Aperçu ouvert dans un nouvel onglet (ce navigateur seulement)'); return;
+      case 'acc-publier': publierAccueil().catch(e => toast(e.message)); return;
+      case 'acc-defaut': if (!confirm('Revenir à l\'accueil d\'origine ? (il faudra publier pour l\'appliquer aux clients)')) return; bo.accueil = JSON.parse(JSON.stringify(accueilDefaut())); break;
       case 'pr-nouvelle': bo.promo = promoVide(); break;
       case 'pr-ouvrir': { const x = (admin.promos || []).find(y => y.id === arg); if (x) bo.promo = { ...promoVide(), ...x, lignes: (x.lignes || []).map(l => ({ ...l })), groupes: [...(x.groupes || [])] }; break; }
       case 'pr-enregistrer': enregistrerPromo().then(() => toast('Offre enregistrée')).catch(e => toast(e.message)); return;
@@ -5246,6 +5155,8 @@
       case 'of': bo.offre[arg] = el.value; return;
       case 'pe': bo.preeng[arg] = el.value; return;
       case 'pr': bo.promo[arg] = el.value; return;
+      case 'acc': { const v = el.type === 'checkbox' ? el.checked : el.value; ecrirePath(brouillonAccueil(), arg, v); if (el.type === 'checkbox' || el.tagName === 'SELECT' || el.type === 'date') break; return; }
+      case 'acc-refs': { brouillonAccueil()[arg].refs = el.value.split(/[\s,;]+/).filter(Boolean).map(v => (produitsParRef.get(v) || produitsParRef.get(v.toUpperCase()) || data.produits.find(x => chiffres(x.ean) === chiffres(v) && chiffres(v)))?.ref || v); break; }
       case 'pr-grp': { const l = new Set(bo.promo.groupes); el.checked ? l.add(el.value) : l.delete(el.value); bo.promo.groupes = [...l]; return; }
       case 'pr-remise': bo.promo.lignes[+arg].remise = el.value === '' ? null : Math.min(90, Math.max(0, +el.value)); if (el.value !== '') bo.promo.lignes[+arg].prix = null; break;
       case 'pr-prix': bo.promo.lignes[+arg].prix = el.value === '' ? null : Math.max(0, +el.value); if (el.value !== '') bo.promo.lignes[+arg].remise = null; break;
@@ -5481,6 +5392,9 @@
         const res = await importerAdminExcel(fichiers[0]);
         input.value = '';
         toast(res); 
+      } else if (input.dataset.bofile === 'acc-img') {
+        try { await imageAccueil(input); } catch (e) { toast('Image non envoyée : ' + e.message); }
+        return rendreAdmin();
       } else if (input.dataset.bofile === 'import') {
         const json = JSON.parse(await fichiers[0].text());
         pres = { ...pres, ...json, categoriesClients: json.categoriesClients || pres.categoriesClients };
@@ -7174,14 +7088,14 @@
       </a>`;
   }
   /** Section de l'accueil. */
-  function sectionPreeng() {
+  function sectionPreeng(titre = 'Collections en pré-engagement') {
     if (prixMasques() && !apercuClient()) return '';
     if (!preeng.liste) { chargerPreeng(); return ''; }
     if (!preeng.liste.length) return '';
     return `
       <section class="section preeng-home">
         <div class="section__row">
-          <h2 class="section__title">Collections en pré-engagement</h2>
+          <h2 class="section__title">${esc(titre)}</h2>
           <a href="#/preengagement" class="rangee__voir">Tout voir ${ICONES.fleche}</a>
         </div>
         <p class="preeng-home__chapo">Réservez avant l'import, au prix conteneur. Aucun paiement aujourd'hui : facturé à la livraison.</p>
@@ -7437,7 +7351,7 @@
         <div class="rangee__track promo-home__track">${ps.slice(0, nb).map(p => carteMini(p)).join('')}</div>
       </div>`;
   }
-  function sectionPromos() {
+  function sectionPromos(titre = 'Offres du moment') {
     if (prixMasques() && !apercuClient()) return '';
     if (!promos.liste) { chargerPromos(); return ''; }
     const blocs = promos.liste.slice(0, 3).map(o => blocOffreMoment(o)).filter(Boolean);
@@ -7445,7 +7359,7 @@
     return `
       <section class="section promo-home">
         <div class="section__row">
-          <h2 class="section__title">Offres du moment</h2>
+          <h2 class="section__title">${esc(titre)}</h2>
           <a href="#/offres-du-moment" class="rangee__voir">Tout voir ${ICONES.fleche}</a>
         </div>
         ${blocs.join('')}
@@ -7538,6 +7452,316 @@
     await chargerPromosAdmin();
   }
 
+  /* =========================================================
+     PAGE D'ACCUEIL PILOTÉE DEPUIS L'ADMIN (onglet « Page d'accueil »)
+     Ordre des sections, affichage, titres, dates, cartes (discount, collections, marques), produits (nouveautés, TikTok).
+     Enregistré dans site_reglages (cle « accueil ») ; lu par les clients avec accueil_site().
+     ========================================================= */
+  const SECTIONS_ACCUEIL = {
+    discount: { nom: 'Le discount du quotidien', contenu: true },
+    nouveautes: { nom: 'Nouveautés', titre: 'Nouveautés', contenu: true },
+    collections: { nom: 'Les collections du moment', titre: 'Les collections du moment', contenu: true },
+    tiktok: { nom: 'Les stars de TikTok', contenu: true },
+    offres: { nom: 'Offres du moment', titre: 'Offres du moment', note: 'contenu : onglet « Offres du moment »' },
+    preeng: { nom: 'Collections en pré-engagement', titre: 'Collections en pré-engagement', note: 'contenu : onglet « Pré-engagement »' },
+    arrivages: { nom: 'Arrivages', note: 'clients autorisés seulement' },
+    pret: { nom: 'Prêt à charger (Direct Usine)' },
+    alaune: { nom: 'À la une', note: 'produits : Ports & clients › À la une' },
+    marques: { nom: 'Nos marques', titre: 'Nos marques', contenu: true },
+    showroom: { nom: 'Bandeau showroom' },
+    pilotage: { nom: 'Piloter mon activité', titre: 'Piloter mon activité' },
+    confiance: { nom: 'Points de confiance' }
+  };
+  const ORDRE_ACCUEIL = ['discount', 'nouveautes', 'collections', 'tiktok', 'offres', 'preeng', 'arrivages', 'pret', 'alaune', 'marques', 'showroom', 'pilotage', 'confiance'];
+  const COULEURS_TUILE = { noir: 'Noir', jaune: 'Jaune', rouge: 'Rouge' };
+  const accueilDefaut = () => ({
+    sections: ORDRE_ACCUEIL.map(id => ({ id, actif: true })),
+    discount: { pastille: 'Notre promesse', titre: 'Le discount', accent: 'du quotidien',
+      chapo: 'Leader du discount depuis 1980 : des prix bas toute l\'année, des nouveautés chaque semaine et les meilleures rotations du marché.',
+      cartes: Object.entries(SELECTIONS).map(([id, s]) => ({ kicker: s.kicker, titre: s.titre, couleur: s.couleur, image: s.image, lien: '#/selection/' + id })) },
+    nouveautes: { nb: 4, refs: [] },
+    collections: { cartes: OFFRES.map(o => ({ surtitre: o.marque, titre: o.titre, fond: o.fond, texte: o.texte, image: o.image, contain: !!o.contain, lien: o.lien })) },
+    tiktok: { titre: 'Les stars de TikTok', accroche: 'Vus des millions de fois sur les réseaux : vos clients les réclament, ils partent en quelques jours.', hashtag: '#TikTokMadeMeBuyIt', image: '', refs: [] },
+    marques: { cartes: MARQUES.map(m => ({ nom: m.nom, sous: m.sous, cls: m.cls, lien: '#/marque/' + encodeURIComponent(m.filtre) })) }
+  });
+  /** Réglages de l'accueil (publiés pour les clients connectés, sinon ceux du navigateur / de l'admin), complétés par défaut. */
+  function cfgAccueil() {
+    const src = (!clientApercu && compte.etat === 'connecte' && compte.accueil) || pres.accueil || {};
+    const d = accueilDefaut(), c = { ...d };
+    Object.keys(d).forEach(k => { if (k !== 'sections' && src[k] && typeof src[k] === 'object') c[k] = { ...d[k], ...src[k] }; });
+    const vus = new Set(), sec = [];
+    (Array.isArray(src.sections) ? src.sections : []).forEach(s => { if (SECTIONS_ACCUEIL[s?.id] && !vus.has(s.id)) { vus.add(s.id); sec.push({ ...s }); } });
+    ORDRE_ACCUEIL.forEach((id, i) => { if (!vus.has(id)) sec.splice(Math.min(i, sec.length), 0, { id, actif: true }); });
+    c.sections = sec;
+    return c;
+  }
+  const dansPeriode = x => (!x?.debut || x.debut <= aujourdhui()) && (!x?.fin || x.fin >= aujourdhui());
+  const cartesVisibles = l => (l || []).filter(dansPeriode);
+  const titreSection = (cfg, id) => cfg.sections.find(s => s.id === id)?.titre || SECTIONS_ACCUEIL[id].titre || SECTIONS_ACCUEIL[id].nom;
+
+  /* ---------- Rendu de chaque section ---------- */
+  function blocDiscount(cfg) {
+    const d = cfg.discount, cartes = cartesVisibles(d.cartes);
+    return `
+        <section class="section discount-band">
+          <div class="discount-band__tete">
+            <div>${d.pastille ? `<span class="discount-band__pastille">${esc(d.pastille)}</span>` : ''}
+            <h2 class="discount-band__titre">${esc(d.titre || '')} ${d.accent ? `<span>${esc(d.accent)}</span>` : ''}</h2></div>
+            ${d.chapo ? `<p class="discount-band__chapo">${esc(d.chapo)}</p>` : ''}
+          </div>
+          ${cartes.length ? `<div class="tiles">
+            ${cartes.map(s => `
+              <a href="${esc(s.lien || '#/')}" class="tile tile--${esc(s.couleur || 'noir')}" style="background-image:url('${esc(s.image || '')}')">
+                <div class="tile__text">
+                  ${s.kicker ? `<p class="tile__kicker">${esc(s.kicker)}</p>` : ''}
+                  <h3 class="tile__title">${esc(s.titre || '')}</h3>
+                  <span class="btn tile__btn">Voir ${ICONES.fleche}</span>
+                </div>
+              </a>`).join('')}
+          </div>` : ''}
+        </section>`;
+  }
+  function blocNouveautes(cfg) {
+    const refs = cfg.nouveautes.refs || [], nb = Math.max(2, Math.min(16, +cfg.nouveautes.nb || 4));
+    const critere = refs.length ? p => refs.includes(p.ref) : p => p.badge === 'NEW' || p.flags?.nouveaute || (data.selections?.nouveautes || []).includes(p.ref);
+    return rangeeProduits(titreSection(cfg, 'nouveautes'), 'nouveautes', critere, { nb, classe: nb === 4 ? 'rangee--4' : '', grandes: nb === 4 });
+  }
+  function blocCollections(cfg) {
+    const cartes = cartesVisibles(cfg.collections.cartes); if (!cartes.length) return '';
+    return `
+        <section class="section">
+          <h2 class="section__title">${esc(titreSection(cfg, 'collections'))}</h2>
+          <div class="offers">
+            ${cartes.map(o => `
+              <a href="${esc(o.lien || '#/')}" class="offer" style="background:${esc(o.fond || '#111111')};color:${esc(o.texte || '#FFFFFF')}">
+                <div class="offer__text">
+                  ${o.surtitre ? `<span class="offer__brand">${esc(o.surtitre)}</span>` : ''}
+                  <h3 class="offer__title">${esc(o.titre || '')}</h3>
+                  <span class="offer__cta">Découvrir →</span>
+                </div>
+                ${o.image ? `<div class="offer__img ${o.contain ? 'offer__img--contain' : ''}"><img src="${esc(o.image)}" alt="" loading="lazy"></div>` : ''}
+              </a>`).join('')}
+          </div>
+        </section>`;
+  }
+  /** Produits de la section TikTok : ceux choisis dans l'admin, sinon les Squishy et produits « phénomène ». */
+  function produitsTiktok(cfg) {
+    const refs = cfg.tiktok.refs || [];
+    const ok = p => p && visiblePourClient(p) && !p.fobSeulement && p.enStock !== false;
+    if (refs.length) return refs.map(r => produitsParRef.get(r)).filter(ok);
+    return data.produits.filter(p => ok(p) && p.photo !== false && /squishy|slime|pop.?it|fidget|stitch|labubu/i.test(p.designation || '')).slice(0, 8);
+  }
+  function blocTiktok(cfg) {
+    const t = cfg.tiktok, ps = produitsTiktok(cfg); if (!ps.length) return '';
+    return `
+        <section class="section tiktok">
+          <div class="tiktok__cadre">
+            <div class="tiktok__inner" ${t.image ? `style="--tt-img:url('${esc(t.image)}')"` : ''}>
+              <div class="tiktok__txt">
+                <span class="tiktok__badge"><b>♪</b> Vu sur TikTok</span>
+                <h2 class="tiktok__titre">${esc(titreSection(cfg, 'tiktok') === SECTIONS_ACCUEIL.tiktok.nom ? t.titre : titreSection(cfg, 'tiktok'))}</h2>
+                ${t.accroche ? `<p class="tiktok__accroche">${esc(t.accroche)}</p>` : ''}
+                ${t.hashtag ? `<p class="tiktok__hashtag">${esc(t.hashtag)}</p>` : ''}
+                <a href="#/tiktok" class="tiktok__cta">Voir les ${ps.length} stars ${ICONES.fleche}</a>
+              </div>
+              <div class="tiktok__ecrans">${ps.slice(0, 4).map((p, i) => `
+                <article class="tiktok__ecran" style="--i:${i}">
+                  <a href="#/produit/${encodeURIComponent(p.ref)}" class="tiktok__video" aria-label="${esc(p.designation)}">
+                    <img src="${esc(photoPrincipale(p))}" alt="" loading="lazy">
+                    <span class="tiktok__play">▶</span>
+                    <span class="tiktok__nom">${esc(p.designation)}</span>
+                  </a>
+                  ${prixMasques() ? '' : `<div class="tiktok__achat"><strong>${prixPce(p.prixUnitaire)}</strong>
+                    <button type="button" class="tiktok__plus" data-step="1" data-ref="${esc(p.ref)}" data-type="colis" ${peutAjouter(p, 'colis') && p.piecesColis ? '' : 'disabled'} aria-label="Ajouter un colis">+ Colis</button></div>`}
+                </article>`).join('')}
+              </div>
+            </div>
+          </div>
+        </section>`;
+  }
+  function pageTiktok() {
+    const cfg = cfgAccueil(), ps = produitsTiktok(cfg);
+    app.innerHTML = `<div class="container">
+      <div class="tiktok tiktok--page"><div class="tiktok__cadre"><div class="tiktok__inner" ${cfg.tiktok.image ? `style="--tt-img:url('${esc(cfg.tiktok.image)}')"` : ''}><div class="tiktok__txt">
+        <span class="tiktok__badge"><b>♪</b> Vu sur TikTok</span><h1 class="tiktok__titre">${esc(cfg.tiktok.titre)}</h1>
+        ${cfg.tiktok.accroche ? `<p class="tiktok__accroche">${esc(cfg.tiktok.accroche)}</p>` : ''}${cfg.tiktok.hashtag ? `<p class="tiktok__hashtag">${esc(cfg.tiktok.hashtag)}</p>` : ''}</div></div></div></div>
+      ${ps.length ? `<div class="grid">${ps.map(p => carteProduit(p)).join('')}</div>` : '<div class="empty"><strong>Bientôt de nouvelles stars</strong></div>'}
+    </div>`;
+  }
+  function blocMarques(cfg) {
+    const cartes = cartesVisibles(cfg.marques.cartes); if (!cartes.length) return '';
+    return `
+        <section class="section">
+          <h2 class="section__title">${esc(titreSection(cfg, 'marques'))}</h2>
+          <div class="brands">
+            ${cartes.map(m => `
+              <a href="${esc(m.lien || '#/')}" class="brand ${m.cls ? 'brand--' + esc(m.cls) : 'brand--libre'}">
+                <span class="brand__name">${esc(m.nom || '')}</span>
+                ${m.sous ? `<span class="brand__sub">${esc(m.sous)}</span>` : ''}
+              </a>`).join('')}
+          </div>
+        </section>`;
+  }
+  function blocPilotage(cfg) {
+    const r = resumePilotage();
+    return `
+        <section class="section">
+          <h2 class="section__title">${esc(titreSection(cfg, 'pilotage'))}</h2>
+        ${r.aRecommander.length || r.revenus.length ? `
+        <a href="#/pilotage" class="pil-rappel">⏰ <strong>Piloter mon activité</strong> · ${[r.aRecommander.length ? `${r.aRecommander.length} produit${r.aRecommander.length > 1 ? 's' : ''} à recommander` : '', r.revenus.length ? `${r.revenus.length} de retour en stock` : ''].filter(Boolean).join(' · ')} ${ICONES.chevron}</a>` : ''}
+        <div class="actions">
+          <a href="#/pilotage" class="action action--wide action--pilotage">
+            <span class="action__icon">🎯</span>
+            <span><span class="action__title">Piloter mon activité</span><br><span class="action__sub">Permanents, alertes de retour en stock, forecast, rappels de commande</span></span>
+            <span class="action__chev">${ICONES.chevron}</span>
+          </a>
+          <a href="#/stats" class="action action--wide action--stats">
+            <span class="action__icon">${ICONES.graph}</span>
+            <span><span class="action__title">Mes statistiques</span><br><span class="action__sub">Mes commandes et conseil de réassort</span></span>
+            <span class="action__chev">${ICONES.chevron}</span>
+          </a>
+          <a href="#/reassort" class="action action--red">
+            <span class="action__icon">${ICONES.reassort}</span>
+            <span class="action__title">Réassort Express</span>
+            <span class="action__sub">Depuis mon historique</span>
+          </a>
+          <a href="#/import" class="action">
+            <span class="action__icon">${ICONES.excel}</span>
+            <span class="action__title">Import / export Excel</span>
+            <span class="action__sub">Références → panier</span>
+          </a>
+        </div>
+        </section>`;
+  }
+  const RENDUS_ACCUEIL = {
+    discount: blocDiscount, nouveautes: blocNouveautes, collections: blocCollections, tiktok: blocTiktok,
+    offres: cfg => sectionPromos(titreSection(cfg, 'offres')), preeng: cfg => sectionPreeng(titreSection(cfg, 'preeng')),
+    arrivages: () => rangeeArrivages(), pret: () => rangeePretACharger(), alaune: () => sectionALaUne(), marques: blocMarques,
+    showroom: () => `<div class="showroom-mini"><span>🏬 <strong>Showroom Jonas</strong> — venez voir les nouveautés et préparer vos commandes avec votre commercial.</span><a href="#/showroom" class="btn btn--red btn--sm">Prendre rendez-vous</a></div>`,
+    pilotage: blocPilotage,
+    confiance: () => `<ul class="trust">${['Stock à jour chaque soir', 'Prix colis & palette', 'Livraison France & Europe', 'Commercial dédié'].map(t => `<li><span class="trust__check">${ICONES.coche}</span>${t}</li>`).join('')}</ul>`
+  };
+  function sectionsAccueil() {
+    const cfg = cfgAccueil();
+    return cfg.sections.filter(s => s.actif !== false && dansPeriode(s)).map(s => { try { return RENDUS_ACCUEIL[s.id](cfg) || ''; } catch (e) { console.warn('Accueil', s.id, e); return ''; } }).join('\n');
+  }
+
+  /* ---------- Admin : onglet « Page d'accueil » ---------- */
+  const brouillonAccueil = () => bo.accueil || (bo.accueil = JSON.parse(JSON.stringify(cfgAccueil())));
+  const lirePath = (o, path) => path.split('.').reduce((x, k) => x?.[k], o);
+  function ecrirePath(o, path, v) { const ks = path.split('.'), last = ks.pop(); const cible = ks.reduce((x, k) => x[k], o); cible[last] = v; }
+  const champDate = (path, v, lib) => `<label class="bo-field acc-date">${lib}<input type="date" data-boc="acc" data-arg="${path}" value="${esc(v || '')}"></label>`;
+  function champLien(path, v) {
+    return `<label class="bo-field">Lien <small>(rayon, sélection, marque, recherche…)</small><input type="text" list="acc-liens" data-boc="acc" data-arg="${path}" value="${esc(v || '')}" placeholder="#/selection/nouveautes"></label>`;
+  }
+  function champImage(path, v) {
+    return `<div class="bo-field acc-img">Image
+      <div class="acc-img__ligne">${v ? `<img src="${esc(v)}" alt="">` : '<span class="acc-img__vide">—</span>'}
+        <input type="text" data-boc="acc" data-arg="${path}" value="${esc(v && !v.startsWith('data:') ? v : '')}" placeholder="${v?.startsWith('data:') ? 'Image importée' : 'https://… ou importer'}">
+        <label class="btn btn--sm btn--outline bo-file">⬆ Importer<input type="file" accept="image/*" data-bofile="acc-img" data-arg="${path}"></label></div></div>`;
+  }
+  function editeurCartes(cle, champs, titre) {
+    const l = brouillonAccueil()[cle].cartes;
+    return `<div class="panel" id="acc-${cle}">
+      <h2 class="bo-h2">${titre} · ${l.length} carte${l.length > 1 ? 's' : ''}</h2>
+      <div class="acc-cartes">${l.map((c, i) => `
+        <div class="acc-carte ${dansPeriode(c) ? '' : 'is-horsperiode'}">
+          <div class="acc-carte__tete"><strong>${i + 1}. ${esc(c.titre || c.nom || 'Sans titre')}</strong>${dansPeriode(c) ? '' : ' <span class="tag tag--off">hors période</span>'}
+            <span><button type="button" class="bo-link" data-bo="acc-haut" data-arg="${cle}.cartes|${i}" ${i ? '' : 'disabled'}>▲</button>
+            <button type="button" class="bo-link" data-bo="acc-bas" data-arg="${cle}.cartes|${i}" ${i < l.length - 1 ? '' : 'disabled'}>▼</button>
+            <button type="button" class="bo-link" data-bo="acc-suppr" data-arg="${cle}.cartes|${i}">Retirer</button></span></div>
+          <div class="bo-grid2">${champs.map(f => {
+            const p = `${cle}.cartes.${i}.${f.k}`, v = c[f.k];
+            if (f.t === 'lien') return champLien(p, v);
+            if (f.t === 'image') return champImage(p, v);
+            if (f.t === 'couleur') return `<label class="bo-field">${f.l}<input type="color" data-boc="acc" data-arg="${p}" value="${esc(v || '#111111')}"></label>`;
+            if (f.t === 'select') return `<label class="bo-field">${f.l}<select data-boc="acc" data-arg="${p}">${Object.entries(f.o).map(([k, n]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+            if (f.t === 'check') return `<label class="bo-check"><input type="checkbox" data-boc="acc" data-arg="${p}" ${v ? 'checked' : ''}> ${f.l}</label>`;
+            return `<label class="bo-field">${f.l}<input type="text" data-boc="acc" data-arg="${p}" value="${esc(v || '')}"></label>`;
+          }).join('')}${champDate(`${cle}.cartes.${i}.debut`, c.debut, 'Afficher du')}${champDate(`${cle}.cartes.${i}.fin`, c.fin, 'au')}</div>
+        </div>`).join('')}</div>
+      <button type="button" class="btn btn--sm btn--outline" data-bo="acc-ajout" data-arg="${cle}">+ Ajouter une carte</button>
+    </div>`;
+  }
+  function editeurRefs(cle, titre, aide) {
+    const refs = brouillonAccueil()[cle].refs || [];
+    const ps = refs.map(r => produitsParRef.get(r));
+    return `<label class="bo-field bo-field--large">${titre}<textarea rows="2" data-boc="acc-refs" data-arg="${cle}" placeholder="Références ou EAN séparés par des espaces">${esc(refs.join(' '))}</textarea>
+      <small>${refs.length ? `${ps.filter(Boolean).length} produit${ps.filter(Boolean).length > 1 ? 's' : ''} trouvé${ps.filter(Boolean).length > 1 ? 's' : ''}${ps.some(p => !p) ? ` · <span class="ko">inconnues : ${esc(refs.filter((r, i) => !ps[i]).join(', '))}</span>` : ''}` : aide}</small></label>`;
+  }
+  function vueAccueilAdmin() {
+    const a = brouillonAccueil();
+    return `<datalist id="acc-liens">${collectionsCarrousel().map(c => `<option value="${esc(c.lien)}">${esc(c.nom)}</option>`).join('')}<option value="#/offres-du-moment">Offres du moment</option><option value="#/preengagement">Pré-engagement</option><option value="#/tiktok">Les stars de TikTok</option><option value="#/arrivages">Arrivages</option></datalist>
+    <div class="acc-admin">
+      <div class="panel">
+        <h2 class="bo-h2">Page d'accueil</h2>
+        <p class="bo-hint">L'ordre et le contenu de l'accueil. Le carrousel reste tout en haut (réglé dans Ports & clients). Les dates sont facultatives : une section ou une carte hors période est masquée toute seule (ex. « Noël » du 1er au 24 décembre). <strong>👁 Aperçu</strong> : visible dans ce navigateur seulement. <strong>🚀 Publier</strong> : visible par tous les clients.</p>
+        <div class="acc-sections">${a.sections.map((s, i) => { const m = SECTIONS_ACCUEIL[s.id]; return `
+          <div class="acc-section ${s.actif === false ? 'is-off' : ''}">
+            <span class="acc-section__ordre"><button type="button" class="bo-link" data-bo="acc-haut" data-arg="sections|${i}" ${i ? '' : 'disabled'}>▲</button><button type="button" class="bo-link" data-bo="acc-bas" data-arg="sections|${i}" ${i < a.sections.length - 1 ? '' : 'disabled'}>▼</button></span>
+            <label class="bo-check acc-section__nom"><input type="checkbox" data-boc="acc" data-arg="sections.${i}.actif" ${s.actif !== false ? 'checked' : ''}> <strong>${esc(m.nom)}</strong>${m.note ? `<small>${esc(m.note)}</small>` : ''}</label>
+            ${m.titre ? `<label class="bo-field">Titre<input type="text" data-boc="acc" data-arg="sections.${i}.titre" value="${esc(s.titre || '')}" placeholder="${esc(m.titre)}"></label>` : '<span></span>'}
+            ${champDate(`sections.${i}.debut`, s.debut, 'Du')}${champDate(`sections.${i}.fin`, s.fin, 'au')}
+            ${m.contenu ? `<button type="button" class="btn btn--sm btn--outline" data-bo="acc-aller" data-arg="${s.id}">Contenu ↓</button>` : '<span></span>'}
+          </div>`; }).join('')}</div>
+        <div class="panel__row">
+          <button type="button" class="btn btn--outline" data-bo="acc-apercu">👁 Aperçu</button>
+          <button type="button" class="btn btn--red" data-bo="acc-publier">🚀 Publier pour les clients</button>
+          <button type="button" class="bo-link" data-bo="acc-defaut">Revenir à l'accueil d'origine</button>
+        </div>
+      </div>
+      <div class="panel" id="acc-discount">
+        <h2 class="bo-h2">Le discount du quotidien</h2>
+        <div class="bo-grid2">
+          <label class="bo-field">Pastille<input type="text" data-boc="acc" data-arg="discount.pastille" value="${esc(a.discount.pastille || '')}"></label>
+          <label class="bo-field">Titre<input type="text" data-boc="acc" data-arg="discount.titre" value="${esc(a.discount.titre || '')}"></label>
+          <label class="bo-field">Fin du titre, en rouge<input type="text" data-boc="acc" data-arg="discount.accent" value="${esc(a.discount.accent || '')}"></label>
+          <label class="bo-field bo-field--large">Phrase<textarea rows="2" data-boc="acc" data-arg="discount.chapo">${esc(a.discount.chapo || '')}</textarea></label>
+        </div>
+      </div>
+      ${editeurCartes('discount', [{ k: 'kicker', l: 'Sur-titre' }, { k: 'titre', l: 'Titre' }, { k: 'couleur', l: 'Couleur', t: 'select', o: COULEURS_TUILE }, { k: 'lien', t: 'lien' }, { k: 'image', t: 'image' }], 'Cartes du discount du quotidien')}
+      <div class="panel" id="acc-nouveautes">
+        <h2 class="bo-h2">Nouveautés</h2>
+        <div class="bo-grid2">
+          <label class="bo-field">Nombre de produits<select data-boc="acc" data-arg="nouveautes.nb">${[4, 8, 12, 16].map(n => `<option ${+a.nouveautes.nb === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+          ${editeurRefs('nouveautes', 'Produits choisis <small>(facultatif)</small>', 'Vide : les produits avec l\'étiquette NEW, automatiquement.')}
+        </div>
+      </div>
+      ${editeurCartes('collections', [{ k: 'surtitre', l: 'Sur-titre (marque…)' }, { k: 'titre', l: 'Titre' }, { k: 'fond', l: 'Couleur du fond', t: 'couleur' }, { k: 'texte', l: 'Couleur du texte', t: 'couleur' }, { k: 'lien', t: 'lien' }, { k: 'image', t: 'image' }, { k: 'contain', l: 'Image détourée (produit entier visible)', t: 'check' }], 'Les collections du moment')}
+      <div class="panel" id="acc-tiktok">
+        <h2 class="bo-h2">Les stars de TikTok</h2>
+        <div class="bo-grid2">
+          <label class="bo-field">Titre<input type="text" data-boc="acc" data-arg="tiktok.titre" value="${esc(a.tiktok.titre || '')}"></label>
+          <label class="bo-field">Hashtag<input type="text" data-boc="acc" data-arg="tiktok.hashtag" value="${esc(a.tiktok.hashtag || '')}"></label>
+          <label class="bo-field bo-field--large">Accroche<textarea rows="2" data-boc="acc" data-arg="tiktok.accroche">${esc(a.tiktok.accroche || '')}</textarea></label>
+          ${champImage('tiktok.image', a.tiktok.image)}
+          ${editeurRefs('tiktok', 'Produits stars', 'Vide : les Squishy et produits « phénomène » en stock, automatiquement.')}
+        </div>
+      </div>
+      ${editeurCartes('marques', [{ k: 'nom', l: 'Nom' }, { k: 'sous', l: 'Sous-titre' }, { k: 'lien', t: 'lien' }], 'Nos marques')}
+    </div>`;
+  }
+  async function imageAccueil(input) {
+    const f = input.files[0]; if (!f) return;
+    let url;
+    if (admin.session) {
+      const sb = await supabaseAdmin(), blob = await reduirePhoto(f, 1600), chemin = `accueil/${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`;
+      const { error } = await sb.storage.from('site-fob').upload(chemin, blob, { contentType: 'image/jpeg', upsert: false });
+      if (error) throw new Error(error.message);
+      url = sb.storage.from('site-fob').getPublicUrl(chemin).data.publicUrl;
+    } else url = await fichierEnImage(f, 1600);
+    ecrirePath(brouillonAccueil(), input.dataset.arg, url);
+    toast('Image ajoutée : pensez à publier');
+  }
+  async function publierAccueil() {
+    const a = brouillonAccueil();
+    pres.accueil = JSON.parse(JSON.stringify(a)); sauverPresentation();
+    if (!admin.session) return toast('Gardé dans ce navigateur (aperçu) : connectez-vous pour publier');
+    if (JSON.stringify(a).includes('data:image')) return toast('Une image importée hors connexion doit être réimportée avant de publier');
+    const { error } = await (await supabaseAdmin()).from('site_reglages').upsert({ cle: 'accueil', valeur: a, maj: new Date().toISOString() });
+    toast(error ? 'Publication impossible : ' + error.message : 'Accueil publié pour les clients');
+  }
+
   function router() {
     clearInterval(minuterieCarrousel);
     if (!$('#drawer').hidden) fermerTiroir();
@@ -7574,6 +7798,7 @@
       case 'admin': if (seg[1] === 'sourcing') pageSourcing(); else pageAdmin(); break;
       case 'stats': prixMasques() ? pageConnexionClient() : pageStats(); pageProduits = true; break;
       case 'pret-a-charger': pagePretACharger(); pageProduits = true; break;
+      case 'tiktok': pageTiktok(); pageProduits = true; break;
       case 'offres-du-moment': prixMasques() && !apercuClient() ? pageConnexionClient() : pageOffresMoment(seg[1]); pageProduits = true; break;
       case 'preengagement': prixMasques() && !apercuClient() ? pageConnexionClient() : pagePreeng(seg[1]); break;
       case 'arrivages': if (arrivagesVisibles()) { pageArrivages(params.get('m')); pageProduits = true; } else pageIntrouvable(); break;

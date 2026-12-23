@@ -532,3 +532,9 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --   preeng_prix_ligne          : se base sur prix_normal (une promo en cours ne change pas le pré-engagement)
 --   preengagements_client()    : renvoie aussi nb_clients (clients déjà engagés)
 -- =========================================================
+
+-- =========================================================
+-- 37. Page d'accueil pilotée depuis l'admin (onglet « Page d'accueil »)
+--   site_reglages cle « accueil » : { sections: [{id, actif, titre, debut, fin}], discount, nouveautes, collections, tiktok, marques }
+--   accueil_site() : lecture pour les clients connectés (authenticated). Images importées : compartiment public site-fob, dossier accueil/.
+-- =========================================================
