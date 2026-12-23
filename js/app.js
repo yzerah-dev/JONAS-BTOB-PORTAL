@@ -4913,7 +4913,7 @@
       else { admin.fichiersClients = { chargement: true }; setTimeout(chargerFichiersClients); }
     }
     const f = admin.fichiersClients;
-    const tete = '<p class="bo-h3">Fichiers clients stockés</p><p class="bo-hint">Espace privé du site (Supabase), visible uniquement par les administrateurs Jonas. Chaque dépôt est gardé avec sa date : vous pouvez le retélécharger, le réimporter ou le supprimer.</p>';
+    const tete = '<p class="bo-h3">Fichiers clients stockés</p><p class="bo-hint">Espace privé du site (Supabase), visible uniquement par les administrateurs Jonas. Seules les colonnes Code client, Société, Email (et Identifiant) sont gardées : mots de passe web, téléphones et autres colonnes sont retirés avant le stockage. Chaque dépôt est gardé avec sa date : vous pouvez le retélécharger, le réimporter ou le supprimer.</p>';
     if (f.apercu) return tete + '<p class="bo-hint">Disponible une fois connecté en administrateur.</p>';
     if (f.chargement) return tete + '<p class="bo-hint">Chargement…</p>';
     if (f.erreur) return tete + `<p class="ko">✗ ${esc(f.erreur)}</p>`;
@@ -4946,6 +4946,7 @@
   }
   async function deposerFichierClient(fichier) {
     if (!admin.session || apercuSansConnexion()) throw new Error('connectez-vous à l\'admin avec votre compte Google Jonas pour stocker le fichier');
+    fichier = await nettoyerFichierClients(fichier);
     const sb = await supabaseAdmin(), t = new Date(), p2 = n => String(n).padStart(2, '0');
     const propre = fichier.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.\-]+/g, '_');
     const nom = `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}_${p2(t.getHours())}${p2(t.getMinutes())}_${propre}`;
@@ -4953,18 +4954,39 @@
     if (error) throw new Error('stockage impossible : ' + error.message);
     return importerFichierClient(nom);
   }
+  // En-têtes reconnus : « Code client », « N° client », « Code tiers », « Client »… et « Email », « E-mail », « Mail », « Courriel »…
+  const estCodeClient = h => /^(code|n|no|num|numero)\W*(client|tiers)$/.test(h) || ['client', 'code', 'tiers'].includes(h);
+  const estEmail = h => /^(adresse\W*)?(e\W?mail|mail|courriel)s?(\W*(principal|client|contact))?$/.test(h);
+  /** Copie nettoyée d'un fichier clients : seulement Code client, Société et Email (+ Identifiant).
+      Toute autre colonne (mots de passe web, téléphones, contacts…) est retirée avant stockage. */
+  async function nettoyerFichierClients(fichier) {
+    const n = v => normaliser(String(v ?? '')).trim();
+    await chargerScript(URL_XLSX);
+    const wb = window.XLSX.utils.book_new(); let nb = 0;
+    for (const { nom, lignes } of await lireTableur(fichier, { onglets: true })) {
+      const iTete = lignes.findIndex(l => (l || []).some(c => estCodeClient(n(c))) && (l || []).some(c => estEmail(n(c))));
+      if (iTete < 0) continue;
+      const tete = lignes[iTete].map(n);
+      const cols = [['Code client', tete.findIndex(estCodeClient)], ['Société', tete.findIndex(h => /^(societe|raison sociale|nom|nom client|enseigne)$/.test(h))],
+        ['Email', tete.findIndex(estEmail)], ['Identifiant', tete.findIndex(h => /^(identifiant|login)$/.test(h))]].filter(([, i]) => i >= 0);
+      const sortie = [cols.map(([t]) => t), ...lignes.slice(iTete + 1).filter(l => String(l?.[cols[0][1]] ?? '').trim()).map(l => cols.map(([, i]) => l[i] ?? ''))];
+      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(sortie), String(nom).slice(0, 31)); nb++;
+    }
+    if (!nb) throw new Error('colonnes « Code client » et « Email » introuvables');
+    const octets = window.XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    return new File([octets], fichier.name.replace(/\.(xlsx|xls|csv|txt)$/i, '') + '.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
   async function importerComptes(fichier) {
     // Tous les onglets qui ont « Code client » + « Email » (ex. Clients TCI : « Clients 2026 » puis « Clients ») ;
     // un même client présent dans plusieurs onglets : on garde le premier e-mail valide trouvé.
     const n = v => normaliser(String(v ?? '')).trim();
-    const estCode = h => /^(code|n|no|num|numero)\W*client$/.test(h) || h === 'client';
     const reMail = /^[^\s@;,]+@[^\s@;,]+\.[a-z]{2,}$/i;
     const parCode = new Map(), lus = [];
     for (const { nom, lignes } of await lireTableur(fichier, { onglets: true })) {
-      const iTete = lignes.findIndex(l => (l || []).some(c => estCode(n(c))) && (l || []).some(c => /^e-?mail$/.test(n(c))));
+      const iTete = lignes.findIndex(l => (l || []).some(c => estCodeClient(n(c))) && (l || []).some(c => estEmail(n(c))));
       if (iTete < 0) continue;
       const tete = lignes[iTete].map(n);
-      const iCode = tete.findIndex(estCode), iMail = tete.findIndex(h => /^e-?mail$/.test(h)), iId = tete.findIndex(h => /^(identifiant|login)/.test(h));
+      const iCode = tete.findIndex(estCodeClient), iMail = tete.findIndex(estEmail), iId = tete.findIndex(h => /^(identifiant|login)$/.test(h));
       let nb = 0;
       lignes.slice(iTete + 1).forEach(l => {
         const code = String(l?.[iCode] ?? '').trim(); if (!code) return; nb++;
