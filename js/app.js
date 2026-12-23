@@ -927,8 +927,8 @@
         compte.etat = a === true ? 'admin' : 'inconnu'; return;
       }
       if (j.bloque) { compte.etat = 'bloque'; return; }
-      compte.etat = 'connecte'; compte.info = { num_client: j.num_client, societe: j.societe, categorie: j.categorie };
-      data.client = { ...data.client, civilite: '', nom: j.societe || 'Client ' + j.num_client, numClient: j.num_client, categorie: j.categorie || data.client.categorie, connecte: true };
+      compte.etat = 'connecte'; compte.info = { num_client: j.num_client, societe: j.societe, categorie: j.categorie, groupe: j.groupe || null };
+      data.client = { ...data.client, civilite: '', nom: j.societe || 'Client ' + j.num_client, numClient: j.num_client, categorie: j.categorie || data.client.categorie, groupe: j.groupe || null, connecte: true };
       compte.prix = j.prix || {}; // appliqués au catalogue par appliquerPrixClient()
       compte.prixPalette = j.prix_palette || {}; compte.remisePalette = j.remise_palette ?? null;
       compte.franco = j.franco ?? null;
@@ -2760,18 +2760,37 @@
     });
   }
 
+  /* ---------- Groupes clients du site (classement + présentation des produits ; les prix restent par catégorie TCI) ----------
+     Code hiérarchique : GSA.SUPER.INT … DISC.HARD.CENTRALE.FRA, BOOOM. Une règle « GSA » vaut pour tout le GSA,
+     « DISC.HARD » pour tout le hard discount, etc. */
+  const FORMATS = [['INT', 'Intégré'], ['FRA', 'Franchisé']];
+  const ARBRE_GROUPES = [
+    { code: 'GSA', nom: 'GSA', enfants: [['SUPER', 'Super'], ['HYPER', 'Hyper'], ['CENTRALE', 'Centrale']].map(([c, n]) => ({ code: 'GSA.' + c, nom: n, enfants: FORMATS.map(([f, fn]) => ({ code: `GSA.${c}.${f}`, nom: fn })) })) },
+    { code: 'DISC', nom: 'Discount', enfants: [['SOFT', 'Soft discount'], ['HARD', 'Hard discount']].map(([c, n]) => ({ code: 'DISC.' + c, nom: n,
+      enfants: [['MAG', 'Magasin'], ['CENTRALE', 'Centrale']].map(([m, mn]) => ({ code: `DISC.${c}.${m}`, nom: mn, enfants: FORMATS.map(([f, fn]) => ({ code: `DISC.${c}.${m}.${f}`, nom: fn })) })) })) },
+    { code: 'BOOOM', nom: 'Booom' }
+  ];
+  const NOMS_GROUPES = new Map();
+  (function indexer(l, chemin) { for (const g of l) { const nom = [...chemin, g.nom]; NOMS_GROUPES.set(g.code, nom); if (g.enfants) indexer(g.enfants, nom); } })(ARBRE_GROUPES, []);
+  const libelleGroupe = code => code ? (NOMS_GROUPES.get(code) || [code]).join(' · ') : 'À classer';
+  /** Groupes « feuilles » (complets) : 6 GSA + 8 discount + Booom. */
+  const GROUPES_COMPLETS = [...NOMS_GROUPES.keys()].filter(c => c === 'BOOOM' || /\.(INT|FRA)$/.test(c));
+  /** Le groupe du client est-il dans la règle ? (« GSA » englobe « GSA.SUPER.INT ») */
+  const dansGroupe = (groupeClient, regle) => !!groupeClient && (groupeClient === regle || groupeClient.startsWith(regle + '.'));
+  const dansGroupes = (liste, groupeClient) => (liste || []).some(r => dansGroupe(groupeClient, r));
+
   /** Clients bloqués : { categories, clients } — ne voient jamais le produit / le groupe. */
   function bloque(b) {
     if (!b) return false;
     const c = clientCourant();
-    return (b.categories || []).includes(c.categorie) || (b.clients || []).includes(c.numClient);
+    return (b.categories || []).includes(c.categorie) || (b.clients || []).includes(c.numClient) || dansGroupes(b.groupes, c.groupe);
   }
 
   /** Visibilité : { restreint, categories, clients } ; non restreint = visible par tous. */
   function autorise(v) {
     if (!v || !v.restreint) return true;
     const c = clientCourant();
-    return (v.categories || []).includes(c.categorie) || (v.clients || []).includes(c.numClient);
+    return (v.categories || []).includes(c.categorie) || (v.clients || []).includes(c.numClient) || dansGroupes(v.groupes, c.groupe);
   }
   const groupesDe = p => pres.groupes.filter(g => (g.refs || []).includes(p.ref) || (g.familles || []).includes(p.sousCategorie));
 
@@ -2987,6 +3006,17 @@
     </div>`;
   }
 
+  /** Cases à cocher des groupes clients (arbre GSA / Discount / Booom). */
+  function casesGroupes(liste, champ, cible, rouge = false) {
+    const coche = new Set(liste || []);
+    const ligne = (g, niv) => {
+      const herite = [...coche].some(r => g.code.startsWith(r + '.'));
+      return `<label class="bo-check bo-grp-n${niv} ${rouge ? 'bo-check--rouge' : ''}"><input type="checkbox" data-boc="${champ}" data-arg="${cible}" value="${esc(g.code)}" ${coche.has(g.code) || herite ? 'checked' : ''} ${herite ? 'disabled' : ''}> ${esc(g.nom)}</label>`
+        + (g.enfants ? `<div class="bo-grp-enf">${g.enfants.map(e => ligne(e, niv + 1)).join('')}</div>` : '');
+    };
+    return `<div class="bo-grp-arbre">${ARBRE_GROUPES.map(g => `<div class="bo-grp-col">${ligne(g, 0)}</div>`).join('')}</div>`;
+  }
+
   /** Widget « Présenter à : tous / seulement ces catégories ou ces clients ». */
   function widgetVisibilite(v, cible) {
     v = v || {};
@@ -2995,24 +3025,30 @@
       <fieldset class="bo-vis">
         <legend>Présenter à</legend>
         <label class="bo-radio"><input type="radio" name="vis-${cible}" data-boc="vis-mode" data-arg="${cible}" value="tous" ${v.restreint ? '' : 'checked'}> Tous les clients</label>
-        <label class="bo-radio"><input type="radio" name="vis-${cible}" data-boc="vis-mode" data-arg="${cible}" value="restreint" ${v.restreint ? 'checked' : ''}> Seulement ces catégories de clients ou ces clients</label>
+        <label class="bo-radio"><input type="radio" name="vis-${cible}" data-boc="vis-mode" data-arg="${cible}" value="restreint" ${v.restreint ? 'checked' : ''}> Seulement ces groupes, catégories ou clients</label>
         ${v.restreint ? `
+        <p class="bo-sous">Groupes clients</p>
+        ${casesGroupes(v.groupes, 'vis-grp', cible)}
+        <p class="bo-sous">Catégories TCI</p>
         <div class="bo-cats">${cats.map(c => `<label class="bo-check"><input type="checkbox" data-boc="vis-cat" data-arg="${cible}" value="${esc(c)}" ${(v.categories || []).includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
         <label class="bo-field">N° de clients (séparés par des virgules)
           <input type="text" data-boc="vis-clients" data-arg="${cible}" value="${esc((v.clients || []).join(', '))}" placeholder="ex. 410023, 410187">
         </label>
-        ${!(v.categories || []).length && !(v.clients || []).length ? '<p class="bo-warn">Aucune catégorie ni aucun client : personne ne voit ce produit.</p>' : ''}` : ''}
+        ${!(v.groupes || []).length && !(v.categories || []).length && !(v.clients || []).length ? '<p class="bo-warn">Aucune catégorie ni aucun client : personne ne voit ce produit.</p>' : ''}` : ''}
       </fieldset>`;
   }
 
   /** Widget « Bloquer ces catégories / ces clients » (ils ne voient jamais le produit ou le groupe). */
   function widgetBlocage(b, cible) {
     b = b || {};
-    const n = (b.categories || []).length + (b.clients || []).length;
+    const n = (b.groupes || []).length + (b.categories || []).length + (b.clients || []).length;
     return `
       <details class="bo-add bo-bloc" id="bo-bloc-${cible}" ${n || bo.ouverts.has('bo-bloc-' + cible) ? 'open' : ''}>
         <summary>Bloquer certains clients${n ? ` · ${n} blocage${n > 1 ? 's' : ''}` : ''}</summary>
         <p class="bo-hint">Ces catégories et ces clients ne verront jamais ${cible === 'g' ? 'les produits de ce groupe' : 'ce produit'}, même s'il est présenté à tous.</p>
+        <p class="bo-sous">Groupes clients</p>
+        ${casesGroupes(b.groupes, 'bl-grp', cible, true)}
+        <p class="bo-sous">Catégories TCI</p>
         <div class="bo-cats">${pres.categoriesClients.map(c => `<label class="bo-check bo-check--rouge"><input type="checkbox" data-boc="bl-cat" data-arg="${cible}" value="${esc(c)}" ${(b.categories || []).includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
         <label class="bo-field">N° de clients bloqués (séparés par des virgules)
           <input type="text" data-boc="bl-clients" data-arg="${cible}" value="${esc((b.clients || []).join(', '))}" placeholder="ex. 410023, 410187">
@@ -3175,6 +3211,9 @@
     const q = normaliser(bo.cq || ''), cat = bo.ccat || '';
     const arch = bo.carch || 'actifs';
     let l = (admin.clients || []).filter(c => (arch === 'tous' || (arch === 'archives') === !!c.archive) && (!cat || c.categorie === cat) && (!q || normaliser([c.num_client, c.societe, c.ville, c.email, c.identifiant, c.commercial].join(' ')).includes(q)));
+    if (bo.cgrp === 'aclasser') l = l.filter(c => !GROUPES_COMPLETS.includes(c.groupe) && c.groupe);
+    else if (bo.cgrp === 'aucun') l = l.filter(c => !c.groupe);
+    else if (bo.cgrp) l = l.filter(c => dansGroupe(c.groupe, bo.cgrp));
     if (bo.cact === 'actifs') l = l.filter(c => +c.ca_12_mois > 0);
     if (bo.cact === 'connectes') l = l.filter(c => c.derniere_connexion);
     if (bo.cact === 'sansmail') l = l.filter(c => !c.email);
@@ -3202,21 +3241,24 @@
         <div class="bo-tuile bo-tuile--jaune"><span class="bo-tuile__ico">💶</span><strong>${eur0(caTot)}</strong><span>CA 12 mois</span></div>
         <button type="button" class="bo-tuile" data-bo="c-arch" data-arg="${(bo.carch || 'actifs') === 'archives' ? 'actifs' : 'archives'}"><span class="bo-tuile__ico">🗄️</span><strong>${(admin.clients || []).filter(c => c.archive).length.toLocaleString('fr-FR')}</strong><span>${(bo.carch || 'actifs') === 'archives' ? 'archivés · voir les actifs' : 'archivés (sans commande depuis 36 mois)'}</span></button>
       </div>
+      ${tableauGroupes()}
       <div class="adm-filtres">
         <input type="search" data-boc="c-q" value="${esc(bo.cq || '')}" placeholder="Nom, code, ville, e-mail…">
-        <select data-boc="c-cat"><option value="">Tous les groupes</option>${cats.map(c => `<option ${c === bo.ccat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+        <select data-boc="c-grpf"><option value="">Tous les groupes clients</option><option value="aclasser" ${bo.cgrp === 'aclasser' ? 'selected' : ''}>⚠ Groupe à compléter</option><option value="aucun" ${bo.cgrp === 'aucun' ? 'selected' : ''}>Sans groupe</option>${[...NOMS_GROUPES.keys()].map(c => `<option value="${c}" ${c === bo.cgrp ? 'selected' : ''}>${esc(libelleGroupe(c))}</option>`).join('')}</select>
+        <select data-boc="c-cat"><option value="">Toutes les catégories TCI</option>${cats.map(c => `<option ${c === bo.ccat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
         <select data-boc="c-archsel">${[['actifs', 'Clients actifs'], ['archives', 'Archivés'], ['tous', 'Actifs + archivés']].map(([k, t]) => `<option value="${k}" ${k === (bo.carch || 'actifs') ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <select data-boc="c-act">${[['', 'Tous'], ['actifs', 'Avec CA'], ['connectes', 'Déjà connectés'], ['sansmail', 'Sans e-mail']].map(([k, t]) => `<option value="${k}" ${k === (bo.cact || '') ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <select data-boc="c-grp-masse" class="adm-masse" title="Classer d'un coup tous les clients affichés">${optionsGroupes('', `Classer les ${l.length.toLocaleString('fr-FR')} clients affichés dans…`)}<option value="-">↺ Revenir au groupe TCI</option></select>
         <button type="button" class="btn btn--sm btn--black" data-bo="c-export">⬇ Exporter la liste</button>
         <button type="button" class="btn btn--sm btn--red" data-bo="c-emails">📣 E-mails pour une campagne</button>
       </div>
       <div class="table-wrap"><table class="table adm-clients">
-        <thead><tr><th>Client</th><th>Groupe</th><th>Identifiant / e-mail</th><th>Dernière connexion</th><th>CA 12 mois · dernière commande</th><th>Objectif annuel</th><th></th></tr></thead>
+        <thead><tr><th>Client</th><th>Groupe client · catégorie TCI</th><th>Identifiant / e-mail</th><th>Dernière connexion</th><th>CA 12 mois · dernière commande</th><th>Objectif annuel</th><th></th></tr></thead>
         <tbody>${l.slice(0, 150).map(c => {
           const obj = +c.objectif_annuel || 0, pct = obj ? Math.min(100, Math.round((+c.ca_12_mois || 0) / obj * 100)) : null;
           return `<tr>
             <td><strong>${esc(c.societe || '')}</strong><small>${esc(c.num_client)}${c.ville ? ' · ' + esc(c.ville) : ''}${c.commercial ? ' · ' + esc(c.commercial) : ''}${c.bloque ? ' · <b class="bo-ko">bloqué</b>' : ''}</small></td>
-            <td><span class="tag">${esc(c.categorie || '—')}</span></td>
+            <td class="adm-grp-td"><select class="adm-in ${GROUPES_COMPLETS.includes(c.groupe) ? '' : 'adm-in--alerte'}" data-boc="c-grp" data-arg="${esc(c.num_client)}">${optionsGroupes(GROUPES_COMPLETS.includes(c.groupe) ? c.groupe : '', c.groupe ? 'À compléter · ' + libelleGroupe(c.groupe) : '— À classer —')}${c.groupe_manuel ? '<option value="">↺ Revenir au groupe TCI</option>' : ''}</select><span class="tag">${esc(c.categorie || '—')}</span></td>
             <td><input type="text" class="adm-in" data-boc="c-ident" data-arg="${esc(c.num_client)}" value="${esc(c.identifiant || '')}" placeholder="identifiant"><input type="email" class="adm-in" data-boc="c-mail" data-arg="${esc(c.num_client)}" value="${esc(c.email || '')}" placeholder="e-mail"></td>
             <td>${c.derniere_connexion ? new Date(c.derniere_connexion).toLocaleDateString('fr-FR') : '<span class="bo-na">jamais</span>'}</td>
             <td><strong>${eur0(+c.ca_12_mois)}</strong><small>${c.nb_commandes} cde${c.nb_commandes > 1 ? 's' : ''} sur 12 mois · ${c.derniere_commande ? 'dernière le ' + new Date(c.derniere_commande).toLocaleDateString('fr-FR') : 'jamais commandé'}${c.nb_commandes_total ? ` · ${c.nb_commandes_total} au total` : ''}</small>${c.archive ? `<span class="tag tag--off">Archivé${c.archive_force === 'archive' ? ' (manuel)' : ''}</span>` : c.archive_force === 'actif' ? '<span class="tag tag--ok">Gardé actif</span>' : ''}</td>
@@ -3227,6 +3269,38 @@
       </table></div>
       ${l.length > 150 ? `<p class="bo-hint">150 premiers affichés sur ${l.length.toLocaleString('fr-FR')} : affinez la recherche, ou exportez la liste complète.</p>` : ''}`;
   }
+  /** Classe des clients dans un groupe du site ('' = revenir au groupe déduit de TCI). */
+  async function classerClients(nums, groupe) {
+    if (!nums.length) return;
+    const { error } = await (await supabaseAdmin()).rpc('admin_groupe_clients', { p_nums: nums, p_groupe: groupe || null });
+    if (error) return toast('Classement impossible : ' + error.message);
+    toast(nums.length > 1 ? `${nums.length} clients classés` : 'Groupe enregistré');
+    chargerClients(true);
+  }
+  /** Options du menu des groupes (groupes complets, regroupés). */
+  const optionsGroupes = (val, vide = '— À classer —') => `<option value="">${vide}</option>` + ARBRE_GROUPES.map(g => g.enfants
+    ? `<optgroup label="${esc(g.nom)}">${GROUPES_COMPLETS.filter(c => c.startsWith(g.code + '.')).map(c => `<option value="${c}" ${c === val ? 'selected' : ''}>${esc(NOMS_GROUPES.get(c).slice(1).join(' · '))}</option>`).join('')}</optgroup>`
+    : `<option value="${g.code}" ${g.code === val ? 'selected' : ''}>${esc(g.nom)}</option>`).join('');
+  /** Tableau de bord des groupes : nombre de clients par groupe (cliquable pour filtrer). */
+  function tableauGroupes() {
+    const tous = (admin.clients || []).filter(c => !c.archive);
+    const n = code => tous.filter(c => dansGroupe(c.groupe, code)).length;
+    const nAclasser = tous.filter(c => c.groupe && !GROUPES_COMPLETS.includes(c.groupe)).length;
+    const bouton = (code, nom, cls = '') => `<button type="button" class="adm-grp ${cls} ${bo.cgrp === code ? 'is-on' : ''}" data-bo="c-grpf" data-arg="${code}"><span>${esc(nom)}</span><b>${n(code).toLocaleString('fr-FR')}</b></button>`;
+    const col = g => `<div class="adm-grp-col"><div class="adm-grp-tete">${bouton(g.code, g.nom, 'adm-grp--tete')}</div>${(g.enfants || []).map(e => `
+      <div class="adm-grp-bloc">${bouton(e.code, e.nom, 'adm-grp--n1')}${(e.enfants || []).map(f => f.enfants
+        ? `<div class="adm-grp-sous">${bouton(f.code, f.nom, 'adm-grp--n2')}<div class="adm-grp-fmt">${f.enfants.map(x => bouton(x.code, x.nom, 'adm-grp--n3')).join('')}</div></div>`
+        : bouton(f.code, f.nom, 'adm-grp--n3')).join('')}</div>`).join('')}</div>`;
+    return `<div class="panel adm-groupes">
+      <div class="adm-groupes__tete"><h2 class="bo-h2">Groupes clients</h2>
+        <p class="bo-hint">Pour classer les clients et choisir quels produits ou groupes de produits ils voient (Catalogue › Produits ou Groupes › « Présenter à »). Les prix restent ceux de la catégorie TCI.
+        Sans classement manuel, le groupe vient de la catégorie TCI (1MGSA → GSA, 2CGSA → GSA Centrale, 5MDST / 6CDST → Discount, 4BOOM → Booom) : à compléter.</p>
+        <div class="adm-grp-ligne">${bo.cgrp ? '<button type="button" class="adm-grp" data-bo="c-grpf" data-arg="">✕ Tous les clients</button>' : ''}<button type="button" class="adm-grp adm-grp--alerte ${bo.cgrp === 'aclasser' ? 'is-on' : ''}" data-bo="c-grpf" data-arg="aclasser"><span>⚠ Groupe à compléter</span><b>${nAclasser.toLocaleString('fr-FR')}</b></button></div>
+      </div>
+      <div class="adm-grp-grille">${ARBRE_GROUPES.map(col).join('')}</div>
+    </div>`;
+  }
+
   async function majCompteClient(num, champ, valeur) {
     const c = (admin.clients || []).find(x => x.num_client === num); if (!c) return;
     c[champ] = valeur;
@@ -3239,11 +3313,11 @@
     const l = clientsFiltres();
     if (emailsSeulement) {
       const avec = l.filter(c => c.email);
-      return exporterExcel(`campagne-clients-${dateFichier()}.xlsx`, [{ nom: 'Destinataires', titre: 'Campagne clients', lignes: [['E-mail', 'Société', 'Code client', 'Groupe', 'Commercial', 'Accepte les notifications'], ...avec.map(c => [c.email, c.societe, c.num_client, c.categorie, c.commercial || '', c.push_accepte ? 'oui' : 'non'])], largeurs: [32, 32, 12, 10, 16, 12] }]);
+      return exporterExcel(`campagne-clients-${dateFichier()}.xlsx`, [{ nom: 'Destinataires', titre: 'Campagne clients', lignes: [['E-mail', 'Société', 'Code client', 'Groupe client', 'Catégorie TCI', 'Commercial', 'Accepte les notifications'], ...avec.map(c => [c.email, c.societe, c.num_client, c.groupe ? libelleGroupe(c.groupe) : '', c.categorie, c.commercial || '', c.push_accepte ? 'oui' : 'non'])], largeurs: [32, 32, 12, 30, 10, 16, 12] }]);
     }
-    exporterExcel(`clients-jonas-${dateFichier()}.xlsx`, [{ nom: 'Clients', titre: 'Listing clients', lignes: [['Code client', 'Société', 'Groupe (catégorie)', 'Ville', 'Commercial', 'Identifiant', 'E-mail', 'Dernière connexion', 'CA 12 mois (€ HT)', 'Nb commandes', 'Dernière commande', 'Objectif annuel (€)', 'Atteinte (%)', 'Bloqué', 'Archivé'],
-      ...l.map(c => [c.num_client, c.societe, c.categorie, c.ville || '', c.commercial || '', c.identifiant || '', c.email || '', c.derniere_connexion ? new Date(c.derniere_connexion).toLocaleDateString('fr-FR') : '',
-        +c.ca_12_mois || 0, +c.nb_commandes || 0, c.derniere_commande || '', c.objectif_annuel ?? '', c.objectif_annuel ? Math.round((+c.ca_12_mois || 0) / c.objectif_annuel * 100) : '', c.bloque ? 'oui' : '', c.archive ? 'oui' : ''])], largeurs: [12, 32, 10, 18, 16, 14, 30, 12, 12, 9, 12, 12, 9, 7, 8] }]);
+    exporterExcel(`clients-jonas-${dateFichier()}.xlsx`, [{ nom: 'Clients', titre: 'Listing clients', lignes: [['Code client', 'Société', 'Groupe client', 'Catégorie TCI', 'Ville', 'Commercial', 'Identifiant', 'E-mail', 'Dernière connexion', 'CA 12 mois (€ HT)', 'Nb commandes', 'Dernière commande', 'Objectif annuel (€)', 'Atteinte (%)', 'Bloqué', 'Archivé'],
+      ...l.map(c => [c.num_client, c.societe, c.groupe ? libelleGroupe(c.groupe) : '', c.categorie, c.ville || '', c.commercial || '', c.identifiant || '', c.email || '', c.derniere_connexion ? new Date(c.derniere_connexion).toLocaleDateString('fr-FR') : '',
+        +c.ca_12_mois || 0, +c.nb_commandes || 0, c.derniere_commande || '', c.objectif_annuel ?? '', c.objectif_annuel ? Math.round((+c.ca_12_mois || 0) / c.objectif_annuel * 100) : '', c.bloque ? 'oui' : '', c.archive ? 'oui' : ''])], largeurs: [12, 32, 30, 10, 18, 16, 14, 30, 12, 12, 9, 12, 12, 9, 7, 8] }]);
   }
   async function exporterReferencement(num) {
     const c = (admin.clients || []).find(x => x.num_client === num);
@@ -3945,6 +4019,10 @@
             ${pres.categoriesClients.map(k => `<button type="button" class="btn btn--sm btn--outline" data-bo="apercu" data-arg="cat:${esc(k)}">Catégorie ${esc(k)}</button>`).join('')}
           </div>
           <div class="bo-new">
+            <select id="bo-apercu-groupe">${optionsGroupes('', 'Choisir un groupe client…')}</select>
+            <button type="button" class="btn btn--sm btn--black" data-bo="apercu" data-arg="groupe">Voir comme ce groupe</button>
+          </div>
+          <div class="bo-new">
             <input type="text" id="bo-apercu-client" placeholder="N° de client">
             <button type="button" class="btn btn--sm btn--black" data-bo="apercu" data-arg="client">Voir comme ce client</button>
           </div>
@@ -4283,6 +4361,7 @@
       }
       case 'c-export': exporterClients(); return;
       case 'c-arch': bo.carch = arg; rendreAdmin(); return;
+      case 'c-grpf': bo.cgrp = bo.cgrp === arg ? '' : arg; rendreAdmin(); return;
       case 'c-archiver': {
         const [num, choix] = arg.split(':');
         supabaseAdmin().then(sb => sb.rpc('admin_archiver_client', { p_num_client: num, p_choix: choix })).then(({ error }) => {
@@ -4370,10 +4449,15 @@
         if (arg === 'client') {
           const n = $('#bo-apercu-client').value.trim();
           if (!n) return toast('Indiquez un n° de client');
-          clientApercu = { ...data.client, numClient: n, categorie: null, libelle: 'client n° ' + n };
+          const fiche = (admin.clients || []).find(c => c.num_client === n);
+          clientApercu = { ...data.client, numClient: n, categorie: fiche?.categorie || null, groupe: fiche?.groupe || null, libelle: 'client n° ' + n };
+        } else if (arg === 'groupe') {
+          const g = $('#bo-apercu-groupe').value;
+          if (!g) return toast('Choisissez un groupe client');
+          clientApercu = { ...data.client, numClient: null, categorie: null, groupe: g, libelle: 'groupe ' + libelleGroupe(g) };
         } else {
           const cat = arg.slice(4);
-          clientApercu = { ...data.client, categorie: cat, numClient: null, libelle: 'catégorie ' + cat };
+          clientApercu = { ...data.client, categorie: cat, numClient: null, groupe: null, libelle: 'catégorie ' + cat };
         }
         appliquerReglages(); majApercu(); location.hash = '#/';
         appliquerHistorique(clientApercu.numClient).then(() => router());
@@ -5305,6 +5389,14 @@
         const v = vis();
         v.categories = el.checked ? [...new Set([...(v.categories || []), el.value])] : (v.categories || []).filter(c => c !== el.value); break;
       }
+      case 'vis-grp': {
+        const v = vis();
+        v.groupes = el.checked ? [...new Set([...(v.groupes || []), el.value])].filter(x => x === el.value || !x.startsWith(el.value + '.')) : (v.groupes || []).filter(c => c !== el.value); break;
+      }
+      case 'bl-grp': {
+        const c = cible(); const b = (c.bloques = c.bloques || { categories: [], clients: [] });
+        b.groupes = el.checked ? [...new Set([...(b.groupes || []), el.value])].filter(x => x === el.value || !x.startsWith(el.value + '.')) : (b.groupes || []).filter(x => x !== el.value); break;
+      }
       case 'vis-clients': vis().clients = el.value.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean); break;
       case 'bl-cat': {
         const c = cible(); const b = (c.bloques = c.bloques || { categories: [], clients: [] });
@@ -5442,6 +5534,14 @@
       }
       case 'contact-xl': pres.contactExcel = { ...(pres.contactExcel || {}), [arg]: el.value.trim() }; break;
       case 'c-q': bo.cq = el.value; rendreAdmin(); return;
+      case 'c-grpf': bo.cgrp = el.value; rendreAdmin(); return;
+      case 'c-grp': classerClients([arg], el.value); return;
+      case 'c-grp-masse': {
+        if (!el.value) return;
+        const l = clientsFiltres();
+        if (!confirm(el.value === '-' ? `Remettre les ${l.length} clients affichés dans le groupe déduit de leur catégorie TCI ?` : `Classer les ${l.length} clients affichés dans « ${libelleGroupe(el.value)} » ?`)) { el.value = ''; return; }
+        classerClients(l.map(c => c.num_client), el.value === '-' ? '' : el.value); return;
+      }
       case 'c-cat': bo.ccat = el.value; rendreAdmin(); return;
       case 'c-act': bo.cact = el.value; rendreAdmin(); return;
       case 'c-archsel': bo.carch = el.value; rendreAdmin(); return;
