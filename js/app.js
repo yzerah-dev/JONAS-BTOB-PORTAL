@@ -5656,11 +5656,12 @@
               : '<small>Déposez l\'export de ventes de votre caisse (CSV ou Excel : code-barres ou référence, quantité, date). Nous en tirons votre rythme de vente, votre forecast et les quantités à recommander.</small>'}
           </div>
           <div class="caisse__act">
+            <button type="button" class="btn btn--black pil-btn-caisse" id="caisse-ouvrir">${connexionCaisse() ? '✓ Caisse connectée · réglages' : '🔌 Connecter ma caisse'}</button>
             <label class="btn btn--red bo-file">⬆ Déposer un export de caisse<input type="file" accept=".csv,.txt,.xlsx,.xls" multiple id="caisse-file"></label>
             ${vendusNonSuivis.length ? `<button type="button" class="btn btn--black" id="caisse-suivre">+ Suivre les ${vendusNonSuivis.length} produits vendus</button>` : ''}
             ${cs.fin ? '<button type="button" class="bo-link" id="caisse-vider">Effacer les ventes</button>' : ''}
           </div>
-          <details class="caisse__auto"><summary>🔌 Connecter ma caisse : je donne ma clé API, mes ventes arrivent toutes seules</summary>
+          <details class="caisse__auto" id="caisse-auto"><summary>🔌 Connecter ma caisse : je donne ma clé API, mes ventes arrivent toutes seules</summary>
             ${connexionCaisse() ? `<p class="caisse__ok">✓ ${esc(LOGICIELS_CAISSE[connexionCaisse().logiciel] || connexionCaisse().logiciel)} : ${esc(connexionCaisse().message)}</p>` : ''}
             <form class="caisse__form" id="caisse-cle">
               <label>Mon logiciel de caisse
@@ -5791,6 +5792,9 @@
       if (!e.target.closest('[data-pil-retirer]')) return;
       delete pil.refs[e.target.closest('[data-ref]').dataset.ref]; sauverPilotage(); pagePilotage();
     });
+    const ouvrirCaisse = () => { const d = $('#caisse-auto'); if (!d) return; d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => d.querySelector('select, input')?.focus({ preventScroll: true }), 400); };
+    $('#caisse-ouvrir')?.addEventListener('click', ouvrirCaisse);
+    if (/^#\/pilotage\/caisse/.test(location.hash)) setTimeout(ouvrirCaisse, 150);
     $('#caisse-file').addEventListener('change', async e => {
       const fichiers = [...e.target.files]; if (!fichiers.length) return;
       let bilan = { ok: 0, total: 0, inconnus: [] };
@@ -7663,7 +7667,8 @@
               </ul>
               <div class="pil-hero__cta">
                 <a href="#/pilotage" class="btn pil-hero__btn">Piloter mon activité →</a>
-                <span class="pil-hero__mini">2 minutes pour démarrer · sans engagement</span>
+                <a href="#/pilotage/caisse" class="btn pil-hero__caisse">${connexionCaisse() ? '✓ Ma caisse est connectée' : '🔌 Connecter ma caisse'}</a>
+                <span class="pil-hero__mini">2 minutes pour démarrer · sans engagement · ventes de votre caisse reprises automatiquement</span>
               </div>
             </div>
             <a href="#/pilotage" class="pil-hero__ecran" aria-label="Ouvrir mon tableau de bord">

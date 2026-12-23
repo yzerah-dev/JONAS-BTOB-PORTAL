@@ -2773,3 +2773,8 @@ body.is-admin .header { border-bottom: 1px solid #ECEAE5; }
 .pil-ecran__notif.n2 { animation-delay: 1.2s; } .pil-ecran__notif.n3 { animation-delay: 2.4s; }
 @keyframes pil-notif { 0% { opacity: 0; transform: translateY(10px); } 8%, 85% { opacity: 1; transform: none; } 95%, 100% { opacity: 0; transform: translateY(-4px); } }
 @media (prefers-reduced-motion: reduce) { .pil-ecran__notif { animation: none; opacity: 1; } .pil-hero__btn { animation: none; } }
+/* Bouton « Connecter ma caisse » */
+.pil-hero__caisse { background: transparent; color: #FFFFFF; font-weight: 800; font-size: 16px; padding: 14px 24px; border-radius: 999px; border: 2px solid rgba(255,255,255,.7); }
+.pil-hero__caisse:hover { background: #FFFFFF; color: #111111; border-color: #FFFFFF; }
+.pil-hero__mini { flex-basis: 100%; }
+.pil-btn-caisse { font-weight: 800; }
