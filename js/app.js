@@ -1701,7 +1701,17 @@
   /** Prix utilisé pour le tri : prix FOB en mode FOB, sinon prix unitaire. */
   const prixTri = p => modeAchat === 'fob' ? p.fob?.prixFob : p.prixUnitaire;
 
+  /* « Par collection » : les produits d'une même gamme se suivent — sous-famille, collection,
+     puis le type de produit (début de la désignation), la marque, et les tailles dans l'ordre (24, 28, 32 cm…). */
+  const gamme = p => normaliser(p.designation || '').replace(/[^a-z ]+/g, ' ').trim().split(/\s+/).filter(m => m.length > 1).slice(0, 2).map(m => m.replace(/(s|x)$/, '')).join(' ');
+  const parCollection = (a, b) =>
+    (a.sousCategorie || '').localeCompare(b.sousCategorie || '', 'fr')
+    || (a.collection || '~').localeCompare(b.collection || '~', 'fr')
+    || gamme(a).localeCompare(gamme(b), 'fr')
+    || (a.marque || '~').localeCompare(b.marque || '~', 'fr')
+    || (a.designation || '').localeCompare(b.designation || '', 'fr', { numeric: true });
   const TRIS = {
+    collection: { libelle: 'Par collection', fn: parCollection },
     pertinence: { libelle: 'Pertinence', fn: null },
     'prix-asc': { libelle: 'Prix croissant', fn: (a, b) => (prixTri(a) ?? Infinity) - (prixTri(b) ?? Infinity) },
     'prix-desc': { libelle: 'Prix décroissant', fn: (a, b) => (prixTri(b) ?? -Infinity) - (prixTri(a) ?? -Infinity) },
@@ -1715,7 +1725,7 @@
    */
   function pageListe(o) {
     let sc = o.sc && o.sousCategories.includes(o.sc) ? o.sc : 'Tout';
-    let tri = 'pertinence';
+    let tri = o.triDefaut || 'collection';
     const PAR_PAGE = 48;
     let limite = PAR_PAGE; // nombre de produits affichés (« Afficher plus »)
 
@@ -1729,7 +1739,7 @@
           <div class="toolbar__right">
             <span class="toolbar__count" id="count"></span>
             <label class="sort"><span class="sr-only">Trier par</span>
-              <select id="sort">${Object.entries(TRIS).map(([k, t]) => `<option value="${k}">${t.libelle}</option>`).join('')}</select>
+              <select id="sort">${Object.entries(TRIS).map(([k, t]) => `<option value="${k}" ${k === tri ? 'selected' : ''}>${t.libelle}</option>`).join('')}</select>
             </label>
           </div>
         </div>
@@ -1873,7 +1883,7 @@
     $('#search-input').value = q;
     pageListe({
       bandeau: bandeauSimple('Recherche', `« ${q} »`),
-      produits: rechercher(q),
+      produits: rechercher(q), triDefaut: 'pertinence',
       sousCategories: [],
       vide: 'Aucun produit ne correspond à votre recherche'
     });
