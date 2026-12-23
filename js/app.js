@@ -3985,6 +3985,10 @@
       case 'tuile': bo.vue = arg; if (el?.dataset.filtre) bo.filtrePrix = el.dataset.filtre; break;
       case 'prix-filtre': bo.filtrePrix = arg; break;
       case 'grilles-suivi-filtre': admin.suiviFiltre = arg; break;
+      case 'fc-importer': importerFichierClient(arg).then(toast, e => { admin.cptRapport = `<p class="ko">✗ Import impossible : ${esc(e.message)}</p>`; rendreAdmin(); }); break;
+      case 'fc-telecharger': lireFichierClient(arg).then(f => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, e => toast('Téléchargement impossible : ' + e.message)); return;
+      case 'fc-supprimer': if (!confirm('Supprimer ce fichier clients stocké ? Les comptes déjà importés restent en place.')) return;
+        supabaseAdmin().then(sb => sb.storage.from(BUCKET_CLIENTS).remove([arg])).then(({ error }) => { toast(error ? 'Suppression impossible : ' + error.message : 'Fichier supprimé'); chargerFichiersClients(); }); return;
       case 'grilles-suivi-maj': chargerSuiviGrilles(true); break;
       case 'liste': bo.vue = 'liste'; bo.liste = arg; break;
       // Photos du produit
@@ -4877,12 +4881,77 @@
      Ex. le Google Sheet « Clients TCI » téléchargé en .xlsx (onglet Clients en premier). */
   function panneauImportComptes() {
     return `<div class="panel">
-      <h2 class="bo-h2">Comptes clients · import des e-mails</h2>
+      <h2 class="bo-h2">Comptes clients · fichiers et import des e-mails</h2>
       <p class="bo-hint">Les clients se connectent avec leur <strong>e-mail</strong>, leur <strong>n° client</strong> ou leur <strong>identifiant</strong> : le lien de connexion part toujours à l'e-mail enregistré ici. Importez un fichier Excel ou CSV avec les colonnes « Code client » (ou N° client), « Email » et, si vous en avez, « Identifiant ». Plusieurs adresses dans une case : la première est retenue. Les codes absents de l'ERP sont ignorés.</p>
       <label class="bo-check mv-import__remplacer"><input type="checkbox" data-boc="cpt-remplacer" ${bo.cptRemplacer ? 'checked' : ''}> <span>Remplacer les e-mails et identifiants déjà enregistrés (sinon seuls les comptes sans e-mail sont complétés)</span></label>
-      <div class="panel__row"><label class="btn btn--sm btn--red file-btn">⬆ Importer les comptes<input type="file" data-bofile="comptes" accept=".xlsx,.xls,.csv,.txt" hidden></label></div>
+      <div class="panel__row">
+        <label class="btn btn--sm btn--red file-btn">⬆ Déposer et importer un fichier clients<input type="file" data-bofile="cpt-stock" accept=".xlsx,.xls,.csv,.txt" hidden></label>
+        <label class="btn btn--sm btn--outline file-btn">Importer sans stocker<input type="file" data-bofile="comptes" accept=".xlsx,.xls,.csv,.txt" hidden></label>
+      </div>
       ${admin.cptRapport ? `<div class="report">${admin.cptRapport}</div>` : ''}
+      ${vueFichiersClients()}
     </div>`;
+  }
+  /* Fichiers clients stockés : Supabase Storage, compartiment privé « fichiers-clients » (administrateurs seulement). */
+  const BUCKET_CLIENTS = 'fichiers-clients';
+  async function chargerFichiersClients() {
+    admin.fichiersClients = { chargement: true };
+    if (!admin.session || apercuSansConnexion()) { admin.fichiersClients = { apercu: true }; return; }
+    try {
+      const sb = await supabaseAdmin();
+      const { data: l, error } = await sb.storage.from(BUCKET_CLIENTS).list('', { limit: 200, sortBy: { column: 'created_at', order: 'desc' } });
+      if (error) throw error;
+      const { data: j } = await sb.from('site_fichiers_clients_imports').select('chemin,importe_le,par').order('importe_le', { ascending: false }).limit(500);
+      const imports = {}; (j || []).forEach(x => { if (!imports[x.chemin]) imports[x.chemin] = x; });
+      admin.fichiersClients = { liste: (l || []).filter(x => x.id), imports };
+    } catch (e) { admin.fichiersClients = { erreur: e.message || String(e) }; }
+    if (location.hash.startsWith('#/admin')) rendreAdmin();
+  }
+  function vueFichiersClients() {
+    if (!admin.fichiersClients) {
+      if (!admin.session || apercuSansConnexion()) admin.fichiersClients = { apercu: true };
+      else { admin.fichiersClients = { chargement: true }; setTimeout(chargerFichiersClients); }
+    }
+    const f = admin.fichiersClients;
+    const tete = '<p class="bo-h3">Fichiers clients stockés</p><p class="bo-hint">Espace privé du site (Supabase), visible uniquement par les administrateurs Jonas. Chaque dépôt est gardé avec sa date : vous pouvez le retélécharger, le réimporter ou le supprimer.</p>';
+    if (f.apercu) return tete + '<p class="bo-hint">Disponible une fois connecté en administrateur.</p>';
+    if (f.chargement) return tete + '<p class="bo-hint">Chargement…</p>';
+    if (f.erreur) return tete + `<p class="ko">✗ ${esc(f.erreur)}</p>`;
+    if (!f.liste.length) return tete + '<p class="bo-hint">Aucun fichier stocké pour l\'instant.</p>';
+    const d = v => v ? new Date(v).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' }) : '—';
+    return tete + `<div class="table-wrap"><table class="table">
+      <thead><tr><th>Fichier</th><th>Déposé le</th><th>Taille</th><th>Dernier import</th><th></th></tr></thead>
+      <tbody>${f.liste.map(x => { const imp = f.imports[x.name]; return `<tr>
+        <td><strong>${esc(x.name.replace(/^\d{4}-\d{2}-\d{2}_\d{4}_/, ''))}</strong></td>
+        <td>${d(x.created_at)}</td>
+        <td>${x.metadata?.size ? fmtNb(Math.round(x.metadata.size / 1024)) + ' Ko' : '—'}</td>
+        <td>${imp ? `${d(imp.importe_le)}${imp.par ? `<br><small>${esc(imp.par)}</small>` : ''}` : '—'}</td>
+        <td style="white-space:nowrap"><button type="button" class="bo-mini bo-mini--txt" data-bo="fc-telecharger" data-arg="${esc(x.name)}">Télécharger</button>
+          <button type="button" class="bo-mini bo-mini--txt" data-bo="fc-importer" data-arg="${esc(x.name)}">Importer</button>
+          <button type="button" class="bo-mini bo-mini--txt" data-bo="fc-supprimer" data-arg="${esc(x.name)}">Supprimer</button></td>
+      </tr>`; }).join('')}</tbody></table></div>`;
+  }
+  async function lireFichierClient(nom) {
+    const sb = await supabaseAdmin();
+    const { data: blob, error } = await sb.storage.from(BUCKET_CLIENTS).download(nom);
+    if (error) throw error;
+    return new File([blob], nom.replace(/^\d{4}-\d{2}-\d{2}_\d{4}_/, ''), { type: blob.type });
+  }
+  async function importerFichierClient(nom) {
+    const msg = await importerComptes(await lireFichierClient(nom));
+    const sb = await supabaseAdmin();
+    await sb.from('site_fichiers_clients_imports').insert({ chemin: nom, par: admin.email || null, rapport: { message: msg } });
+    await chargerFichiersClients();
+    return msg;
+  }
+  async function deposerFichierClient(fichier) {
+    if (!admin.session || apercuSansConnexion()) throw new Error('connectez-vous à l\'admin avec votre compte Google Jonas pour stocker le fichier');
+    const sb = await supabaseAdmin(), t = new Date(), p2 = n => String(n).padStart(2, '0');
+    const propre = fichier.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.\-]+/g, '_');
+    const nom = `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}_${p2(t.getHours())}${p2(t.getMinutes())}_${propre}`;
+    const { error } = await sb.storage.from(BUCKET_CLIENTS).upload(nom, fichier, { contentType: fichier.type || 'application/octet-stream', upsert: false });
+    if (error) throw new Error('stockage impossible : ' + error.message);
+    return importerFichierClient(nom);
   }
   async function importerComptes(fichier) {
     // Tous les onglets qui ont « Code client » + « Email » (ex. Clients TCI : « Clients 2026 » puis « Clients ») ;
@@ -5311,6 +5380,10 @@
         input.value = '';
         try { toast(await importerCif(fichiers[0])); }
         catch (e) { admin.cifRapport = `<p class="ko">✗ Import impossible : ${esc(e.message)}</p>`; toast('Import impossible'); }
+      } else if (input.dataset.bofile === 'cpt-stock') {
+        input.value = '';
+        try { toast(await deposerFichierClient(fichiers[0])); }
+        catch (e) { admin.cptRapport = `<p class="ko">✗ ${esc(e.message)}</p>`; toast('Fichier non traité'); chargerFichiersClients(); }
       } else if (input.dataset.bofile === 'comptes') {
         input.value = '';
         try { toast(await importerComptes(fichiers[0])); }

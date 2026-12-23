@@ -500,3 +500,13 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 -- (fin de la dernière exécution réussie de la tâche), changements avec désignation.
 -- Affichage : Admin › Contrôle des prix › « Grilles tarifaires : suivi quotidien ».
 -- select cron.schedule('surveiller-grilles', '13 6 * * *', $$select public.surveiller_grilles()$$);
+
+-- =========================================================
+-- 34. Fichiers clients stockés (appliqué : migration stockage_fichiers_clients)
+-- =========================================================
+-- Compartiment Storage privé 'fichiers-clients' (20 Mo max, Excel / CSV) :
+-- lecture, dépôt et suppression réservés à est_admin() ; aucun accès anonyme ni client.
+-- Fichiers nommés AAAA-MM-JJ_HHMM_<nom>. Admin › Comptes clients :
+-- « Déposer et importer un fichier clients » (stocke puis importe via admin_importer_comptes),
+-- liste avec Télécharger / Importer / Supprimer.
+-- site_fichiers_clients_imports (chemin, importe_le, par, rapport) : journal des imports (administrateurs).
