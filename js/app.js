@@ -7492,7 +7492,7 @@
     pilotage: { nom: 'Piloter mon activité', titre: 'Piloter mon activité' },
     confiance: { nom: 'Points de confiance' }
   };
-  const ORDRE_ACCUEIL = ['discount', 'nouveautes', 'collections', 'tiktok', 'offres', 'preeng', 'arrivages', 'pret', 'alaune', 'marques', 'pilotage', 'showroom', 'confiance'];
+  const ORDRE_ACCUEIL = ['discount', 'nouveautes', 'collections', 'tiktok', 'offres', 'preeng', 'arrivages', 'pret', 'alaune', 'marques', 'showroom', 'pilotage', 'confiance'];
   const COULEURS_TUILE = { noir: 'Noir', jaune: 'Jaune', rouge: 'Rouge' };
   const accueilDefaut = () => ({
     sections: ORDRE_ACCUEIL.map(id => ({ id, actif: id !== 'alaune' })),
