@@ -2778,3 +2778,6 @@ body.is-admin .header { border-bottom: 1px solid #ECEAE5; }
 .pil-hero__caisse:hover { background: #FFFFFF; color: #111111; border-color: #FFFFFF; }
 .pil-hero__mini { flex-basis: 100%; }
 .pil-btn-caisse { font-weight: 800; }
+/* « Connecter ma caisse » en rouge */
+.pil-hero__caisse, .caisse .pil-btn-caisse, .pil-btn-caisse { background: #E30613; color: #FFFFFF; border: 2px solid #E30613; }
+.pil-hero__caisse:hover, .pil-btn-caisse:hover { background: #C00511; border-color: #C00511; color: #FFFFFF; }
