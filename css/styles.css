@@ -2859,3 +2859,10 @@ body.a-scanner .header__actions { grid-template-columns: 1fr 1fr; }
 @media (min-width: 1024px) { .btn-scan--mobile { display: none !important; } }
 @media (max-width: 1023px) { .header__actions .btn-scan { display: none !important; } body.a-scanner .header__actions { grid-template-columns: 1fr; } }
 @media (max-width: 380px) { .btn-scan--mobile span { display: none; } .btn-scan--mobile { width: 46px; padding: 0; } }
+/* Collections (3e niveau) sous les sous-catégories */
+.chips--collections { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 18px; padding: 12px 14px; background: #F6F6F4; border-radius: 12px; }
+.chips--collections[hidden] { display: none; }
+.chips__label { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #E30613; margin-right: 4px; }
+.chip--col { background: #FFFFFF; }
+.chip--col small { color: #8A8A8A; font-weight: 600; margin-left: 2px; }
+.chip--col[aria-pressed="true"] small { color: inherit; opacity: .75; }

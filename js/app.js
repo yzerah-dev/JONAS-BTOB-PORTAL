@@ -530,6 +530,29 @@
     return familles.find(x => x.nom === nom) || f;
   }
 
+  /* Collections (3e niveau, comme sur l'ancien site Jonas) : dans une sous-famille, la désignation
+     dit à quelle collection appartient l'article. Règles lues dans l'ordre ; la dernière (/./) est le « reste ». */
+  const COLLECTIONS = {
+    'PARFUMERIE': [[/dubai/i, 'Dubai Corner'], [/nabil/i, 'El Nabil'], [/brume/i, 'Brumes'], [/diffuseur|bougie|encens|bakhour|b[âa]tonnets/i, 'Diffuseurs et bougies'],
+      [/d[ée]o(dorant)?\b|anti.?transpirant/i, 'Déodorants'], [/d[ée]sodoris|freshener|huile essentielle|parfum d.int[ée]rieur|senteur/i, 'Désodorisants d\'intérieur'], [/./, 'Parfums']],
+    'ART DE LA TABLE': [[/verre|mug|pichet|carafe|tasse|flute|fl[ûu]te|coupe [àa] (champagne|glace)|gobelet/i, 'Verres, mugs & pichets'],
+      [/couvert|cuill|fourchette|couteau|m[ée]nag[èe]re|baguettes?\b/i, 'Couverts et accessoires'],
+      [/plateau|pr[ée]sentation|saladier|corbeille|coupelle|pr[ée]sentoir|[ée]tag[èe]re [àa] g[âa]teau/i, 'Vaisselle de présentation'],
+      [/assiette|\bbols?\b|plat\b|vaisselle|ramequin/i, 'Vaisselle'], [/./, 'Articles pour le service']],
+    'CONSERVATION': [[/gourde|isotherme|glaci[èe]re|thermos|pique.?nique|lunch ?box|bouteille/i, 'Pique-nique et voyage'],
+      [/film|alu(minium)?\b|sac(hets?)? (cong|zip|fra[îi]cheur)|refermable|papier/i, 'Films & emballages alimentaires'],
+      [/bocal|bocaux|flacon|\bpots?\b|[ée]pice/i, 'Bocaux & flacons'],
+      [/frigo|placard|organis|distributeur|range/i, 'Organisation frigo & placard'], [/./, 'Boîtes de conservation']],
+    'CUISSON': [[/barbecue|bbq|plancha|grill/i, 'Barbecue'], [/po[êe]le|casserole|faitout|marmite|cocotte|wok|sauteuse|couvercle/i, 'Poêles, casseroles & faitouts'],
+      [/moule|plat|tourti|cake|gratin|lèchefrite|l[èe]che.?frite/i, 'Plats & moules de cuisson'], [/./, 'Accessoires de cuisson']],
+    'USTENSILE DE CUISINE': [[/barbecue|bbq/i, 'Barbecue'], [/[ée]gout+oir/i, 'Égouttoirs'], [/passoire|tamis|entonnoir|filtre/i, 'Passoires & filtration'],
+      [/tire.?bouchon|d[ée]capsuleur|th[ée]i[èe]re|infusion|caf[ée]|shaker|gla[çc]on/i, 'Accessoires de boisson'],
+      [/couteau|planche|[ée]plucheur|[ée]conome|r[âa]pe|mandoline|ciseaux|hachoir|aiguis|coupe/i, 'Accessoires de découpe'],
+      [/p[âa]tisserie|rouleau [àa] p|douille|batteur|fouet|balance|moule/i, 'Pâtisserie'],
+      [/pince|spatule|louche|[ée]cumoire|cuill|pelle|fourchette|presse/i, 'Pinces & spatules'], [/./, 'Autres ustensiles']]
+  };
+  const collectionDe = (famille, designation) => (COLLECTIONS[famille] || []).find(([re]) => re.test(designation || ''))?.[1] || null;
+
   function convertirCatalogueErp(cat, kit) {
     const familles = new Map(cat.familles.map(f => [f.id, f]));
     const kitParRef = new Map(kit.produits.filter(p => !p.exemple).map(p => [p.ref, p]));
@@ -548,6 +571,7 @@
         rayon: rayonDeFamille(f),
         sousCategorie: casse(f.nom),
         familleErp: f.nom,
+        collection: collectionDe(f.nom, a.designation),
         ean: a.ean || k.ean || null,
         piecesColis: a.piecesColis ?? k.piecesColis ?? null,
         piecesPalette: a.piecesPalette ?? k.piecesPalette ?? null,
@@ -1709,8 +1733,10 @@
             </label>
           </div>
         </div>
+        <div class="chips chips--collections" id="col-chips" role="group" aria-label="Collections" hidden></div>
         <div id="grid"></div>
       </div>`;
+    let col = o.col || 'Toutes';
 
     const rendre = () => {
       const enFob = modeAchat === 'fob';
@@ -1724,6 +1750,14 @@
         : '';
 
       let liste = duMode.filter(p => sc === 'Tout' || p.sousCategorie === sc);
+
+      // Collections de la sous-famille choisie (3e niveau)
+      const cols = sc === 'Tout' ? [] : [...new Set(liste.map(p => p.collection).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+      if (!cols.includes(col)) col = 'Toutes';
+      $('#col-chips').hidden = cols.length < 2;
+      $('#col-chips').innerHTML = cols.length < 2 ? '' : '<span class="chips__label">Collections</span>' + ['Toutes', ...cols].map(c =>
+        `<button type="button" class="chip chip--col" data-col="${esc(c)}" aria-pressed="${c === col}">${esc(c)} <small>${c === 'Toutes' ? liste.length : liste.filter(p => p.collection === c).length}</small></button>`).join('');
+      if (col !== 'Toutes') liste = liste.filter(p => p.collection === col);
 
       const note = $('#mode-note');
       note.hidden = modeAchat === 'standard';
@@ -1754,6 +1788,14 @@
       const b = e.target.closest('[data-sc]');
       if (!b) return;
       sc = b.dataset.sc;
+      col = 'Toutes';
+      limite = PAR_PAGE;
+      rendre();
+    });
+    $('#col-chips').addEventListener('click', e => {
+      const b = e.target.closest('[data-col]');
+      if (!b) return;
+      col = b.dataset.col;
       limite = PAR_PAGE;
       rendre();
     });
@@ -1794,7 +1836,7 @@
       bandeau,
       produits: produitsDeLOnglet,
       sousCategories: r.sousCategories,
-      sc: params.get('sc'),
+      sc: params.get('sc'), col: params.get('col'),
       vide: 'Ce rayon arrive bientôt'
     });
   }
