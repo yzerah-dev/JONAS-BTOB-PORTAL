@@ -1702,13 +1702,42 @@
   const prixTri = p => modeAchat === 'fob' ? p.fob?.prixFob : p.prixUnitaire;
 
   /* « Par collection » : les produits d'une même gamme se suivent — sous-famille, collection,
-     puis le type de produit (début de la désignation), la marque, et les tailles dans l'ordre (24, 28, 32 cm…). */
+     puis la marque (toute la marque ensemble), le type de produit (début de la désignation), et les tailles dans l'ordre (24, 28, 32 cm…). */
   const gamme = p => normaliser(p.designation || '').replace(/[^a-z ]+/g, ' ').trim().split(/\s+/).filter(m => m.length > 1).slice(0, 2).map(m => m.replace(/(s|x)$/, '')).join(' ');
+  /* Marque d'un produit pour le tri : celle de la fiche, sinon une marque connue citée dans la désignation
+     (« Farine t55 1kg milia », « Mentos 3x38gr mint »), sinon le type de produit. */
+  let marquesTri = null; const groupeCache = new WeakMap();
+  const motsDe = t => normaliser(t || '').replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const MOTS_GENERIQUES = new Set(('ass assortis assorties couleurs couleur env cm mm pcs pieces lot set halal mix original classic noir blanc rouge bleu rose vert jaune gris '
+    + 'chocolat vanille fraise citron menthe inox bambou plastique verre metal bois coton silicone transparent dore argent naturel grand petit mini maxi xl xxl').split(' '));
+  function groupeMarque(p) {
+    if (groupeCache.has(p)) return groupeCache.get(p);
+    if (!marquesTri) {
+      // Marques connues : celles des fiches + les mots qui terminent souvent les désignations (« srp », « milia »…)
+      const fin = new Map(); const premiers = new Set((data.produits || []).map(x => motsDe(x.designation)[0]));
+      for (const x of data.produits || []) {
+        const m = motsDe(x.designation).filter(w => /^[a-z]{3,}$/.test(w)).pop();
+        if (m && !MOTS_GENERIQUES.has(m)) fin.set(m, (fin.get(m) || 0) + 1);
+      }
+      marquesTri = { fiches: new Set((data.produits || []).map(x => motsDe(x.marque).join(' ')).filter(m => m.length > 2)),
+        fins: new Set([...fin].filter(([m, n]) => n >= 3 && !premiers.has(m)).map(([m]) => m)) };
+    }
+    const mots = motsDe(p.designation);
+    let g = motsDe(p.marque).join(' ');
+    // une marque connue citée dans la désignation (« Farine t55 1kg milia »)
+    if (!g) for (let k = 1; k < mots.length && !g; k++) for (const n of [3, 2, 1]) {
+      if (k + n <= mots.length && marquesTri.fiches.has(mots.slice(k, k + n).join(' '))) { g = mots.slice(k, k + n).join(' '); break; }
+    }
+    // sinon un mot qui termine souvent les désignations sans jamais les commencer (« srp », « milia »)
+    if (!g) g = mots.slice(1).find(w => marquesTri.fins.has(w)) || '';
+    g = g || (mots[0] || '').replace(/(s|x)$/, '');
+    groupeCache.set(p, g); return g;
+  }
   const parCollection = (a, b) =>
     (a.sousCategorie || '').localeCompare(b.sousCategorie || '', 'fr')
     || (a.collection || '~').localeCompare(b.collection || '~', 'fr')
+    || groupeMarque(a).localeCompare(groupeMarque(b), 'fr')
     || gamme(a).localeCompare(gamme(b), 'fr')
-    || (a.marque || '~').localeCompare(b.marque || '~', 'fr')
     || (a.designation || '').localeCompare(b.designation || '', 'fr', { numeric: true });
   const TRIS = {
     collection: { libelle: 'Par collection', fn: parCollection },
