@@ -1629,8 +1629,6 @@
         <!-- À la une : les 5 produits mis en avant (admin › Ports & clients) -->
         ${sectionALaUne()}
 
-        <!-- Meilleures ventes -->
-        ${rangeeProduits('Meilleures ventes', 'top-ub', p => ['TOP', 'BEST'].includes(p.badge) || p.flags?.bestSeller || p.flags?.top || (data.selections?.['top-ub'] || []).includes(p.ref))}
 
         <!-- Nos marques -->
         <section class="section">
