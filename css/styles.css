@@ -2700,3 +2700,9 @@ body.is-admin .header { border-bottom: 1px solid #ECEAE5; }
 .showroom-bandeau .btn { justify-self: start; margin-top: 4px; }
 .showroom-bandeau:hover .btn { filter: brightness(1.08); }
 @media (min-width: 860px) { .showroom-bandeau { min-height: 340px; align-items: center; } }
+/* Bandeau showroom : texte et bouton au centre, bouton plus gros */
+.showroom-bandeau { justify-content: center; align-items: center; text-align: center; }
+.showroom-bandeau::before { background: radial-gradient(ellipse at center, rgba(10,10,10,.72) 0%, rgba(10,10,10,.5) 55%, rgba(10,10,10,.28) 100%); }
+.showroom-bandeau__txt { max-width: 680px; justify-items: center; padding: 32px 24px; }
+.showroom-bandeau .btn { justify-self: center; margin-top: 10px; font-size: 18px; padding: 16px 34px; border-radius: 999px; box-shadow: 0 10px 24px -8px rgba(227,6,19,.6); }
+@media (min-width: 860px) { .showroom-bandeau .btn { font-size: 20px; padding: 18px 42px; } }
