@@ -2847,3 +2847,15 @@ body.mega-ouvert::after { content: ""; position: fixed; inset: 0; background: rg
 .rayons-nav .mega-liste li:first-child a { padding-left: 6px; }
 /* Deux fines bandes noires autour du menu des rayons */
 .rayons-nav { border-top: 2px solid #111111; border-bottom: 2px solid #111111; }
+/* Scanner : bouton visible et expliqué à la place de la petite icône dans la recherche */
+.search__scan { display: none !important; }
+.btn-scan { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: #111111; color: #FFFFFF; font-weight: 800; }
+.btn-scan:hover { background: #333333; color: #FFFFFF; }
+.btn-scan svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; flex: none; }
+.btn-scan[hidden] { display: none; }
+body.a-scanner .header__actions { grid-template-columns: 1fr 1fr; }
+@media (min-width: 1024px) { .header__actions { gap: 8px; } .btn-scan span { white-space: nowrap; } }
+.btn-scan--mobile { height: 46px; padding: 0 14px; border-radius: 8px; font-size: 14px; }
+@media (min-width: 1024px) { .btn-scan--mobile { display: none !important; } }
+@media (max-width: 1023px) { .header__actions .btn-scan { display: none !important; } body.a-scanner .header__actions { grid-template-columns: 1fr; } }
+@media (max-width: 380px) { .btn-scan--mobile span { display: none; } .btn-scan--mobile { width: 46px; padding: 0; } }

@@ -6592,7 +6592,16 @@
       navigator.serviceWorker.register('sw.js').catch(() => { /* facultatif */ });
     window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); appli.invite = e; majInviteInstallation(); });
     window.addEventListener('appinstalled', () => { appli.invite = null; toast('Appli Jonas installée'); majInviteInstallation(); });
+    // Bouton « Scanner un code-barres » bien visible à côté de Réassort Express (remplace la petite icône dans la recherche)
+    const actions = $('.header__actions');
+    if (actions && !$('.btn-scan')) actions.insertAdjacentHTML('afterbegin', `<a href="#/scanner" class="btn btn-scan" data-scanner hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>
+      <span>Scanner un code-barres</span></a>`);
+    const icones = $('.header .header__icons');
+    if (icones && !$('.btn-scan--mobile')) icones.insertAdjacentHTML('afterbegin', `<a href="#/scanner" class="btn btn-scan btn-scan--mobile" data-scanner hidden aria-label="Scanner un code-barres">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg><span>Scanner</span></a>`);
     document.querySelectorAll('[data-scanner]').forEach(el => { el.hidden = !scannerDispo(); });
+    document.body.classList.toggle('a-scanner', scannerDispo());
     if (estNatif()) document.body.classList.add('is-natif');
   }
   /** Bouton « Installer l'appli » : Android (invite du navigateur) ou iPhone (mode d'emploi Safari). */
