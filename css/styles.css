@@ -2454,3 +2454,26 @@ body.is-natif { padding-top: env(safe-area-inset-top); }
 .promo-entete.cartouche--noir { --c-fond: #111111; } .promo-entete.cartouche--vert { --c-fond: #0F5132; } .promo-entete.cartouche--bleu { --c-fond: #13254A; }
 .promo-entete.cartouche--jaune { --c-fond: #FFD400; --c-texte: #111111; } .promo-entete.cartouche--rose { --c-fond: #F7C6D3; --c-texte: #3A0D1B; }
 .promo-entete h2 { margin: 8px 0 4px; font-size: 30px; } .promo-entete p { margin: 0 0 6px; } .promo-entete em { font-style: normal; font-weight: 800; opacity: .9; }
+
+/* Offres du moment : un bandeau par offre (tendance ou prix) */
+.promo-home .moment + .moment { margin-top: 28px; }
+.moment__bandeau {
+  --c-fond: #E30613; --c-texte: #FFFFFF;
+  display: grid; gap: 14px; align-items: center; padding: 20px 22px; border-radius: 20px; margin-bottom: 14px;
+  background: var(--c-fond); color: var(--c-texte); position: relative; overflow: hidden;
+}
+.moment__bandeau::after { content: ''; position: absolute; width: 280px; height: 280px; right: -80px; top: -140px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.25), transparent 65%); pointer-events: none; }
+.moment__bandeau--prix { background: repeating-linear-gradient(135deg, var(--c-fond) 0 22px, color-mix(in srgb, var(--c-fond) 88%, #000) 22px 44px); }
+.moment__bandeau.cartouche--noir { --c-fond: #111111; } .moment__bandeau.cartouche--vert { --c-fond: #0F5132; } .moment__bandeau.cartouche--bleu { --c-fond: #13254A; }
+.moment__bandeau.cartouche--jaune { --c-fond: #FFD400; --c-texte: #111111; } .moment__bandeau.cartouche--rose { --c-fond: #FF8FB8; --c-texte: #3A0D1B; }
+@media (min-width: 900px) { .moment__bandeau { grid-template-columns: 1fr auto auto; padding: 22px 30px; } }
+.moment__bandeau h3 { margin: 8px 0 4px; font-size: clamp(26px, 3vw, 38px); line-height: 1.02; letter-spacing: -.02em; font-weight: 900; }
+.moment__bandeau p { margin: 0; font-size: 15px; max-width: 620px; opacity: .92; }
+.moment__pct { margin-top: 6px !important; font-size: 17px !important; } .moment__pct strong { font-size: 1.3em; }
+.moment__cta { background: var(--c-texte); color: var(--c-fond); font-weight: 900; justify-self: start; position: relative; z-index: 1; }
+.cartouche--jaune .promo-home__etiq, .cartouche--rose .promo-home__etiq { background: #111111; color: #FFFFFF; }
+.moment-pastille {
+  position: absolute; top: 10px; right: 10px; z-index: 3; padding: 6px 10px; border-radius: 999px;
+  background: #111111; color: #FFFFFF; font-size: 11px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase;
+  box-shadow: 0 6px 14px rgba(0,0,0,.2); transform: rotate(-4deg);
+}

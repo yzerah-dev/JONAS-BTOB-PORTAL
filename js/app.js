@@ -7375,7 +7375,9 @@
      Supabase : site_promos ; prix_effectif() applique la promo (affichage, panier, commande) ; promos_client().
      ========================================================= */
   const promos = { liste: null, chargement: false };
-  const ETIQUETTES_PROMO = ['Soldes', 'Promo', 'Déstockage', 'Fin de série', 'Black Friday', 'Prix choc'];
+  const ETIQUETTES_PROMO = ['Tendance', 'Phénomène', 'Coup de cœur', 'Nouveauté', 'Exclusivité', 'Best-seller', 'Soldes', 'Promo', 'Déstockage', 'Fin de série', 'Black Friday', 'Prix choc'];
+  const EMOJI_ETIQ = { Tendance: '🔥', 'Phénomène': '⚡', 'Coup de cœur': '❤️', 'Nouveauté': '✨', 'Exclusivité': '💎', 'Best-seller': '🏆' };
+  const etiqAvecEmoji = e => `${EMOJI_ETIQ[e] ? EMOJI_ETIQ[e] + ' ' : ''}${e}`;
   const pctPromo = (avant, apres) => avant > 0 && apres != null && apres < avant ? Math.round((1 - apres / avant) * 100) : 0;
   function promosDemo() {
     const d = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
@@ -7384,16 +7386,21 @@
       const pal = bp ?? Math.round(Math.round(b * 100) * coefPal()) / 100;
       const apres = Math.round(b * (100 - r)) / 100;
       return { ref: p.ref, avant: b, avantPalette: pal, apres, apresPalette: Math.min(apres, Math.round(pal * (100 - r)) / 100) }; });
+    const parNom = r => data.produits.filter(p => r.test(p.designation || '') && p.photo !== false && p.prixUnitaire != null && p.enStock !== false);
+    const sansPrix = liste => liste.map(p => ({ ref: p.ref, avant: p._prixBase ?? p.prixUnitaire, apres: p._prixBase ?? p.prixUnitaire }));
     return [
-      { id: 'demo-soldes', titre: 'Soldes d\'hiver', etiquette: 'Soldes', accroche: 'Jusqu\'à −40 % sur une sélection en stock', couleur: 'rouge', date_fin: d(9), lignes: lignes(ok.slice(20, 32), [40, 30, 25, 20]) },
-      { id: 'demo-destock', titre: 'Déstockage entrepôt', etiquette: 'Déstockage', accroche: 'Quantités limitées : premier arrivé, premier servi', couleur: 'noir', date_fin: d(3), lignes: lignes(ok.slice(40, 48), [35, 50, 30]) }
-    ];
+      { id: 'demo-squishy', titre: 'Le phénomène Squishy', etiquette: 'Phénomène', accroche: 'Le jouet que tous les enfants réclament : ça part en caisse en quelques jours', couleur: 'rose', date_fin: null, lignes: sansPrix(parNom(/squishy/i).slice(0, 8)) },
+      { id: 'demo-jonc', titre: 'Bracelets jonc thaïlandais', etiquette: 'Tendance', accroche: 'Vu partout sur les réseaux : la petite bijouterie qui fait le chiffre', couleur: 'jaune', date_fin: null, lignes: sansPrix(parNom(/jonc/i).slice(0, 8)) },
+      { id: 'demo-soldes', titre: 'Soldes d\'hiver', etiquette: 'Soldes', accroche: 'Jusqu\'à −40 % sur une sélection en stock', couleur: 'rouge', date_fin: d(9), lignes: lignes(ok.slice(20, 28), [40, 30, 25, 20]) }
+    ].filter(o => o.lignes.length);
   }
   /** Applique les prix promo au catalogue (le prix normal est gardé pour le prix barré). */
   function appliquerPromos() {
-    data.produits.forEach(p => { if (p.promo) { p.prixUnitaire = p._prixBase; p.prixPalette = p._prixPalBase; delete p.promo; } });
+    data.produits.forEach(p => { if (p.promo) { p.prixUnitaire = p._prixBase; p.prixPalette = p._prixPalBase; delete p.promo; } delete p.moment; });
     (promos.liste || []).forEach(o => o.lignes.forEach(l => {
-      const p = produitsParRef.get(l.ref); if (!p || p.promo || l.apres == null || !(l.apres < l.avant)) return;
+      const p = produitsParRef.get(l.ref); if (!p) return;
+      if (!p.moment) p.moment = { id: o.id, etiquette: o.etiquette };
+      if (p.promo || l.apres == null || !(l.apres < l.avant)) return;
       p._prixBase = p.prixUnitaire; p._prixPalBase = p.prixPalette;
       p.promo = { id: o.id, etiquette: o.etiquette, fin: o.date_fin, avant: l.avant, avantPalette: l.avantPalette, pct: pctPromo(l.avant, l.apres) };
       p.prixUnitaire = l.apres; if (l.apresPalette != null) p.prixPalette = l.apresPalette;
@@ -7407,28 +7414,41 @@
     appliquerPromos(); majPanier();
     const h = location.hash; if (h === '#/' || h === '' || h === '#' || h.startsWith('#/offres-du-moment')) { const y = scrollY; router(); scrollTo(0, y); }
   }
-  const finPromo = d => { const j = joursRestants(d); return j <= 0 ? 'dernier jour' : j === 1 ? 'se termine demain' : `encore ${j} jours`; };
+  const finPromo = d => { if (!d) return ''; const j = joursRestants(d); return j <= 0 ? 'dernier jour' : j === 1 ? 'se termine demain' : `encore ${j} jours`; };
   /** Pastille « −30 % » sur les photos des fiches. */
-  const pastillePromo = p => p.promo?.pct ? `<span class="promo-pastille" title="${esc(p.promo.etiquette)} jusqu'au ${esc(fmtDateLongue(p.promo.fin))}"><small>${esc(p.promo.etiquette)}</small>−${p.promo.pct} %</span>` : '';
+  const pastillePromo = p => p.promo?.pct ? `<span class="promo-pastille" title="${esc(p.promo.etiquette)}${p.promo.fin ? ` jusqu'au ${esc(fmtDateLongue(p.promo.fin))}` : ''}"><small>${esc(p.promo.etiquette)}</small>−${p.promo.pct} %</span>`
+    : p.moment ? `<span class="moment-pastille">${esc(etiqAvecEmoji(p.moment.etiquette))}</span>` : '';
+  /** Une offre du moment : bandeau à ses couleurs (prix barrés ou simple mise en avant), puis ses produits. */
+  function blocOffreMoment(o, nb = 4) {
+    const ps = o.lignes.map(l => produitsParRef.get(l.ref)).filter(p => p?.moment && visiblePourClient(p));
+    if (!ps.length) return '';
+    const maxPct = Math.max(0, ...ps.map(p => p.promo?.id === o.id ? p.promo.pct : 0));
+    return `<div class="moment">
+        <div class="moment__bandeau cartouche--${esc(o.couleur || 'rouge')} ${maxPct ? 'moment__bandeau--prix' : ''}">
+          <div class="moment__txt">
+            <span class="promo-home__etiq">${esc(etiqAvecEmoji(o.etiquette))}</span>
+            <h3>${esc(o.titre)}</h3>
+            ${o.accroche ? `<p>${esc(o.accroche)}</p>` : ''}
+            ${maxPct && !/%/.test(o.accroche || '') ? `<p class="moment__pct">Jusqu'à <strong>−${maxPct} %</strong></p>` : ''}
+          </div>
+          ${o.date_fin ? `<div class="promo-home__compte" data-fin="${esc(o.date_fin)}">${compteARebours(o.date_fin)}</div>` : ''}
+          <a href="#/offres-du-moment/${encodeURIComponent(o.id)}" class="btn moment__cta">Voir ${ps.length > nb ? `les ${ps.length} produits` : 'la sélection'} ${ICONES.fleche}</a>
+        </div>
+        <div class="rangee__track promo-home__track">${ps.slice(0, nb).map(p => carteMini(p)).join('')}</div>
+      </div>`;
+  }
   function sectionPromos() {
     if (prixMasques() && !apercuClient()) return '';
     if (!promos.liste) { chargerPromos(); return ''; }
-    const o = promos.liste.filter(x => x.lignes.length); if (!o.length) return '';
-    const refs = o.flatMap(x => x.lignes.map(l => l.ref)).filter(r => produitsParRef.get(r)?.promo);
-    const maxPct = Math.max(...data.produits.filter(p => p.promo).map(p => p.promo.pct), 0);
-    const fin = o.map(x => x.date_fin).sort()[0];
+    const blocs = promos.liste.slice(0, 3).map(o => blocOffreMoment(o)).filter(Boolean);
+    if (!blocs.length) return '';
     return `
       <section class="section promo-home">
-        <div class="promo-home__bandeau">
-          <div class="promo-home__txt">
-            <span class="promo-home__etiq">${esc([...new Set(o.map(x => x.etiquette))].join(' · '))}</span>
-            <h2>Offres du moment</h2>
-            <p>${maxPct ? `Jusqu'à <strong>−${maxPct} %</strong> · ` : ''}prix barrés valables ${esc(finPromo(fin))}</p>
-          </div>
-          <div class="promo-home__compte" data-fin="${esc(fin)}">${compteARebours(fin)}</div>
-          <a href="#/offres-du-moment" class="btn promo-home__cta">Voir toutes les offres ${ICONES.fleche}</a>
+        <div class="section__row">
+          <h2 class="section__title">Offres du moment</h2>
+          <a href="#/offres-du-moment" class="rangee__voir">Tout voir ${ICONES.fleche}</a>
         </div>
-        <div class="rangee__track promo-home__track">${refs.slice(0, 8).map(r => carteMini(produitsParRef.get(r))).join('')}</div>
+        ${blocs.join('')}
       </section>`;
   }
   function compteARebours(d) {
@@ -7443,18 +7463,18 @@
     const choix = o.find(x => String(x.id) === id);
     const montrees = choix ? [choix] : o;
     app.innerHTML = `<div class="container">
-      ${bandeauSimple('Prix barrés · durée limitée', 'Offres du moment', 'rouge')}
+      ${bandeauSimple('Tendances, coups de cœur et bons plans', 'Offres du moment', 'rouge')}
       ${o.length > 1 ? `<div class="chips"><a class="chip" href="#/offres-du-moment" aria-pressed="${!choix}">Toutes</a>${o.map(x => `<a class="chip" href="#/offres-du-moment/${encodeURIComponent(x.id)}" aria-pressed="${choix === x}">${esc(x.titre)}</a>`).join('')}</div>` : ''}
       ${montrees.length ? montrees.map(x => {
-        const ps = x.lignes.map(l => produitsParRef.get(l.ref)).filter(p => p?.promo && visiblePourClient(p));
-        return `<div class="promo-entete cartouche--${esc(x.couleur || 'rouge')}"><span class="promo-home__etiq">${esc(x.etiquette)}</span><h2>${esc(x.titre)}</h2>${x.accroche ? `<p>${esc(x.accroche)}</p>` : ''}<em>Jusqu'au ${esc(fmtDateLongue(x.date_fin))} · ${esc(finPromo(x.date_fin))}</em></div>
+        const ps = x.lignes.map(l => produitsParRef.get(l.ref)).filter(p => p?.moment && visiblePourClient(p));
+        return `<div class="promo-entete cartouche--${esc(x.couleur || 'rouge')}"><span class="promo-home__etiq">${esc(etiqAvecEmoji(x.etiquette))}</span><h2>${esc(x.titre)}</h2>${x.accroche ? `<p>${esc(x.accroche)}</p>` : ''}${x.date_fin ? `<em>Jusqu'au ${esc(fmtDateLongue(x.date_fin))} · ${esc(finPromo(x.date_fin))}</em>` : ''}</div>
           <div class="grid">${ps.map(p => carteProduit(p)).join('')}</div>`; }).join('')
         : '<div class="empty"><strong>Pas d\'offre en cours</strong>Revenez bientôt : de nouvelles offres chaque semaine.</div>'}
     </div>`;
   }
 
   /* ---------- Admin : offres du moment ---------- */
-  const promoVide = () => ({ titre: '', etiquette: 'Soldes', accroche: '', couleur: 'rouge', date_debut: new Date().toISOString().slice(0, 10), date_fin: '', groupes: [], lignes: [], statut: 'brouillon' });
+  const promoVide = () => ({ titre: '', etiquette: 'Tendance', accroche: '', couleur: 'rouge', date_debut: new Date().toISOString().slice(0, 10), date_fin: '', groupes: [], lignes: [], statut: 'brouillon' });
   async function chargerPromosAdmin() {
     admin.promosCharge = true;
     if (!admin.session) { admin.promos = []; return rendreAdmin(); }
@@ -7467,14 +7487,14 @@
     return `<div class="fob-admin">
       <div class="panel">
         <h2 class="bo-h2">${o.id ? 'Offre du moment' : 'Nouvelle offre du moment'} ${o.id ? `<small class="tag">${{ brouillon: 'Brouillon', active: 'Active', close: 'Close' }[o.statut]}</small>` : ''}</h2>
-        <p class="bo-hint">Soldes, promos, déstockage… Pendant la période, le prix promo remplace le prix du groupe <strong>partout</strong> : fiches (prix barré et pastille −%), panier et commande. À la fin, le prix normal revient tout seul. Remise en % (colis et palette), ou prix pièce HT fixe pour le colis.</p>
+        <p class="bo-hint">Deux usages : <strong>mettre en avant</strong> un produit du moment (Squishy, joncs thaïlandais… : étiquette « 🔥 Tendance » sur les fiches, sans toucher au prix), ou <strong>baisser le prix</strong> (soldes, déstockage : remise en % ou prix fixe → prix barré et pastille −% partout, panier et commande compris). Laissez la remise vide pour une simple mise en avant. Sans date de fin, l'offre reste jusqu'à ce que vous la passiez en « Close ».</p>
         <div class="bo-grid2">
           <label class="bo-field bo-field--large">Titre<input type="text" data-boc="pr" data-arg="titre" value="${esc(o.titre)}" placeholder="ex. Soldes d'hiver"></label>
           <label class="bo-field">Étiquette<select data-boc="pr" data-arg="etiquette">${ETIQUETTES_PROMO.map(e => `<option ${o.etiquette === e ? 'selected' : ''}>${e}</option>`).join('')}</select></label>
           <label class="bo-field">Couleur<select data-boc="pr" data-arg="couleur">${Object.entries(COULEURS_PREENG).map(([k, v]) => `<option value="${k}" ${o.couleur === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
           <label class="bo-field bo-field--large">Accroche<input type="text" data-boc="pr" data-arg="accroche" value="${esc(o.accroche || '')}" placeholder="ex. Jusqu'à −40 % sur une sélection en stock"></label>
           <label class="bo-field">Du<input type="date" data-boc="pr" data-arg="date_debut" value="${esc(o.date_debut || '')}"></label>
-          <label class="bo-field">Au (inclus)<input type="date" data-boc="pr" data-arg="date_fin" value="${esc(o.date_fin || '')}"></label>
+          <label class="bo-field">Au (inclus) <small>(facultatif)</small><input type="date" data-boc="pr" data-arg="date_fin" value="${esc(o.date_fin || '')}"></label>
           <label class="bo-field">État<select data-boc="pr" data-arg="statut">${[['brouillon', 'Brouillon (invisible)'], ['active', 'Active pendant la période'], ['close', 'Close']].map(([k, v]) => `<option value="${k}" ${o.statut === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         </div>
         <p class="bo-h3">Groupes de clients <small>(aucun coché = tous)</small></p>
@@ -7484,7 +7504,7 @@
         <div class="offre-admin__lignes">${o.lignes.map((l, i) => { const p = produitsParRef.get(l.ref); const b = base(p);
           const apres = l.prix ? +l.prix : b != null && l.remise ? Math.round(b * (100 - l.remise)) / 100 : null; return `
           <div class="offre-admin__ligne"><img src="${esc(photoRef(l.ref))}" alt=""><span><strong>${esc(p?.designation || l.ref)}</strong><small>Réf. ${esc(l.ref)}${b != null ? ` · prix colis ${prixPce(b)}${apres != null ? ` → <b>${prixPce(apres)}</b>` : ''}` : ''}</small></span>
-            <label>Remise %<input type="number" min="0" max="90" data-boc="pr-remise" data-arg="${i}" value="${l.remise ?? ''}"></label>
+            <label>Remise % <small>(facult.)</small><input type="number" min="0" max="90" data-boc="pr-remise" data-arg="${i}" value="${l.remise ?? ''}"></label>
             <label>ou prix pce HT<input type="number" step="0.01" min="0" data-boc="pr-prix" data-arg="${i}" value="${l.prix ?? ''}"></label>
             <button type="button" class="bo-link" data-bo="pr-retirer" data-arg="${i}">Retirer</button></div>`; }).join('')}</div>
         <div class="bo-inline"><input type="text" id="pr-ajout" placeholder="Références ou EAN (séparés par des espaces)" autocomplete="off"><button type="button" class="btn btn--sm btn--outline" data-bo="pr-ajouter">+ Ajouter</button></div>
@@ -7497,7 +7517,7 @@
         <h2 class="bo-h2">Offres du moment</h2>
         ${(admin.promos || []).length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Offre</th><th>Période</th><th>État</th><th></th></tr></thead><tbody>
           ${admin.promos.map(x => `<tr><td><strong>${esc(x.titre)}</strong><br><small>${esc(x.etiquette)} · ${(x.lignes || []).length} produits</small></td>
-            <td><small>${esc(fmtDateLongue(x.date_debut))} → ${esc(fmtDateLongue(x.date_fin))}</small></td><td>${{ brouillon: 'Brouillon', active: 'Active', close: 'Close' }[x.statut]}</td>
+            <td><small>${esc(fmtDateLongue(x.date_debut))} → ${x.date_fin ? esc(fmtDateLongue(x.date_fin)) : 'sans fin'}</small></td><td>${{ brouillon: 'Brouillon', active: 'Active', close: 'Close' }[x.statut]}</td>
             <td><button type="button" class="bo-link" data-bo="pr-ouvrir" data-arg="${esc(x.id)}">Ouvrir</button></td></tr>`).join('')}
         </tbody></table></div>` : `<p class="bo-hint">${admin.session ? 'Aucune offre pour l\'instant.' : 'Connectez-vous à l\'admin pour créer les offres.'}</p>`}
       </div>
@@ -7506,14 +7526,12 @@
   async function enregistrerPromo() {
     const o = bo.promo;
     if (!o.titre.trim()) throw new Error('Donnez un titre à l\'offre');
-    if (!o.date_fin) throw new Error('Indiquez la date de fin');
-    if (o.date_debut && o.date_fin < o.date_debut) throw new Error('La date de fin est avant la date de début');
+    if (o.date_fin && o.date_debut && o.date_fin < o.date_debut) throw new Error('La date de fin est avant la date de début');
     if (!o.lignes.length) throw new Error('Ajoutez au moins un produit');
-    if (o.lignes.some(l => !(+l.remise > 0) && !(+l.prix > 0))) throw new Error('Chaque produit doit avoir une remise ou un prix');
     if (!admin.session) throw new Error('Connectez-vous à l\'admin pour enregistrer');
     const sb = await supabaseAdmin();
     const ligne = { titre: o.titre.trim(), etiquette: o.etiquette, accroche: o.accroche || null, couleur: o.couleur, date_debut: o.date_debut || new Date().toISOString().slice(0, 10),
-      date_fin: o.date_fin, groupes: o.groupes, lignes: o.lignes.map(l => ({ ref: l.ref, remise: +l.remise || null, prix: +l.prix || null })), statut: o.statut, maj_le: new Date().toISOString(), par: admin.email || null };
+      date_fin: o.date_fin || null, groupes: o.groupes, lignes: o.lignes.map(l => ({ ref: l.ref, remise: +l.remise || null, prix: +l.prix || null })), statut: o.statut, maj_le: new Date().toISOString(), par: admin.email || null };
     const { data: d, error } = o.id ? await sb.from('site_promos').update(ligne).eq('id', o.id).select().single() : await sb.from('site_promos').insert(ligne).select().single();
     if (error) throw new Error(error.message);
     bo.promo = { ...promoVide(), ...d }; promos.liste = null;
