@@ -999,6 +999,11 @@
     $('#drawer-note').hidden = !aConfirmer;
     $('#drawer-note').textContent = `+ ${aConfirmer} ligne${aConfirmer > 1 ? 's' : ''} au prix à confirmer par votre commercial`;
 
+    // Petites fiches de l'accueil : compteurs + Colis / + Palette
+    document.querySelectorAll(ref ? `.mini__achat [data-ref="${CSS.escape(ref)}"]` : '.mini__achat [data-ref]').forEach(b => {
+      const n = panier.get(b.dataset.ref + '|' + b.dataset.type) || 0, l = b.querySelector('.mini__btn-l');
+      if (l) l.innerHTML = (b.dataset.type === 'palette' ? '+ Palette' : '+ Colis') + (n ? ` <em>${n}</em>` : '');
+    });
     // Sélecteurs des cartes visibles
     const refs = ref ? [ref] : [...produitsParRef.keys()];
     refs.forEach(r => {
@@ -1392,8 +1397,21 @@
         <p class="mini__prix">${prixPce(p.prixUnitaire)}</p>
         ${arrivage ? ligneArrivage(p, true) : ''}
         <p class="mini__colis">Colis de ${pieces(p.piecesColis)} pcs${m != null && m > 0 && margeVisible() ? ` <span class="marge">Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</span>` : ''}</p>
-        ${prixMasques() ? '' : `<button type="button" class="btn btn--red btn--sm mini__add" data-step="1" data-ref="${esc(p.ref)}" data-type="colis" ${ok ? '' : 'disabled'}>+ ${pasLibelle(p)}</button>`}
+        ${prixMasques() ? '' : boutonsMini(p, ok)}
       </article>`;
+  }
+  /** Deux boutons sur les petites fiches : + Colis et + Palette (avec les pièces ajoutées et ce qui est déjà au panier). */
+  function boutonsMini(p, okColis) {
+    const okPal = !!p.piecesPalette && peutAjouter(p, 'palette');
+    const nC = panier.get(p.ref + '|colis') || 0, nP = panier.get(p.ref + '|palette') || 0;
+    const pp = p.piecesPalette ? prixPalette(p) : null;
+    return `<div class="mini__achat">
+        <button type="button" class="mini__btn mini__btn--colis" data-step="1" data-ref="${esc(p.ref)}" data-type="colis" ${okColis ? '' : 'disabled'}>
+          <span class="mini__btn-l">+ Colis${nC ? ` <em>${nC}</em>` : ''}</span><span class="mini__btn-s">${pasLibelle(p)}</span></button>
+        <button type="button" class="mini__btn mini__btn--palette" data-step="1" data-ref="${esc(p.ref)}" data-type="palette" ${okPal ? '' : 'disabled'}
+          ${okPal ? '' : 'title="Pas de vente à la palette pour ce produit"'}>
+          <span class="mini__btn-l">+ Palette${nP ? ` <em>${nP}</em>` : ''}</span><span class="mini__btn-s">${p.piecesPalette ? `${pieces(p.piecesPalette)} pcs${pp != null ? ` · ${prix(pp)}` : ''}` : 'n.c.'}</span></button>
+      </div>`;
   }
 
   /** Rangée horizontale de produits (photo d'abord, en stock, visibles pour le client). */

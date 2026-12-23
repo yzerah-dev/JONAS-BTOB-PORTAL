@@ -2259,3 +2259,21 @@ body.is-natif { padding-top: env(safe-area-inset-top); }
   .discount-band__chapo { text-align: right; padding-bottom: 14px; }
   .discount-band .tiles { gap: 20px; }
 }
+
+/* Petites fiches : deux boutons + Colis / + Palette */
+.mini__achat { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 6px; margin-top: auto; padding-top: 6px; }
+.mini__achat > * { min-width: 0; }
+.mini__btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  min-height: 46px; padding: 5px 4px; border-radius: 8px; border: 0; cursor: pointer; font: inherit; line-height: 1.1; text-align: center;
+  transition: filter .15s, transform .1s;
+}
+.mini__btn:active { transform: scale(.97); }
+.mini__btn:hover:not(:disabled) { filter: brightness(1.08); }
+.mini__btn--colis { background: var(--rouge); color: #FFFFFF; }
+.mini__btn--palette { background: var(--noir); color: #FFFFFF; }
+.mini__btn:disabled { background: #ECECEC; color: #9A9A9A; cursor: not-allowed; }
+.mini__btn-l { font-weight: 900; font-size: 13px; white-space: nowrap; }
+.mini__btn-l em { font-style: normal; display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 2px; border-radius: 9px; background: #FFFFFF; color: var(--noir); font-size: 11px; line-height: 18px; }
+.mini__btn-s { font-size: 10.5px; font-weight: 600; opacity: .85; max-width: 100%; overflow-wrap: anywhere; }
+.rangee--4 .mini__btn { min-height: 52px; } .rangee--4 .mini__btn-l { font-size: 15px; } .rangee--4 .mini__btn-s { font-size: 12px; }
