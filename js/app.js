@@ -1565,8 +1565,12 @@
 
         <!-- Les 3 points de la stratégie, juste après le bandeau -->
         <!-- 1. Le discount du quotidien -->
-        <section class="section">
-          <h2 class="section__title">Le discount du quotidien</h2>
+        <section class="section discount-band">
+          <div class="discount-band__tete">
+            <span class="discount-band__pastille">Notre promesse</span>
+            <h2 class="discount-band__titre">Le discount <span>du quotidien</span></h2>
+            <p class="discount-band__chapo">Leader du discount depuis 1980 : des prix bas toute l'année, des nouveautés chaque semaine et les meilleures rotations du marché.</p>
+          </div>
           <div class="tiles">
             ${Object.entries(SELECTIONS).map(([id, s]) => `
               <a href="#/selection/${id}" class="tile tile--${s.couleur}" style="background-image:url('${s.image}')">
