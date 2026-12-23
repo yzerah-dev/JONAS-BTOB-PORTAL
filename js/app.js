@@ -1567,8 +1567,8 @@
         <!-- 1. Le discount du quotidien -->
         <section class="section discount-band">
           <div class="discount-band__tete">
-            <span class="discount-band__pastille">Notre promesse</span>
-            <h2 class="discount-band__titre">Le discount <span>du quotidien</span></h2>
+            <div><span class="discount-band__pastille">Notre promesse</span>
+            <h2 class="discount-band__titre">Le discount <span>du quotidien</span></h2></div>
             <p class="discount-band__chapo">Leader du discount depuis 1980 : des prix bas toute l'année, des nouveautés chaque semaine et les meilleures rotations du marché.</p>
           </div>
           <div class="tiles">

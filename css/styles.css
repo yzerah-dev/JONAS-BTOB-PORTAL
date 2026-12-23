@@ -2239,27 +2239,23 @@ body.is-natif { padding-top: env(safe-area-inset-top); }
 .rangee--4 .mini { padding: 16px; }
 @media (min-width: 1024px) { .rangee--4 .mini__name { font-size: 17px; } .rangee--4 .mini__photo { aspect-ratio: 4 / 3; } }
 
-/* Accueil : « Le discount du quotidien » en bandeau noir pleine largeur, mis en avant */
+/* Accueil : « Le discount du quotidien » mis en avant sur fond clair, pleine largeur */
 .discount-band {
   width: 100vw; margin-left: calc(50% - 50vw); margin-top: 0;
-  background: #111111; color: #FFFFFF; padding: 36px var(--gutter) 40px;
-  position: relative; overflow: hidden;
+  background: #F5F3EE; padding: 32px var(--gutter) 36px;
 }
-.discount-band::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: linear-gradient(90deg, var(--rouge) 0 33.3%, var(--jaune) 33.3% 66.6%, #FFFFFF 66.6%); }
 .discount-band > * { max-width: calc(var(--container) - 2 * var(--gutter)); margin-left: auto; margin-right: auto; }
-.discount-band__tete { margin-bottom: 22px; }
-.discount-band__pastille { display: inline-block; background: var(--rouge); color: #FFFFFF; font-weight: 900; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; padding: 6px 12px; border-radius: 6px; }
-.discount-band__titre { color: #FFFFFF; text-transform: uppercase; font-size: clamp(34px, 8vw, 84px); line-height: .95; letter-spacing: -.01em; margin: 14px 0 12px; }
-.discount-band__titre span { color: var(--jaune); display: block; }
-.discount-band__chapo { color: rgba(255,255,255,.8); font-size: 16px; line-height: 1.45; max-width: 640px; margin: 0; }
+.discount-band__tete { margin-bottom: 20px; }
+.discount-band__pastille { display: inline-block; background: var(--rouge); color: #FFFFFF; font-weight: 900; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; padding: 5px 10px; border-radius: 5px; }
+.discount-band__titre { font-size: clamp(26px, 3.4vw, 40px); line-height: 1.05; margin: 10px 0 8px; }
+.discount-band__titre span { color: var(--rouge); }
+.discount-band__titre::after { content: ''; display: block; width: 56px; height: 4px; border-radius: 2px; background: var(--rouge); margin-top: 10px; }
+.discount-band__chapo { color: var(--gris-texte, #5F6368); font-size: 15px; line-height: 1.45; max-width: 620px; margin: 0; }
 .discount-band .tiles { gap: 16px; }
-.discount-band .tile { box-shadow: 0 18px 40px rgba(0,0,0,.35); }
-.discount-band .tile--noir { box-shadow: inset 0 0 0 2px rgba(255,255,255,.85), 0 18px 40px rgba(0,0,0,.35); }
-.discount-band .tile__btn { font-weight: 900; }
-@media (min-width: 720px) { .discount-band { padding: 56px var(--gutter) 64px; } .discount-band__chapo { font-size: 18px; } }
+.discount-band .tile { box-shadow: 0 10px 24px rgba(17,17,17,.10); }
+@media (min-width: 720px) { .discount-band { padding: 44px var(--gutter) 48px; } .discount-band__chapo { font-size: 16px; } }
 @media (min-width: 1024px) {
-  .discount-band__tete { display: grid; grid-template-columns: auto 1fr; align-items: end; column-gap: 48px; margin-bottom: 32px; }
-  .discount-band__pastille { grid-column: 1 / -1; justify-self: start; }
-  .discount-band__chapo { padding-bottom: 10px; }
-  .discount-band .tiles { gap: 22px; }
+  .discount-band__tete { display: flex; align-items: flex-end; justify-content: space-between; gap: 40px; margin-bottom: 26px; }
+  .discount-band__chapo { text-align: right; padding-bottom: 14px; }
+  .discount-band .tiles { gap: 20px; }
 }
