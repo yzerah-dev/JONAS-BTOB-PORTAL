@@ -510,3 +510,14 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 -- « Déposer et importer un fichier clients » (stocke puis importe via admin_importer_comptes),
 -- liste avec Télécharger / Importer / Supprimer.
 -- site_fichiers_clients_imports (chemin, importe_le, par, rapport) : journal des imports (administrateurs).
+
+-- =========================================================
+-- 35. Collections en pré-engagement (migration « preengagement_collections »)
+--   site_preengagements : collections (titre, accroche, couleur, date_limite, livraison, objectif_colis,
+--                         groupes [vide = tous], lignes [{ref, prix pièce HT facultatif, min colis}], statut brouillon/ouvert/clos)
+--   site_engagements    : un engagement par client et par collection (lignes, total_colis, total_ht, commentaire)
+--   RLS : administrateurs seulement (est_admin()) ; les clients passent par les fonctions :
+--   preengagements_client()                         -> collections ouvertes du groupe du client, avec ses prix et son engagement
+--   engager_preengagement(p_id, p_lignes, p_comm)   -> crée / modifie / retire (lignes vides) l'engagement ; minimum et date contrôlés
+--   preeng_prix_ligne(ligne, groupe)                 -> interne : prix spécial, sinon prix colis du groupe (prix_effectif)
+-- =========================================================
