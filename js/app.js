@@ -642,7 +642,7 @@
     return `
       <article class="card ${enRupture(p) && !precommandable(p) && !enModeCif() ? 'is-rupture' : ''}">
         <div class="card__photo">
-          ${enModeCif() ? '<span class="badge badge--PRECO">IMPORT · ASIE</span>' : precommandable(p) ? '<span class="badge badge--PRECO">PRÉCOMMANDE</span>' : enRupture(p) ? '<span class="badge badge--RUPTURE">RUPTURE</span>'
+          ${pastillePromo(p)}${enModeCif() ? '<span class="badge badge--PRECO">IMPORT · ASIE</span>' : precommandable(p) ? '<span class="badge badge--PRECO">PRÉCOMMANDE</span>' : enRupture(p) ? '<span class="badge badge--RUPTURE">RUPTURE</span>'
             : p.badge ? `<span class="badge badge--${esc(p.badge)}">${esc(p.badge)}</span>` : ''}
           <a href="#/produit/${encodeURIComponent(p.ref)}" class="card__link" aria-label="Voir la fiche — ${esc(p.designation)}">
             <img src="${esc(photoPrincipale(p))}" alt="${esc(p.designation)}" loading="lazy" width="700" height="700">
@@ -736,8 +736,8 @@
       })}</div>`;
     }
     return `<div class="buy">${ligneAchat({
-      cls: 'colis', titre: 'Colis', qte: qtePces(ICONES.carton, p.piecesColis),
-      prixHtml: `<span class="buy__price">${prixPce(p.prixUnitaire)}</span>`,
+      cls: 'colis', titre: p.promo ? `Colis · ${esc(p.promo.etiquette)}` : 'Colis', qte: qtePces(ICONES.carton, p.piecesColis),
+      prixHtml: p.promo ? `<span class="buy__prix-truck"><s class="buy__barre" title="Prix habituel">${fmtEuro.format(p.promo.avant)}</s><span class="buy__price buy__price--promo">${prixPce(p.prixUnitaire)}</span></span>` : `<span class="buy__price">${prixPce(p.prixUnitaire)}</span>`,
       sous: pastilleMarge(p, p.prixUnitaire) + mentionMinimum(p), sr: `Colis de ${pieces(p.piecesColis)} pièces`, selecteur: stepper(p, 'colis')
     })}${lignePalette}</div>`;
   }
@@ -908,6 +908,7 @@
     // Prix palette saisis pour le groupe du client (sinon remise palette par défaut)
     data.produits.forEach(p => { const pp = compte.prixPalette?.[p.ref]; p.prixPalette = pp != null ? +pp : null; });
     data.prixClient = n;
+    try { if (promos.liste) appliquerPromos(); } catch { /* module promos pas encore initialisé */ }
   }
   /** Site fermé : sans connexion (client reconnu ou équipe Jonas), on ne montre que la connexion et la demande d'adhésion. */
   const accesFerme = () => !['connecte', 'admin'].includes(compte.etat) && !apercuSansConnexion() && !apercuClient();
@@ -1389,12 +1390,12 @@
     return `
       <article class="mini">
         <a href="#/produit/${encodeURIComponent(p.ref)}" class="mini__photo" aria-label="${esc(p.designation)}">
-          ${p.badge ? `<span class="badge badge--${esc(p.badge)}">${esc(p.badge)}</span>` : ''}
+          ${pastillePromo(p)}${p.badge ? `<span class="badge badge--${esc(p.badge)}">${esc(p.badge)}</span>` : ''}
           <img src="${esc(photoPrincipale(p))}" alt="" loading="lazy">
         </a>
         <p class="card__brand">${esc(p.marque || '')}</p>
         <a href="#/produit/${encodeURIComponent(p.ref)}" class="mini__name">${esc(p.designation)}</a>
-        <p class="mini__prix">${prixPce(p.prixUnitaire)}</p>
+        <p class="mini__prix ${p.promo ? 'mini__prix--promo' : ''}">${p.promo && !prixMasques() ? `<s>${fmtEuro.format(p.promo.avant)}</s> ` : ''}${prixPce(p.prixUnitaire)}</p>
         ${arrivage ? ligneArrivage(p, true) : ''}
         <p class="mini__colis">Colis de ${pieces(p.piecesColis)} pcs${m != null && m > 0 && margeVisible() ? ` <span class="marge">Marge ${m.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} %</span>` : ''}</p>
         ${prixMasques() ? '' : boutonsMini(p, ok)}
@@ -1619,6 +1620,9 @@
               </a>`).join('')}
           </div>
         </section>
+
+        <!-- 4. Offres du moment : soldes, promos, déstockage -->
+        ${sectionPromos()}
 
         <!-- 4. Collections en pré-engagement (belles cartouches) -->
         ${sectionPreeng()}
@@ -3473,7 +3477,7 @@
   }
 
   function rendreAdmin() {
-    const vues = { accueil: 'Tableau de bord', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', fob: 'Direct Usine (FOB)', commandes: 'Commandes web', offres: 'Offres par e-mail', preeng: 'Pré-engagement', reglages: 'Ports & clients', apercu: 'Aperçu client' };
+    const vues = { accueil: 'Tableau de bord', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', fob: 'Direct Usine (FOB)', commandes: 'Commandes web', offres: 'Offres par e-mail', promos: 'Offres du moment', preeng: 'Pré-engagement', reglages: 'Ports & clients', apercu: 'Aperçu client' };
     if (['produits', 'prix'].includes(bo.vue)) chargerGrilles();
     let contenu = '';
 
@@ -3757,6 +3761,7 @@
 
     if (bo.vue === 'fob') contenu = vueFobAdmin();
     if (bo.vue === 'offres') { contenu = vueOffresAdmin(); if (!admin.offresChargees) chargerOffresAdmin(); }
+    if (bo.vue === 'promos') { contenu = vuePromosAdmin(); if (!admin.promosCharge) chargerPromosAdmin(); }
     if (bo.vue === 'preeng') { contenu = vuePreengAdmin(); if (!admin.preengCharge) chargerPreengAdmin(); }
     if (bo.vue === 'commandes') { contenu = vueCommandesAdmin(); if (!admin.commandesChargees) chargerCommandesAdmin(); }
 
@@ -4077,6 +4082,17 @@
         if (n) toast(`${n} produit${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''}`); break;
       }
       case 'pe-retirer': bo.preeng.lignes.splice(+arg, 1); break;
+      case 'pr-ajouter': {
+        const vs = ($('#pr-ajout')?.value || '').split(/[\s,;]+/).filter(Boolean); let n = 0;
+        vs.forEach(v => { const p = produitsParRef.get(v) || produitsParRef.get(v.toUpperCase()) || data.produits.find(x => chiffres(x.ean) === chiffres(v) && chiffres(v));
+          if (!p) return toast('Produit introuvable : ' + v); if (bo.promo.lignes.some(l => l.ref === p.ref)) return; bo.promo.lignes.push({ ref: p.ref, remise: null, prix: null }); n++; });
+        if (n) toast(`${n} produit${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''}`); break;
+      }
+      case 'pr-remise-tous': { const r = Math.round(+$('#pr-remise-tous')?.value || 0); if (!(r > 0 && r < 91)) return toast('Remise entre 1 et 90 %'); bo.promo.lignes.forEach(l => { l.remise = r; l.prix = null; }); break; }
+      case 'pr-retirer': bo.promo.lignes.splice(+arg, 1); break;
+      case 'pr-nouvelle': bo.promo = promoVide(); break;
+      case 'pr-ouvrir': { const x = (admin.promos || []).find(y => y.id === arg); if (x) bo.promo = { ...promoVide(), ...x, lignes: (x.lignes || []).map(l => ({ ...l })), groupes: [...(x.groupes || [])] }; break; }
+      case 'pr-enregistrer': enregistrerPromo().then(() => toast('Offre enregistrée')).catch(e => toast(e.message)); return;
       case 'pe-nouvelle': bo.preeng = preengVide(); break;
       case 'pe-ouvrir': { const x = (admin.preengs || []).find(y => y.id === arg); if (x) bo.preeng = { ...preengVide(), ...x, lignes: (x.lignes || []).map(l => ({ ...l })), groupes: [...(x.groupes || [])] }; break; }
       case 'pe-enregistrer': enregistrerPreeng().then(() => toast('Collection enregistrée')).catch(e => toast(e.message)); return;
@@ -5229,6 +5245,10 @@
       }
       case 'of': bo.offre[arg] = el.value; return;
       case 'pe': bo.preeng[arg] = el.value; return;
+      case 'pr': bo.promo[arg] = el.value; return;
+      case 'pr-grp': { const l = new Set(bo.promo.groupes); el.checked ? l.add(el.value) : l.delete(el.value); bo.promo.groupes = [...l]; return; }
+      case 'pr-remise': bo.promo.lignes[+arg].remise = el.value === '' ? null : Math.min(90, Math.max(0, +el.value)); if (el.value !== '') bo.promo.lignes[+arg].prix = null; break;
+      case 'pr-prix': bo.promo.lignes[+arg].prix = el.value === '' ? null : Math.max(0, +el.value); if (el.value !== '') bo.promo.lignes[+arg].remise = null; break;
       case 'pe-grp': { const l = new Set(bo.preeng.groupes); el.checked ? l.add(el.value) : l.delete(el.value); bo.preeng.groupes = [...l]; return; }
       case 'pe-prix': bo.preeng.lignes[+arg].prix = el.value === '' ? null : Math.max(0, +el.value); return;
       case 'pe-min': bo.preeng.lignes[+arg].min = Math.max(1, Math.round(+el.value || 1)); return;
@@ -7092,15 +7112,15 @@
     const choisir = (filtre, n) => data.produits.filter(p => !pris.has(p.ref) && p.photo !== false && p.prixUnitaire != null && p.piecesColis && filtre(p)).slice(0, n)
       .map(p => (pris.add(p.ref), p));
     const ligne = (p, i) => ({ ref: p.ref, designation: p.designation, piecesColis: p.piecesColis, pvc: p.pvc ?? null,
-      prix: Math.round(p.prixUnitaire * (i % 3 === 0 ? 88 : 92)) / 100, min: i % 4 === 0 ? 2 : 1 });
+      prix: Math.round((p._prixBase ?? p.prixUnitaire) * (i % 3 === 0 ? 85 : 92)) / 100, min: i % 4 === 0 ? 2 : 1 });
     const d = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
     const sauve = JSON.parse(localStorage.getItem('jonas-preeng-demo') || '{}');
     const coll = [
-      { id: 'demo-printemps', titre: 'Printemps au jardin', accroche: 'Réservez maintenant, livré en mars à prix import', couleur: 'vert', date_limite: d(12), livraison: 'Mars 2027', progression: 64,
+      { id: 'demo-printemps', titre: 'Printemps au jardin', accroche: 'Réservez maintenant, livré en mars à prix import', couleur: 'vert', date_limite: d(12), livraison: 'Mars 2027', progression: 64, nb_clients: 23,
         lignes: choisir(p => /jardin|maison/i.test(p.categorie || p.rayon || ''), 8).map(ligne) },
-      { id: 'demo-ramadan', titre: 'Spécial Ramadan', accroche: 'Les incontournables de la saison, à prix conteneur', couleur: 'rouge', date_limite: d(5), livraison: 'Février 2027', progression: 82,
+      { id: 'demo-ramadan', titre: 'Spécial Ramadan', accroche: 'Les incontournables de la saison, à prix conteneur', couleur: 'rouge', date_limite: d(5), livraison: 'Février 2027', progression: 82, nb_clients: 41,
         lignes: choisir(p => /cuisine|épicerie|epicerie/i.test(p.categorie || p.rayon || ''), 8).map(ligne) },
-      { id: 'demo-rentree', titre: 'Ménage XXL', accroche: 'Volumes conteneur, prix sans intermédiaire', couleur: 'noir', date_limite: d(26), livraison: 'Avril 2027', progression: 31,
+      { id: 'demo-rentree', titre: 'Ménage XXL', accroche: 'Volumes conteneur, prix sans intermédiaire', couleur: 'noir', date_limite: d(26), livraison: 'Avril 2027', progression: 31, nb_clients: 9,
         lignes: choisir(() => true, 8).map(ligne) }
     ].filter(c => c.lignes.length);
     coll.forEach(c => { c.description = 'Engagez-vous sur les quantités : nous passons commande à l\'usine pour vous. Aucun paiement aujourd\'hui, la marchandise est facturée à la livraison.'; c.engagement = sauve[c.id] || null; });
@@ -7121,26 +7141,36 @@
   const photoRef = ref => { const p = produitsParRef.get(ref); return p ? photoPrincipale(p) : ''; };
   const totauxPreeng = (c, saisie) => c.lignes.reduce((t, l) => { const q = +saisie[l.ref] || 0; t.colis += q; t.ht += q * (l.piecesColis || 1) * (l.prix || 0); return t; }, { colis: 0, ht: 0 });
 
-  /** La belle cartouche d'une collection. */
+  /** Économie de la collection vs prix colis habituel, prix d'appel et nombre de clients engagés. */
+  function argumentsPreeng(c) {
+    let max = 0, mini = null;
+    c.lignes.forEach(l => { const p = produitsParRef.get(l.ref); const b = p?._prixBase ?? p?.prixUnitaire;
+      if (l.prix != null) { mini = mini == null ? l.prix : Math.min(mini, l.prix); if (b > l.prix) max = Math.max(max, Math.round((1 - l.prix / b) * 100)); } });
+    return { max, mini };
+  }
+  /** La belle cartouche d'une collection : ticket perforé, sticker d'économie, photos en éventail. */
   function cartouchePreeng(c) {
-    const j = joursRestants(c.date_limite), e = c.engagement;
+    const j = joursRestants(c.date_limite), e = c.engagement, { max, mini } = argumentsPreeng(c);
     const photos = c.lignes.map(l => photoRef(l.ref)).filter(Boolean).slice(0, 3);
     return `
-      <a href="#/preengagement/${encodeURIComponent(c.id)}" class="cartouche cartouche--${esc(c.couleur || 'rouge')}">
+      <a href="#/preengagement/${encodeURIComponent(c.id)}" class="cartouche cartouche--${esc(c.couleur || 'rouge')} ${e ? 'is-engage' : ''}">
+        ${max >= 5 ? `<span class="cartouche__sticker"><small>jusqu'à</small>−${max}%<small>vs colis</small></span>` : ''}
         <div class="cartouche__haut">
           <span class="cartouche__kicker">Pré-engagement</span>
-          <span class="cartouche__jours ${j <= 7 ? 'is-urgent' : ''}">${j <= 0 ? 'Dernier jour' : `J-${j}`}</span>
+          <span class="cartouche__jours ${j <= 7 ? 'is-urgent' : ''}">${j <= 0 ? '⏳ Dernier jour' : `⏳ J-${j}`}</span>
         </div>
         <h3 class="cartouche__titre">${esc(c.titre)}</h3>
         ${c.accroche ? `<p class="cartouche__accroche">${esc(c.accroche)}</p>` : ''}
-        <div class="cartouche__photos">${c.image ? `<span class="cartouche__img"><img src="${esc(c.image)}" alt="" loading="lazy"></span>` : photos.map(s => `<span><img src="${esc(s)}" alt="" loading="lazy"></span>`).join('')}</div>
+        <div class="cartouche__photos ${c.image ? '' : 'cartouche__photos--eventail'}">${c.image ? `<span class="cartouche__img"><img src="${esc(c.image)}" alt="" loading="lazy"></span>` : photos.map(s => `<span><img src="${esc(s)}" alt="" loading="lazy"></span>`).join('')}</div>
+        ${mini != null ? `<p class="cartouche__prix">À partir de <strong>${fmtEuro.format(mini)}</strong><small>/pce HT · prix conteneur</small></p>` : ''}
+        <div class="cartouche__perfo" aria-hidden="true"></div>
         <dl class="cartouche__infos">
           <div><dt>Clôture</dt><dd>${esc(fmtDateLongue(c.date_limite))}</dd></div>
           <div><dt>Livraison</dt><dd>${esc(c.livraison || 'À confirmer')}</dd></div>
           <div><dt>Produits</dt><dd>${c.lignes.length}</dd></div>
         </dl>
-        ${c.progression != null ? `<div class="cartouche__jauge" title="Objectif de la collection atteint à ${c.progression} %"><span style="width:${Math.max(4, c.progression)}%"></span><em>Objectif atteint à ${c.progression} %</em></div>` : ''}
-        <span class="cartouche__cta">${e ? `✓ Engagé · ${fmtNb(e.total_colis)} colis` : 'Je m\'engage'} ${ICONES.fleche}</span>
+        ${c.progression != null ? `<div class="cartouche__jauge" title="Objectif de la collection"><span style="width:${Math.max(4, c.progression)}%"></span><em>${c.nb_clients ? `🔥 ${c.nb_clients} client${c.nb_clients > 1 ? 's' : ''} engagé${c.nb_clients > 1 ? 's' : ''} · ` : ''}${c.progression} % de l'objectif</em></div>` : c.nb_clients ? `<p class="cartouche__social">🔥 ${c.nb_clients} client${c.nb_clients > 1 ? 's' : ''} déjà engagé${c.nb_clients > 1 ? 's' : ''}</p>` : ''}
+        <span class="cartouche__cta">${e ? `✓ Engagé · ${fmtNb(e.total_colis)} colis · modifier` : 'Je réserve mes colis'} ${ICONES.fleche}</span>
       </a>`;
   }
   /** Section de l'accueil. */
@@ -7340,6 +7370,156 @@
     window.XLSX.writeFile(wb, `Preengagement_${c.titre.replace(/[^\w-]+/g, '_').slice(0, 40)}_${new Date().toISOString().slice(0, 10)}.xlsx`);
   }
 
+  /* =========================================================
+     OFFRES DU MOMENT : soldes, promos, déstockage, fins de série
+     Supabase : site_promos ; prix_effectif() applique la promo (affichage, panier, commande) ; promos_client().
+     ========================================================= */
+  const promos = { liste: null, chargement: false };
+  const ETIQUETTES_PROMO = ['Soldes', 'Promo', 'Déstockage', 'Fin de série', 'Black Friday', 'Prix choc'];
+  const pctPromo = (avant, apres) => avant > 0 && apres != null && apres < avant ? Math.round((1 - apres / avant) * 100) : 0;
+  function promosDemo() {
+    const d = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+    const ok = data.produits.filter(p => p.photo !== false && p.prixUnitaire != null && p.piecesColis && p.enStock !== false && !p.fobSeulement);
+    const lignes = (liste, rem) => liste.map((p, i) => { const r = rem[i % rem.length]; const b = p._prixBase ?? p.prixUnitaire, bp = p._prixPalBase !== undefined ? p._prixPalBase : p.prixPalette;
+      const pal = bp ?? Math.round(Math.round(b * 100) * coefPal()) / 100;
+      const apres = Math.round(b * (100 - r)) / 100;
+      return { ref: p.ref, avant: b, avantPalette: pal, apres, apresPalette: Math.min(apres, Math.round(pal * (100 - r)) / 100) }; });
+    return [
+      { id: 'demo-soldes', titre: 'Soldes d\'hiver', etiquette: 'Soldes', accroche: 'Jusqu\'à −40 % sur une sélection en stock', couleur: 'rouge', date_fin: d(9), lignes: lignes(ok.slice(20, 32), [40, 30, 25, 20]) },
+      { id: 'demo-destock', titre: 'Déstockage entrepôt', etiquette: 'Déstockage', accroche: 'Quantités limitées : premier arrivé, premier servi', couleur: 'noir', date_fin: d(3), lignes: lignes(ok.slice(40, 48), [35, 50, 30]) }
+    ];
+  }
+  /** Applique les prix promo au catalogue (le prix normal est gardé pour le prix barré). */
+  function appliquerPromos() {
+    data.produits.forEach(p => { if (p.promo) { p.prixUnitaire = p._prixBase; p.prixPalette = p._prixPalBase; delete p.promo; } });
+    (promos.liste || []).forEach(o => o.lignes.forEach(l => {
+      const p = produitsParRef.get(l.ref); if (!p || p.promo || l.apres == null || !(l.apres < l.avant)) return;
+      p._prixBase = p.prixUnitaire; p._prixPalBase = p.prixPalette;
+      p.promo = { id: o.id, etiquette: o.etiquette, fin: o.date_fin, avant: l.avant, avantPalette: l.avantPalette, pct: pctPromo(l.avant, l.apres) };
+      p.prixUnitaire = l.apres; if (l.apresPalette != null) p.prixPalette = l.apresPalette;
+    }));
+  }
+  async function chargerPromos(force) {
+    if (promos.chargement || (promos.liste && !force) || !data.produits?.length) return;
+    promos.chargement = true; await null;
+    try { promos.liste = apercuClient() ? promosDemo() : compte.jeton ? ((await rpcConnecte('promos_client')) || []) : []; }
+    finally { promos.chargement = false; }
+    appliquerPromos(); majPanier();
+    const h = location.hash; if (h === '#/' || h === '' || h === '#' || h.startsWith('#/offres-du-moment')) { const y = scrollY; router(); scrollTo(0, y); }
+  }
+  const finPromo = d => { const j = joursRestants(d); return j <= 0 ? 'dernier jour' : j === 1 ? 'se termine demain' : `encore ${j} jours`; };
+  /** Pastille « −30 % » sur les photos des fiches. */
+  const pastillePromo = p => p.promo?.pct ? `<span class="promo-pastille" title="${esc(p.promo.etiquette)} jusqu'au ${esc(fmtDateLongue(p.promo.fin))}"><small>${esc(p.promo.etiquette)}</small>−${p.promo.pct} %</span>` : '';
+  function sectionPromos() {
+    if (prixMasques() && !apercuClient()) return '';
+    if (!promos.liste) { chargerPromos(); return ''; }
+    const o = promos.liste.filter(x => x.lignes.length); if (!o.length) return '';
+    const refs = o.flatMap(x => x.lignes.map(l => l.ref)).filter(r => produitsParRef.get(r)?.promo);
+    const maxPct = Math.max(...data.produits.filter(p => p.promo).map(p => p.promo.pct), 0);
+    const fin = o.map(x => x.date_fin).sort()[0];
+    return `
+      <section class="section promo-home">
+        <div class="promo-home__bandeau">
+          <div class="promo-home__txt">
+            <span class="promo-home__etiq">${esc([...new Set(o.map(x => x.etiquette))].join(' · '))}</span>
+            <h2>Offres du moment</h2>
+            <p>${maxPct ? `Jusqu'à <strong>−${maxPct} %</strong> · ` : ''}prix barrés valables ${esc(finPromo(fin))}</p>
+          </div>
+          <div class="promo-home__compte" data-fin="${esc(fin)}">${compteARebours(fin)}</div>
+          <a href="#/offres-du-moment" class="btn promo-home__cta">Voir toutes les offres ${ICONES.fleche}</a>
+        </div>
+        <div class="rangee__track promo-home__track">${refs.slice(0, 8).map(r => carteMini(produitsParRef.get(r))).join('')}</div>
+      </section>`;
+  }
+  function compteARebours(d) {
+    const ms = Math.max(0, new Date(d + 'T23:59:59') - Date.now());
+    const j = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24, m = Math.floor(ms / 6e4) % 60;
+    return [[j, 'jours'], [h, 'h'], [m, 'min']].map(([v, l]) => `<span><b>${String(v).padStart(2, '0')}</b><small>${l}</small></span>`).join('');
+  }
+  setInterval(() => document.querySelectorAll('.promo-home__compte[data-fin]').forEach(e => { e.innerHTML = compteARebours(e.dataset.fin); }), 30000);
+  function pageOffresMoment(id) {
+    if (!promos.liste) { app.innerHTML = '<div class="container"><div class="empty"><strong>Chargement des offres…</strong></div></div>'; chargerPromos(); return; }
+    const o = promos.liste.filter(x => x.lignes.length);
+    const choix = o.find(x => String(x.id) === id);
+    const montrees = choix ? [choix] : o;
+    app.innerHTML = `<div class="container">
+      ${bandeauSimple('Prix barrés · durée limitée', 'Offres du moment', 'rouge')}
+      ${o.length > 1 ? `<div class="chips"><a class="chip" href="#/offres-du-moment" aria-pressed="${!choix}">Toutes</a>${o.map(x => `<a class="chip" href="#/offres-du-moment/${encodeURIComponent(x.id)}" aria-pressed="${choix === x}">${esc(x.titre)}</a>`).join('')}</div>` : ''}
+      ${montrees.length ? montrees.map(x => {
+        const ps = x.lignes.map(l => produitsParRef.get(l.ref)).filter(p => p?.promo && visiblePourClient(p));
+        return `<div class="promo-entete cartouche--${esc(x.couleur || 'rouge')}"><span class="promo-home__etiq">${esc(x.etiquette)}</span><h2>${esc(x.titre)}</h2>${x.accroche ? `<p>${esc(x.accroche)}</p>` : ''}<em>Jusqu'au ${esc(fmtDateLongue(x.date_fin))} · ${esc(finPromo(x.date_fin))}</em></div>
+          <div class="grid">${ps.map(p => carteProduit(p)).join('')}</div>`; }).join('')
+        : '<div class="empty"><strong>Pas d\'offre en cours</strong>Revenez bientôt : de nouvelles offres chaque semaine.</div>'}
+    </div>`;
+  }
+
+  /* ---------- Admin : offres du moment ---------- */
+  const promoVide = () => ({ titre: '', etiquette: 'Soldes', accroche: '', couleur: 'rouge', date_debut: new Date().toISOString().slice(0, 10), date_fin: '', groupes: [], lignes: [], statut: 'brouillon' });
+  async function chargerPromosAdmin() {
+    admin.promosCharge = true;
+    if (!admin.session) { admin.promos = []; return rendreAdmin(); }
+    const { data: d } = await (await supabaseAdmin()).from('site_promos').select('*').order('date_fin', { ascending: false }).limit(100);
+    admin.promos = d || []; rendreAdmin();
+  }
+  function vuePromosAdmin() {
+    const o = bo.promo || (bo.promo = promoVide());
+    const base = p => p?._prixBase ?? p?.prixUnitaire;
+    return `<div class="fob-admin">
+      <div class="panel">
+        <h2 class="bo-h2">${o.id ? 'Offre du moment' : 'Nouvelle offre du moment'} ${o.id ? `<small class="tag">${{ brouillon: 'Brouillon', active: 'Active', close: 'Close' }[o.statut]}</small>` : ''}</h2>
+        <p class="bo-hint">Soldes, promos, déstockage… Pendant la période, le prix promo remplace le prix du groupe <strong>partout</strong> : fiches (prix barré et pastille −%), panier et commande. À la fin, le prix normal revient tout seul. Remise en % (colis et palette), ou prix pièce HT fixe pour le colis.</p>
+        <div class="bo-grid2">
+          <label class="bo-field bo-field--large">Titre<input type="text" data-boc="pr" data-arg="titre" value="${esc(o.titre)}" placeholder="ex. Soldes d'hiver"></label>
+          <label class="bo-field">Étiquette<select data-boc="pr" data-arg="etiquette">${ETIQUETTES_PROMO.map(e => `<option ${o.etiquette === e ? 'selected' : ''}>${e}</option>`).join('')}</select></label>
+          <label class="bo-field">Couleur<select data-boc="pr" data-arg="couleur">${Object.entries(COULEURS_PREENG).map(([k, v]) => `<option value="${k}" ${o.couleur === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+          <label class="bo-field bo-field--large">Accroche<input type="text" data-boc="pr" data-arg="accroche" value="${esc(o.accroche || '')}" placeholder="ex. Jusqu'à −40 % sur une sélection en stock"></label>
+          <label class="bo-field">Du<input type="date" data-boc="pr" data-arg="date_debut" value="${esc(o.date_debut || '')}"></label>
+          <label class="bo-field">Au (inclus)<input type="date" data-boc="pr" data-arg="date_fin" value="${esc(o.date_fin || '')}"></label>
+          <label class="bo-field">État<select data-boc="pr" data-arg="statut">${[['brouillon', 'Brouillon (invisible)'], ['active', 'Active pendant la période'], ['close', 'Close']].map(([k, v]) => `<option value="${k}" ${o.statut === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        </div>
+        <p class="bo-h3">Groupes de clients <small>(aucun coché = tous)</small></p>
+        <div class="bo-cats">${pres.categoriesClients.map(g => `<label class="bo-check"><input type="checkbox" data-boc="pr-grp" value="${esc(g)}" ${o.groupes.includes(g) ? 'checked' : ''}> ${esc(g)}</label>`).join('')}</div>
+        <p class="bo-h3">Produits · ${o.lignes.length}</p>
+        <div class="bo-inline"><label class="bo-field">Remise pour tous<input type="number" min="1" max="90" id="pr-remise-tous" placeholder="%"></label><button type="button" class="btn btn--sm btn--outline" data-bo="pr-remise-tous">Appliquer à toutes les lignes</button></div>
+        <div class="offre-admin__lignes">${o.lignes.map((l, i) => { const p = produitsParRef.get(l.ref); const b = base(p);
+          const apres = l.prix ? +l.prix : b != null && l.remise ? Math.round(b * (100 - l.remise)) / 100 : null; return `
+          <div class="offre-admin__ligne"><img src="${esc(photoRef(l.ref))}" alt=""><span><strong>${esc(p?.designation || l.ref)}</strong><small>Réf. ${esc(l.ref)}${b != null ? ` · prix colis ${prixPce(b)}${apres != null ? ` → <b>${prixPce(apres)}</b>` : ''}` : ''}</small></span>
+            <label>Remise %<input type="number" min="0" max="90" data-boc="pr-remise" data-arg="${i}" value="${l.remise ?? ''}"></label>
+            <label>ou prix pce HT<input type="number" step="0.01" min="0" data-boc="pr-prix" data-arg="${i}" value="${l.prix ?? ''}"></label>
+            <button type="button" class="bo-link" data-bo="pr-retirer" data-arg="${i}">Retirer</button></div>`; }).join('')}</div>
+        <div class="bo-inline"><input type="text" id="pr-ajout" placeholder="Références ou EAN (séparés par des espaces)" autocomplete="off"><button type="button" class="btn btn--sm btn--outline" data-bo="pr-ajouter">+ Ajouter</button></div>
+        <div class="panel__row">
+          <button type="button" class="btn btn--black" data-bo="pr-enregistrer">💾 Enregistrer</button>
+          <button type="button" class="btn btn--outline" data-bo="pr-nouvelle">+ Nouvelle offre</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2 class="bo-h2">Offres du moment</h2>
+        ${(admin.promos || []).length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Offre</th><th>Période</th><th>État</th><th></th></tr></thead><tbody>
+          ${admin.promos.map(x => `<tr><td><strong>${esc(x.titre)}</strong><br><small>${esc(x.etiquette)} · ${(x.lignes || []).length} produits</small></td>
+            <td><small>${esc(fmtDateLongue(x.date_debut))} → ${esc(fmtDateLongue(x.date_fin))}</small></td><td>${{ brouillon: 'Brouillon', active: 'Active', close: 'Close' }[x.statut]}</td>
+            <td><button type="button" class="bo-link" data-bo="pr-ouvrir" data-arg="${esc(x.id)}">Ouvrir</button></td></tr>`).join('')}
+        </tbody></table></div>` : `<p class="bo-hint">${admin.session ? 'Aucune offre pour l\'instant.' : 'Connectez-vous à l\'admin pour créer les offres.'}</p>`}
+      </div>
+    </div>`;
+  }
+  async function enregistrerPromo() {
+    const o = bo.promo;
+    if (!o.titre.trim()) throw new Error('Donnez un titre à l\'offre');
+    if (!o.date_fin) throw new Error('Indiquez la date de fin');
+    if (o.date_debut && o.date_fin < o.date_debut) throw new Error('La date de fin est avant la date de début');
+    if (!o.lignes.length) throw new Error('Ajoutez au moins un produit');
+    if (o.lignes.some(l => !(+l.remise > 0) && !(+l.prix > 0))) throw new Error('Chaque produit doit avoir une remise ou un prix');
+    if (!admin.session) throw new Error('Connectez-vous à l\'admin pour enregistrer');
+    const sb = await supabaseAdmin();
+    const ligne = { titre: o.titre.trim(), etiquette: o.etiquette, accroche: o.accroche || null, couleur: o.couleur, date_debut: o.date_debut || new Date().toISOString().slice(0, 10),
+      date_fin: o.date_fin, groupes: o.groupes, lignes: o.lignes.map(l => ({ ref: l.ref, remise: +l.remise || null, prix: +l.prix || null })), statut: o.statut, maj_le: new Date().toISOString(), par: admin.email || null };
+    const { data: d, error } = o.id ? await sb.from('site_promos').update(ligne).eq('id', o.id).select().single() : await sb.from('site_promos').insert(ligne).select().single();
+    if (error) throw new Error(error.message);
+    bo.promo = { ...promoVide(), ...d }; promos.liste = null;
+    await chargerPromosAdmin();
+  }
+
   function router() {
     clearInterval(minuterieCarrousel);
     if (!$('#drawer').hidden) fermerTiroir();
@@ -7376,6 +7556,7 @@
       case 'admin': if (seg[1] === 'sourcing') pageSourcing(); else pageAdmin(); break;
       case 'stats': prixMasques() ? pageConnexionClient() : pageStats(); pageProduits = true; break;
       case 'pret-a-charger': pagePretACharger(); pageProduits = true; break;
+      case 'offres-du-moment': prixMasques() && !apercuClient() ? pageConnexionClient() : pageOffresMoment(seg[1]); pageProduits = true; break;
       case 'preengagement': prixMasques() && !apercuClient() ? pageConnexionClient() : pagePreeng(seg[1]); break;
       case 'arrivages': if (arrivagesVisibles()) { pageArrivages(params.get('m')); pageProduits = true; } else pageIntrouvable(); break;
       case 'pilotage': prixMasques() ? pageConnexionClient() : pagePilotage(); break;

@@ -521,3 +521,14 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --   engager_preengagement(p_id, p_lignes, p_comm)   -> crée / modifie / retire (lignes vides) l'engagement ; minimum et date contrôlés
 --   preeng_prix_ligne(ligne, groupe)                 -> interne : prix spécial, sinon prix colis du groupe (prix_effectif)
 -- =========================================================
+
+-- =========================================================
+-- 36. Offres du moment (migration « offres_du_moment »)
+--   site_promos : titre, etiquette (Soldes, Promo, Déstockage…), accroche, couleur, date_debut, date_fin,
+--                 groupes [vide = tous], lignes [{ref, remise %, prix pièce HT colis}], statut brouillon/active/close (RLS admin)
+--   prix_normal(ref, groupe)   : ancien calcul de prix_effectif (site_prix, sinon lea_prix ; palette − remise)
+--   prix_effectif(ref, groupe) : prix normal, ou prix promo pendant la période (utilisé par passer_commande, mon_compte, offres…)
+--   promos_client()            : offres actives du groupe du client, avec prix avant / après (prix barré)
+--   preeng_prix_ligne          : se base sur prix_normal (une promo en cours ne change pas le pré-engagement)
+--   preengagements_client()    : renvoie aussi nb_clients (clients déjà engagés)
+-- =========================================================
