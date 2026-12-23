@@ -1415,7 +1415,7 @@
   }
 
   /** Rangée horizontale de produits (photo d'abord, en stock, visibles pour le client). */
-  function rangeeProduits(titre, selection, critere, { nb = 16, classe = '' } = {}) {
+  function rangeeProduits(titre, selection, critere, { nb = 16, classe = '', grandes = false } = {}) {
     const base = p => p.enStock !== false && !p.fobSeulement;
     let liste = filtrerParMode(data.produits.filter(p => base(p) && critere(p)));
     // Sélection courte : on complète avec des produits en stock, photographiés et chiffrés
@@ -1432,7 +1432,7 @@
           <h2 class="section__title">${esc(titre)}</h2>
           <a href="#/selection/${selection}" class="rangee__voir">Tout voir ${ICONES.fleche}</a>
         </div>
-        <div class="rangee__track">${liste.map(carteMini).join('')}</div>
+        <div class="rangee__track ${grandes ? 'rangee__track--grandes' : ''}">${liste.map(p => grandes ? carteProduit(p) : carteMini(p)).join('')}</div>
       </section>`;
   }
 
@@ -1602,7 +1602,7 @@
         </section>
 
         <!-- 2. Nouveautés : 4 articles sur la largeur -->
-        ${rangeeProduits('Nouveautés', 'nouveautes', p => p.badge === 'NEW' || p.flags?.nouveaute || (data.selections?.nouveautes || []).includes(p.ref), { nb: 4, classe: 'rangee--4' })}
+        ${rangeeProduits('Nouveautés', 'nouveautes', p => p.badge === 'NEW' || p.flags?.nouveaute || (data.selections?.nouveautes || []).includes(p.ref), { nb: 4, classe: 'rangee--4', grandes: true })}
 
         <!-- 3. Collections du moment -->
         <section class="section">
