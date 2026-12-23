@@ -2845,3 +2845,5 @@ body.mega-ouvert::after { content: ""; position: fixed; inset: 0; background: rg
   .rayons-nav__sep { display: none; }
 }
 .rayons-nav .mega-liste li:first-child a { padding-left: 6px; }
+/* Deux fines bandes noires autour du menu des rayons */
+.rayons-nav { border-top: 2px solid #111111; border-bottom: 2px solid #111111; }
