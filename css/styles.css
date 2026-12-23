@@ -2734,3 +2734,42 @@ body.is-admin .header { border-bottom: 1px solid #ECEAE5; }
 .pil-etapes strong { font-size: 15px; font-weight: 900; }
 .pil-etapes small { font-size: 13px; line-height: 1.45; color: #555555; }
 .pil-principe__plus { margin: 14px 0 0; font-size: 13.5px; color: #444444; line-height: 1.5; }
+/* Piloter mon activité : bloc vitrine désirable */
+.pil-hero { position: relative; display: grid; grid-template-columns: 1fr; gap: 28px; padding: 30px 22px; border-radius: 24px; overflow: hidden; margin-bottom: 16px;
+  background: radial-gradient(120% 90% at 100% 0%, #3A1015 0%, rgba(58,16,21,0) 55%), radial-gradient(90% 80% at 0% 100%, #2B2A10 0%, rgba(43,42,16,0) 60%), #111111; color: #FFFFFF; }
+@media (min-width: 960px) { .pil-hero { grid-template-columns: 1.15fr .85fr; padding: 44px 48px; align-items: center; } }
+.pil-hero__pastille { display: inline-block; font-size: 12.5px; font-weight: 800; padding: 6px 12px; border-radius: 999px; background: rgba(255,212,0,.14); color: #FFD400; border: 1px solid rgba(255,212,0,.35); }
+.pil-hero__titre { margin: 14px 0 10px; font-family: var(--font-titre); font-size: clamp(30px, 4.4vw, 50px); line-height: 1.04; letter-spacing: -.01em; }
+.pil-hero__titre em { display: block; font-style: normal; font-size: .62em; margin-top: 8px; background: linear-gradient(90deg, #FFD400, #FF5A3C); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.pil-hero__chapo { margin: 0 0 18px; font-size: 16px; line-height: 1.55; opacity: .86; max-width: 560px; }
+.pil-hero__liste { list-style: none; margin: 0 0 22px; padding: 0; display: grid; gap: 10px; }
+@media (min-width: 640px) { .pil-hero__liste { grid-template-columns: 1fr 1fr; } }
+.pil-hero__liste li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08); }
+.pil-hero__liste b { font-size: 18px; line-height: 1; }
+.pil-hero__liste strong { color: #FFFFFF; }
+.pil-hero__liste span { color: rgba(255,255,255,.8); }
+.pil-hero__cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.pil-hero__btn { background: #FFD400; color: #111111; font-weight: 900; font-size: 18px; padding: 16px 32px; border-radius: 999px; box-shadow: 0 0 0 0 rgba(255,212,0,.5); animation: pil-pulse 2.4s infinite; }
+.pil-hero__btn:hover { background: #FFE14D; color: #111111; }
+.pil-hero__mini { font-size: 13px; opacity: .7; }
+@keyframes pil-pulse { 0% { box-shadow: 0 0 0 0 rgba(255,212,0,.45); } 70% { box-shadow: 0 0 0 16px rgba(255,212,0,0); } 100% { box-shadow: 0 0 0 0 rgba(255,212,0,0); } }
+/* Faux écran de tableau de bord */
+.pil-hero__ecran { position: relative; display: grid; gap: 12px; padding: 18px; border-radius: 22px; text-decoration: none; color: #111111;
+  background: #FFFFFF; box-shadow: 0 30px 60px -20px rgba(0,0,0,.6), 0 0 0 6px rgba(255,255,255,.06); transform: rotate(-1.5deg); transition: transform .3s ease; }
+.pil-hero__ecran:hover { transform: rotate(0) scale(1.02); }
+.pil-ecran__tete { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+.pil-ecran__tete i { font-style: normal; font-size: 11px; font-weight: 800; color: #1E9E4A; display: inline-flex; align-items: center; gap: 6px; }
+.pil-ecran__tete i::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #1E9E4A; animation: pil-clign 1.4s infinite; }
+@keyframes pil-clign { 50% { opacity: .25; } }
+.pil-ecran__tuiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pil-ecran__tuiles > span { display: grid; gap: 2px; padding: 10px; border-radius: 12px; background: #F3F3F1; font-size: 11.5px; color: #555555; font-weight: 700; }
+.pil-ecran__tuiles strong { font-size: 24px; font-weight: 900; color: #111111; }
+.pil-ecran__tuiles .is-rouge { background: #FDE8E6; } .pil-ecran__tuiles .is-rouge strong { color: #E30613; }
+.pil-ecran__tuiles .is-jaune { background: #FFF6CC; }
+.pil-ecran__notif { display: flex; gap: 10px; align-items: center; padding: 11px 12px; border-radius: 14px; background: #FFFFFF; border: 1px solid #ECECEA;
+  box-shadow: 0 8px 18px -10px rgba(0,0,0,.25); font-size: 18px; opacity: 0; animation: pil-notif 9s infinite; }
+.pil-ecran__notif > span { display: grid; font-size: 12.5px; color: #555555; line-height: 1.3; min-width: 0; }
+.pil-ecran__notif b { font-size: 13.5px; color: #111111; }
+.pil-ecran__notif.n2 { animation-delay: 1.2s; } .pil-ecran__notif.n3 { animation-delay: 2.4s; }
+@keyframes pil-notif { 0% { opacity: 0; transform: translateY(10px); } 8%, 85% { opacity: 1; transform: none; } 95%, 100% { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .pil-ecran__notif { animation: none; opacity: 1; } .pil-hero__btn { animation: none; } }

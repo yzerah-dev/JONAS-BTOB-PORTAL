@@ -7650,25 +7650,35 @@
     const r = resumePilotage();
     return `
         <section class="section">
-          <h2 class="section__title">${esc(titreSection(cfg, 'pilotage'))}</h2>
-          <div class="pil-principe">
-            <p class="pil-principe__chapo"><strong>Le principe :</strong> vous nous dites ce que vous vendez, nous veillons à ce que vous n'en manquiez jamais. Jonas achète en tenant compte de vos besoins.</p>
-            <ol class="pil-etapes">
-              <li><span>📌</span><strong>Vos permanents</strong><small>Marquez les produits toujours présents dans votre magasin, avec votre quantité habituelle.</small></li>
-              <li><span>📈</span><strong>Votre forecast</strong><small>Indiquez combien vous en vendez par an et à quel rythme vous commandez.</small></li>
-              <li><span>⏰</span><strong>On vous rappelle</strong><small>Le moment venu, nous vous prévenons : un clic et tout part au panier.</small></li>
-              <li><span>🔔</span><strong>Retour en stock</strong><small>Un produit en rupture ? Posez une alerte, vous êtes prévenu dès son retour.</small></li>
-            </ol>
-            <p class="pil-principe__plus">🧾 Bonus : branchez votre caisse, le réassort se calcule sur vos vraies ventes. Et nos acheteurs voient vos forecasts pour réserver le stock dont vous aurez besoin.</p>
+          <div class="pil-hero">
+            <div class="pil-hero__txt">
+              <span class="pil-hero__pastille">✨ Exclusif clients Jonas · gratuit</span>
+              <h2 class="pil-hero__titre">${esc(titreSection(cfg, 'pilotage'))}<em>Fini les ruptures. Vos rayons toujours pleins.</em></h2>
+              <p class="pil-hero__chapo">Vous nous dites ce que vous vendez, on s'occupe du reste : on vous rappelle quand recommander et Jonas réserve le stock pour vous.</p>
+              <ul class="pil-hero__liste">
+                <li><b>📌</b><span><strong>Vos permanents</strong> en un clic, avec vos quantités</span></li>
+                <li><b>⏰</b><span><strong>Rappel au bon moment</strong> : tout part au panier d'un geste</span></li>
+                <li><b>🔔</b><span><strong>Alerte retour en stock</strong> dès qu'un produit revient</span></li>
+                <li><b>📈</b><span><strong>Votre forecast</strong> vu par nos acheteurs : votre stock est réservé</span></li>
+              </ul>
+              <div class="pil-hero__cta">
+                <a href="#/pilotage" class="btn pil-hero__btn">Piloter mon activité →</a>
+                <span class="pil-hero__mini">2 minutes pour démarrer · sans engagement</span>
+              </div>
+            </div>
+            <a href="#/pilotage" class="pil-hero__ecran" aria-label="Ouvrir mon tableau de bord">
+              <span class="pil-ecran__tete"><b>Mon tableau de bord</b><i>en direct</i></span>
+              <span class="pil-ecran__tuiles">
+                <span><strong>${r.refs.length || 24}</strong>produits suivis</span>
+                <span class="is-rouge"><strong>${r.aRecommander.length || 3}</strong>à recommander</span>
+                <span class="is-jaune"><strong>${r.revenus.length || 2}</strong>retours en stock</span>
+              </span>
+              <span class="pil-ecran__notif n1">⏰ <span><b>C'est le moment de recommander</b>${r.aRecommander.length ? `${r.aRecommander.length} produit${r.aRecommander.length > 1 ? 's' : ''} de vos permanents` : 'Éponges x10 · 4 colis habituels'}</span></span>
+              <span class="pil-ecran__notif n2">🔔 <span><b>De retour en stock !</b>${r.revenus.length ? esc(r.revenus[0].p.designation) : 'Votre alerte vient de se déclencher'}</span></span>
+              <span class="pil-ecran__notif n3">🛒 <span><b>Ajouté au panier</b>Réassort prêt en 1 clic</span></span>
+            </a>
           </div>
-        ${r.aRecommander.length || r.revenus.length ? `
-        <a href="#/pilotage" class="pil-rappel">⏰ <strong>Piloter mon activité</strong> · ${[r.aRecommander.length ? `${r.aRecommander.length} produit${r.aRecommander.length > 1 ? 's' : ''} à recommander` : '', r.revenus.length ? `${r.revenus.length} de retour en stock` : ''].filter(Boolean).join(' · ')} ${ICONES.chevron}</a>` : ''}
         <div class="actions">
-          <a href="#/pilotage" class="action action--wide action--pilotage">
-            <span class="action__icon">🎯</span>
-            <span><span class="action__title">Piloter mon activité</span><br><span class="action__sub">Permanents, alertes de retour en stock, forecast, rappels de commande</span></span>
-            <span class="action__chev">${ICONES.chevron}</span>
-          </a>
           <a href="#/stats" class="action action--wide action--stats">
             <span class="action__icon">${ICONES.graph}</span>
             <span><span class="action__title">Mes statistiques</span><br><span class="action__sub">Mes commandes et conseil de réassort</span></span>
