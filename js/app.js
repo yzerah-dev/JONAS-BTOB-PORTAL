@@ -1318,12 +1318,12 @@
   ];
 
   const MARQUES = [
-    { nom: 'Jardin d\'Orient', sous: 'Parfums d\'intérieur & entretien', cls: 'jo', filtre: 'Jardin d\'Orient', couleur: '#0F3B2E', accent: '#D4AF37' },
+    { nom: 'Jardin d\'Orient', sous: 'Parfums d\'intérieur & entretien', cls: 'jo', filtre: 'Jardin d\'Orient', couleur: '#0F3B2E', accent: '#D4AF37', logo: 'images/marques/jardin-d-orient.png' },
     { nom: 'Mamie Georgette', sous: 'Les secrets naturels', cls: 'mg', filtre: 'Mamie Georgette', couleur: '#E30613', accent: '#FFF4E8', logo: 'images/marques/mamie-georgette.png' },
-    { nom: 'ULTRAnet', sous: 'Le ménage malin', cls: 'ul', filtre: 'Ultranet', couleur: '#0057B8', accent: '#FFD400' },
-    { nom: 'BIGUINE', sous: 'Paris · Beauté', cls: 'bg', filtre: 'Biguine Paris', couleur: '#111111', accent: '#F4B6C2' },
-    { nom: 'Lilas', sous: 'Hygiène & bébé', cls: 'li', filtre: 'Lilas', couleur: '#7E57C2', accent: '#EDE4FF' },
-    { nom: 'KYUFI', sous: 'Thés & infusions', cls: 'ky', filtre: 'Kyufi', couleur: '#2E7D32', accent: '#E8F5E9' }
+    { nom: 'ULTRAnet', sous: 'Le ménage malin', cls: 'ul', filtre: 'Ultranet', couleur: '#0057B8', accent: '#FFD400', logo: 'images/marques/ultranet.png' },
+    { nom: 'BIGUINE', sous: 'Paris · Beauté', cls: 'bg', filtre: 'Biguine Paris', couleur: '#111111', accent: '#F4B6C2', logo: 'images/marques/biguine.png' },
+    { nom: 'Lilas', sous: 'Hygiène & bébé', cls: 'li', filtre: 'Lilas', couleur: '#1B4BA0', accent: '#EDE4FF', logo: 'images/marques/lilas.png' },
+    { nom: 'KYUFI', sous: 'Thés & infusions', cls: 'ky', filtre: 'Kyufi', couleur: '#111111', accent: '#E8F5E9', logo: 'images/marques/kyufi.png' }
   ];
 
   /* ---------- Sélecteur de mode d'achat ---------- */
@@ -6753,11 +6753,12 @@
   const UNIVERS_VITRINE = [['menage', 'Ménage'], ['maison', 'Maison'], ['cuisine', 'Cuisine'], ['beaute', 'Beauté'], ['textile', 'Textile'],
     ['epicerie', 'Épicerie'], ['bagagerie', 'Bagagerie'], ['bazar', 'Bazar'], ['loisirs', 'Loisirs'], ['divers', 'Divers']];
   /** Bandeau « Prenez rendez-vous dans notre showroom » (vitrine et accueil client). */
+  const PHOTO_SHOWROOM = 'images/showroom/showroom.jpg';
   function blocShowroom() {
     return `
         <section class="container vit-section">
           <div class="showroom">
-            <div class="showroom__photos" aria-hidden="true">${['maison', 'cuisine', 'textile', 'loisirs'].map(r => `<span style="background-image:url('images/rayons/${r}-telephone.jpg')"></span>`).join('')}</div>
+            <div class="showroom__photo" role="img" aria-label="Le showroom Jonas" style="background-image:url('${esc(PHOTO_SHOWROOM)}')"></div>
             <div class="showroom__texte">
               <p class="vit-sur vit-sur--rouge">Showroom</p>
               <h2>Prenez rendez-vous dans notre showroom</h2>
@@ -7487,7 +7488,7 @@
     pret: { nom: 'Prêt à charger (Direct Usine)' },
     alaune: { nom: 'À la une', note: 'produits : Ports & clients › À la une' },
     marques: { nom: 'Nos marques', titre: 'Nos marques', contenu: true },
-    showroom: { nom: 'Bandeau showroom' },
+    showroom: { nom: 'Showroom', contenu: true },
     pilotage: { nom: 'Piloter mon activité', titre: 'Piloter mon activité' },
     confiance: { nom: 'Points de confiance' }
   };
@@ -7501,7 +7502,8 @@
     nouveautes: { nb: 4, refs: [] },
     collections: { cartes: OFFRES.map(o => ({ surtitre: o.marque, titre: o.titre, fond: o.fond, texte: o.texte, image: o.image, contain: !!o.contain, lien: o.lien })) },
     tiktok: { titre: 'Les stars de TikTok', accroche: 'Vus des millions de fois sur les réseaux : vos clients les réclament, ils partent en quelques jours.', hashtag: '#TikTokMadeMeBuyIt', image: '', refs: [] },
-    marques: { cartes: MARQUES.map(m => ({ nom: m.nom, sous: m.sous, cls: m.cls, couleur: m.couleur, accent: m.accent, logo: m.logo || '', filtre: m.filtre, lien: '#/marque/' + encodeURIComponent(m.filtre) })) }
+    marques: { cartes: MARQUES.map(m => ({ nom: m.nom, sous: m.sous, cls: m.cls, couleur: m.couleur, accent: m.accent, logo: m.logo || '', filtre: m.filtre, lien: '#/marque/' + encodeURIComponent(m.filtre) })) },
+    showroom: { titre: 'Venez voir nos produits en vrai', image: '' }
   });
   /** Réglages de l'accueil (publiés pour les clients connectés, sinon ceux du navigateur / de l'admin), complétés par défaut. */
   function cfgAccueil() {
@@ -7616,21 +7618,13 @@
           <div class="marques">
             ${cartes.map(m => {
               const ref = MARQUES.find(x => x.cls && x.cls === m.cls) || {};
-              const coul = m.couleur || ref.couleur || '#111111', acc = m.accent || ref.accent || '#F5F3EE', logo = m.logo || ref.logo || '';
+              const coul = m.couleur || ref.couleur || '#111111', logo = m.logo || ref.logo || '';
               const cle = norme(m.filtre || ref.filtre || m.nom);
               const ps = cle ? (data?.produits || []).filter(p => norme(p.marque) === cle) : [];
-              const photos = ps.filter(p => p.photos?.length).slice(0, 3);
               return `
-              <a href="${esc(m.lien || '#/')}" class="marque" style="--m-coul:${esc(coul)};--m-acc:${esc(acc)}">
-                <span class="marque__haut">
-                  ${logo ? `<img class="marque__logo" src="${esc(logo)}" alt="${esc(m.nom || '')}" loading="lazy">`
-                         : `<span class="marque__mot">${esc(m.nom || '')}</span>`}
-                  ${photos.length ? `<span class="marque__photos">${photos.map(p => `<img src="${esc(p.photos[0])}" alt="" loading="lazy">`).join('')}</span>` : ''}
-                </span>
-                <span class="marque__bas">
-                  <span><strong>${esc(m.nom || '')}</strong>${m.sous ? `<small>${esc(m.sous)}</small>` : ''}</span>
-                  <span class="marque__cta">${ps.length ? `${ps.length} réf. ` : ''}→</span>
-                </span>
+              <a href="${esc(m.lien || '#/')}" class="marque" style="--m-coul:${esc(coul)}" title="${esc(m.nom || '')}${m.sous ? ' · ' + esc(m.sous) : ''}">
+                <span class="marque__haut">${logo ? `<img class="marque__logo" src="${esc(logo)}" alt="${esc(m.nom || '')}" loading="lazy">` : `<span class="marque__mot">${esc(m.nom || '')}</span>`}</span>
+                <span class="marque__bas">${ps.length ? `${ps.length} réf.` : 'Voir'} →</span>
               </a>`; }).join('')}
           </div>
         </section>`;
@@ -7670,7 +7664,11 @@
     discount: blocDiscount, nouveautes: blocNouveautes, collections: blocCollections, tiktok: blocTiktok,
     offres: cfg => sectionPromos(titreSection(cfg, 'offres')), preeng: cfg => sectionPreeng(titreSection(cfg, 'preeng')),
     arrivages: () => rangeeArrivages(), pret: () => rangeePretACharger(), alaune: () => sectionALaUne(), marques: blocMarques,
-    showroom: () => `<div class="showroom-mini"><span>🏬 <strong>Showroom Jonas</strong> — venez voir les nouveautés et préparer vos commandes avec votre commercial.</span><a href="#/showroom" class="btn btn--red btn--sm">Prendre rendez-vous</a></div>`,
+    showroom: cfg => `
+        <section class="section"><a href="#/showroom" class="showroom-bandeau" style="background-image:url('${esc(cfg.showroom?.image || PHOTO_SHOWROOM)}')">
+          <span class="showroom-bandeau__txt"><small>Showroom Jonas</small><strong>${esc(cfg.showroom?.titre || 'Venez voir nos produits en vrai')}</strong>
+          <span>Nouveautés, arrivages et commandes avec votre commercial · ${esc(CONFIG.showroom.horaires)}</span>
+          <span class="btn btn--red btn--sm">Prendre rendez-vous →</span></span></a></section>`,
     pilotage: blocPilotage,
     confiance: () => `<ul class="trust">${['Stock à jour chaque soir', 'Prix colis & palette', 'Livraison France & Europe', 'Commercial dédié'].map(t => `<li><span class="trust__check">${ICONES.coche}</span>${t}</li>`).join('')}</ul>`
   };
@@ -7771,7 +7769,14 @@
           ${editeurRefs('tiktok', 'Produits stars', 'Vide : les Squishy et produits « phénomène » en stock, automatiquement.')}
         </div>
       </div>
-      ${editeurCartes('marques', [{ k: 'nom', l: 'Nom' }, { k: 'sous', l: 'Sous-titre' }, { k: 'logo', t: 'image', l: 'Logo' }, { k: 'couleur', t: 'couleur', l: 'Couleur de la marque' }, { k: 'accent', t: 'couleur', l: 'Couleur du fond du logo' }, { k: 'filtre', l: 'Marque dans le catalogue (pour les photos)' }, { k: 'lien', t: 'lien' }], 'Nos marques')}
+      ${editeurCartes('marques', [{ k: 'nom', l: 'Nom' }, { k: 'sous', l: 'Sous-titre' }, { k: 'logo', t: 'image', l: 'Logo' }, { k: 'couleur', t: 'couleur', l: 'Couleur de la marque' }, { k: 'filtre', l: 'Marque dans le catalogue (pour les photos)' }, { k: 'lien', t: 'lien' }], 'Nos marques')}
+      <div class="panel" id="acc-showroom">
+        <h2 class="bo-h2">Showroom</h2>
+        <div class="bo-grid2">
+          <label class="bo-field">Titre<input type="text" data-boc="acc" data-arg="showroom.titre" value="${esc(a.showroom.titre || '')}"></label>
+          ${champImage('showroom.image', a.showroom.image, 'Photo du showroom (vide : photo d\'origine)')}
+        </div>
+      </div>
     </div>`;
   }
   async function imageAccueil(input) {
