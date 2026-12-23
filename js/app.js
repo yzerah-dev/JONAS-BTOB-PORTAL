@@ -2681,10 +2681,24 @@
       // Ordinateur : survoler un rayon de la liste de gauche change le panneau de droite
       let minuteur;
       mega.addEventListener('mouseover', e => { const l = e.target.closest('[data-mega]'); if (!l || l.dataset.mega === mega.dataset.r) return; clearTimeout(minuteur); minuteur = setTimeout(() => mega._rendu(l.dataset.mega), 70); });
+      // Ordinateur : survoler un rayon de la barre ouvre le grand menu sur ses sous-rayons
+      const survol = window.matchMedia('(hover: hover) and (min-width: 900px)');
+      const nav = $('.rayons-nav'); let tOuvrir, tFermer;
+      nav.addEventListener('mouseover', e => {
+        if (!survol.matches) return;
+        clearTimeout(tFermer);
+        const l = e.target.closest('.rayons-nav__list a[data-rayon]');
+        if (!l) return;
+        clearTimeout(tOuvrir);
+        tOuvrir = setTimeout(() => { if (mega._ids?.includes(l.dataset.rayon)) { mega.classList.add('is-survol'); ouvrir(l.dataset.rayon); } }, mega.hidden ? 140 : 40);
+      });
+      nav.addEventListener('mouseleave', () => { clearTimeout(tOuvrir); if (!survol.matches || !mega.classList.contains('is-survol')) return; tFermer = setTimeout(() => { mega.classList.remove('is-survol'); fermer(); }, 220); });
+      nav.addEventListener('mouseenter', () => clearTimeout(tFermer));
+      $('#rayons-tous')?.addEventListener?.('click', () => mega.classList.remove('is-survol'));
       mega.addEventListener('focusin', e => { const l = e.target.closest('[data-mega]'); if (l && l.dataset.mega !== mega.dataset.r) mega._rendu(l.dataset.mega, true); });
     }
     mega.dataset.r = mega.dataset.r && onglets.some(o => o.id === mega.dataset.r) ? mega.dataset.r : (onglets[0]?.id || '');
-    mega._rendu = megaRayon;
+    mega._rendu = megaRayon; mega._ids = onglets.map(o => o.id);
     if (!mega.hidden) megaRayon(mega.dataset.r);
 
     /** Grand menu : rayons à gauche, sous-catégories et produits phares du rayon survolé à droite. */
