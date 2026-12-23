@@ -1401,12 +1401,12 @@
     const base = p => p.enStock !== false && !p.fobSeulement;
     let liste = filtrerParMode(data.produits.filter(p => base(p) && critere(p)));
     // Sélection courte : on complète avec des produits en stock, photographiés et chiffrés
-    if (liste.length < 8) {
+    if (liste.length < 16) {
       const deja = new Set(liste.map(p => p.ref));
       liste = liste.concat(filtrerParMode(data.produits.filter(p => !deja.has(p.ref) && base(p) && p.photo !== false && p.prixUnitaire != null))
-        .sort((a, b) => (b.stockDispo || 0) - (a.stockDispo || 0)).slice(0, 8 - liste.length));
+        .sort((a, b) => (b.stockDispo || 0) - (a.stockDispo || 0)).slice(0, 16 - liste.length));
     }
-    liste = liste.sort((a, b) => (b.photo !== false) - (a.photo !== false)).slice(0, 12);
+    liste = liste.sort((a, b) => (b.photo !== false) - (a.photo !== false)).slice(0, 16);
     if (!liste.length) return '';
     return `
       <section class="section rangee">
@@ -1485,7 +1485,7 @@
   function rangeePretACharger() {
     if (!fobAutorise() || prixMasques()) return '';
     const liste = data.produits.filter(p => pretACharger(p) && visiblePourClient(p))
-      .sort((a, b) => (a.delaiChargement - b.delaiChargement) || ((b.photo !== false) - (a.photo !== false))).slice(0, 12);
+      .sort((a, b) => (a.delaiChargement - b.delaiChargement) || ((b.photo !== false) - (a.photo !== false))).slice(0, 16);
     if (!liste.length) return '';
     return `
       <section class="section rangee rangee--pret">
@@ -1525,7 +1525,7 @@
     if (!arrivagesVisibles()) return '';
     const cle = p => arrivageDate(p.arrivage) || (arrivageImminent(p.arrivage) ? '0' : '9');
     const liste = data.produits.filter(p => p.arrivage && !p.fobSeulement && visiblePourClient(p))
-      .sort((a, b) => cle(a).localeCompare(cle(b)) || (b.photo !== false) - (a.photo !== false)).slice(0, 12);
+      .sort((a, b) => cle(a).localeCompare(cle(b)) || (b.photo !== false) - (a.photo !== false)).slice(0, 16);
     if (!liste.length) return '';
     return `
       <section class="section rangee rangee--arrivages">

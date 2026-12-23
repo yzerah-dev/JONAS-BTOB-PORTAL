@@ -2205,3 +2205,29 @@ body.is-natif { padding-top: env(safe-area-inset-top); }
   .cnx__logo { display: none; }
   .cnx__pour { border-radius: 18px; }
 }
+
+/* =========================================================
+   Accueil : rangées de produits en PLEINE LARGEUR, en grille fixe
+   (plus de carrousel qui défile dans son cadre). 2 lignes complètes,
+   le nombre de colonnes suit la largeur de l'écran ; « Tout voir » pour le reste.
+   ========================================================= */
+.rangee, .a-la-une { width: 100vw; margin-left: calc(50% - 50vw); padding-left: var(--gutter); padding-right: var(--gutter); }
+@media (min-width: 1024px) { .rangee, .a-la-une { padding-left: 40px; padding-right: 40px; } }
+.rangee__track, .rangee .rangee__track {
+  display: grid; grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(var(--rg-cols), minmax(0, 1fr));
+  gap: 12px; overflow: visible; scroll-snap-type: none; margin: 0; padding: 4px 0 10px;
+  --rg-cols: 2;
+}
+.rangee__track > * { scroll-snap-align: none; }
+@media (min-width: 560px)  { .rangee .rangee__track { --rg-cols: 3; } }
+@media (min-width: 720px)  { .rangee .rangee__track { --rg-cols: 4; } }
+@media (min-width: 1024px) { .rangee .rangee__track { --rg-cols: 6; gap: 14px; } }
+@media (min-width: 1440px) { .rangee .rangee__track { --rg-cols: 8; gap: 16px; } }
+/* Toujours 2 lignes complètes : on masque ce qui dépasse */
+@media (max-width: 559px) { .rangee__track > :nth-child(n + 5) { display: none; } }
+@media (min-width: 560px) and (max-width: 719px) { .rangee__track > :nth-child(n + 7) { display: none; } }
+@media (min-width: 720px) and (max-width: 1023px) { .rangee__track > :nth-child(n + 9) { display: none; } }
+@media (min-width: 1024px) and (max-width: 1439px) { .rangee__track > :nth-child(n + 13) { display: none; } }
+.a-la-une .grid--une { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .a-la-une .grid--une { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 719px)  { .a-la-une .grid--une { grid-template-columns: 1fr; } }
