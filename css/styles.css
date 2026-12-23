@@ -2781,3 +2781,10 @@ body.is-admin .header { border-bottom: 1px solid #ECEAE5; }
 /* « Connecter ma caisse » en rouge */
 .pil-hero__caisse, .caisse .pil-btn-caisse, .pil-btn-caisse { background: #E30613; color: #FFFFFF; border: 2px solid #E30613; }
 .pil-hero__caisse:hover, .pil-btn-caisse:hover { background: #C00511; border-color: #C00511; color: #FFFFFF; }
+/* Menu des rayons : barre jaune Jonas (remplace la barre noire) */
+.rayons-nav { background: #FFD400; }
+.rayons-nav a { color: #111111; font-weight: 900; letter-spacing: .04em; }
+.rayons-nav a:hover, .rayons-nav a.is-active { border-bottom-color: #E30613; background: rgba(0,0,0,.06); }
+.rayons-nav__arrivages { color: #E30613 !important; }
+@media (max-width: 1023px) { .rayons-nav__list { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); } }
+.rayons-nav li:first-child a { padding-left: 12px; margin-left: -12px; }
