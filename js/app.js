@@ -452,7 +452,7 @@
     { id: 'bagagerie', nom: 'Bagagerie', prefixe: '2507' },
     { id: 'bazar', nom: 'Bazar', prefixe: '2508' },
     { id: 'loisirs', nom: 'Loisirs', prefixe: '2509' },
-    { id: 'divers', nom: 'Divers', prefixe: null }
+    { id: 'divers', nom: 'Équipement magasin', prefixe: null }
   ];
 
   const PETITS_MOTS = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'et', 'à', 'au', 'aux', 'en', 'pour', 'sur', 'd', 'l']);
@@ -481,6 +481,48 @@
 
   const PORT_A_CONFIRMER = 'a-confirmer';
 
+  /* Rangement des articles que l'ERP laisse sans famille (ou dans « Textile à ranger ») :
+     la désignation dit où ils vont. Règles lues dans l'ordre, la première qui colle gagne. */
+  const FAMILLES_A_RANGER = /^(|YONI|NETOY|XE|MATE)$/;
+  const EQUIPEMENT = { code: '', nom: 'ÉQUIPEMENT MAGASIN & PLV' };
+  const RANGEMENT_MOTS = [
+    [/\b(plv|pr[ée]sentoir|gondol|rack|rehausse|panier+e metal|bac [àa] fouille|porte-?[ée]tiquet|meuble haut|bande rives|fleche plv|consign|pour magasin|bouteille (plastique|pet)|\bibc\b)/i, null],
+    [/tondeur|pince [àa]? ?[ée]piler|miroir [àa] ventouse|peigne/i, 'ACCESSOIRES BEAUTE'],
+    [/culotte|bikini|brassi[èe]re|short (legging|cycliste)|boxer c[ôo]tel/i, 'SOUS VETEMENT FEMME'],
+    [/socquette|chaussette/i, 'SOUS VETEMENT HOMME'],
+    [/baskets? homme/i, 'CHAUSSURE HOMME'],
+    [/claquette/i, 'CLAQUETTES FEMME'],
+    [/polaire femme|pull femme|sweat femme/i, 'PULL & SWEAT FEMME'],
+    [/jogging.*homme|pantalon/i, 'PANTALONS HOMME'],
+    [/kids|enfant|\b\d+a \d+a\b/i, 'VETEMENT ENFANT'],
+    [/foulard|[ée]charpe|bonnet/i, 'ACCESSOIRES DE MODE FEMME'],
+    [/gel (douche|bain|de bain|lavant)|\bgel 250|shampo|savon|s[ée]rum|d[ée]pilatoire|lavant corps/i, 'SOIN CORPS ET CHEVEUX'],
+    [/salle de bains?/i, 'SALLE DE BAIN & WC'],
+    [/miroir|g[âa]teau de veille/i, 'DÉCORATION'],
+    [/nettoyant|blanchisseur/i, "PRODUITS D'ENTRETIEN"],
+    [/chiffon|lavette|serpill|plumeau|[ée]ponge|brosse adh[ée]sive|fond d.[ée]vier|organisateur nettoyage|[ée]vier grille/i, 'ARTICLES MENAGERS'],
+    [/cintre|sac de lavage/i, 'SOIN DU LINGE'],
+    [/calculatrice|adh[ée]sif|stylo/i, 'PAPETTERIE'],
+    [/pinceau/i, 'LOISIRS CRÉATIFS'],
+    [/cutter/i, 'BRICOLAGE'],
+    [/pelle de jardin|thermom[èe]tre/i, 'PLEIN AIR'],
+    [/chariot/i, 'CHARIOTS ET SACS'],
+    [/pain|truffe/i, 'EPICERIE SALEE'],
+    [/moule|rouleau [àa] p[âa]tisserie|couvercle po[êe]le|grille cuisine/i, 'CUISSON'],
+    [/bocal|gourde|bouteille|gobelet [àa] yaourt|sacs? multi.?usages|refermable|\bibc\b/i, 'CONSERVATION'],
+    [/verre|gobelet|m[ée]nag[èe]re|beurrier|plateau|verseuse|cuill[èe]re de service|porte couverts|tire ?bouchon/i, 'ART DE LA TABLE'],
+    [/presse pur[ée]e|pelle inox|[ée]cumoire|louche|cuill[èe]re|fourchette|fouet|batteur|[ée]plucheur|filtre|ustensile|repose|moulin|cure-dents|rouleau de cuisine/i, 'USTENSILE DE CUISINE']
+  ];
+  /** Famille ERP « rangée » : celle de l'ERP si elle est bonne, sinon celle que la désignation indique. */
+  function familleRangee(f, designation, familles) {
+    if (!FAMILLES_A_RANGER.test(f.code || '') || f.nom === 'HOMEWEAR HOMME') return f;
+    const regle = RANGEMENT_MOTS.find(([re]) => re.test(designation || ''));
+    if (regle && !regle[1]) return EQUIPEMENT;
+    const nom = regle ? regle[1] : (f.code === 'XE' || f.code === 'MATE') ? null : f.code === 'NETOY' ? "PRODUITS D'ENTRETIEN" : null;
+    if (!nom) return (f.code === 'XE' || f.code === 'MATE') ? EQUIPEMENT : f;
+    return familles.find(x => x.nom === nom) || f;
+  }
+
   function convertirCatalogueErp(cat, kit) {
     const familles = new Map(cat.familles.map(f => [f.id, f]));
     const kitParRef = new Map(kit.produits.filter(p => !p.exemple).map(p => [p.ref, p]));
@@ -488,7 +530,7 @@
       // Article sans désignation (fiche incomplète dans l'ERP) : non affiché
       .filter(a => (a.designation && a.designation.trim()) || kitParRef.has(a.ref))
       .map(a => {
-      const f = familles.get(a.famille) || { code: '', nom: 'Autres' };
+      const f = familleRangee(familles.get(a.famille) || { code: '', nom: 'Autres' }, a.designation, cat.familles);
       const { designation, marque } = decouperDesignation(a.designation);
       const k = kitParRef.get(a.ref) || {};
       const fobSeul = /^FOB_/i.test(a.ref);
@@ -6831,7 +6873,7 @@
 
   /* ---------- Vitrine pour les visiteurs : « Devenez partenaire du leader du discount » ---------- */
   const UNIVERS_VITRINE = [['menage', 'Ménage'], ['maison', 'Maison'], ['cuisine', 'Cuisine'], ['beaute', 'Beauté'], ['textile', 'Textile'],
-    ['epicerie', 'Épicerie'], ['bagagerie', 'Bagagerie'], ['bazar', 'Bazar'], ['loisirs', 'Loisirs'], ['divers', 'Divers']];
+    ['epicerie', 'Épicerie'], ['bagagerie', 'Bagagerie'], ['bazar', 'Bazar'], ['loisirs', 'Loisirs'], ['divers', 'Équipement magasin']];
   /** Bandeau « Prenez rendez-vous dans notre showroom » (vitrine et accueil client). */
   const PHOTO_SHOWROOM = 'images/showroom/showroom.jpg';
   function blocShowroom() {
