@@ -1,0 +1,18 @@
+# En-têtes HTTP (Cloudflare Pages / Netlify). Sécurité + interdiction IA et indexation des contenus.
+/*
+  X-Robots-Tag: noai, noimageai, noarchive, nosnippet, noimageindex
+  tdm-reservation: 1
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://rozamuriipitypwykvxv.supabase.co wss://rozamuriipitypwykvxv.supabase.co https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests
+
+/robots.txt
+  X-Robots-Tag: noindex
+
+/images/*
+  X-Robots-Tag: noindex, noimageindex, noai, noimageai
+  Cache-Control: public, max-age=86400

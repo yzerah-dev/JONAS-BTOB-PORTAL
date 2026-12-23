@@ -7762,6 +7762,11 @@
     toast(error ? 'Publication impossible : ' + error.message : 'Accueil publié pour les clients');
   }
 
+  /* ---------- Anti-aspiration côté navigateur (frein, pas une protection absolue : la vraie est en base) ---------- */
+  const robotDetecte = () => !window.JONAS_APERCU_CLIENT && !window.JONAS_APERCU_ADMIN && (navigator.webdriver === true || /HeadlessChrome|PhantomJS|Puppeteer|Playwright|Selenium|python-requests|curl\//i.test(navigator.userAgent));
+  document.addEventListener('contextmenu', e => { if (e.target.closest?.('.card img, .mini img, .tiktok img, .cartouche img, .product img, .gallery img, [class*="photo"] img')) e.preventDefault(); });
+  document.addEventListener('dragstart', e => { if (e.target.tagName === 'IMG') e.preventDefault(); });
+
   function router() {
     clearInterval(minuterieCarrousel);
     if (!$('#drawer').hidden) fermerTiroir();
@@ -8126,6 +8131,8 @@
     if (CONFIG.sourceCatalogue && !ferme) {
       try {
         // Catalogue privé servi par Supabase aux comptes reconnus ; sinon fichier (aperçu claude.ai)
+        // Navigateur piloté par un robot (Selenium, Puppeteer, Playwright…) hors aperçu : pas de catalogue
+        if (robotDetecte()) throw new Error('robot');
         let brut = await rpcConnecte('catalogue_site', {}, 30000);
         if (brut?.articles?.length) data.catalogueSupabase = brut.maj || true;
         else {

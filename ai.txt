@@ -1,0 +1,6 @@
+# Jonas International — politique IA
+# Toute utilisation des contenus de ce site (textes, photos, prix, catalogue, fiches produits)
+# pour entraîner, alimenter ou interroger des systèmes d'intelligence artificielle est interdite.
+# Collecte automatisée (scraping) interdite. Réserve de droits : art. L.122-5-3 CPI, directive UE 2019/790 art. 4.
+User-Agent: *
+Disallow: /

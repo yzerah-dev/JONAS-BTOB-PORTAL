@@ -538,3 +538,12 @@ grant execute on function public.photos_du_jour() to anon, authenticated;
 --   site_reglages cle « accueil » : { sections: [{id, actif, titre, debut, fin}], discount, nouveautes, collections, tiktok, marques }
 --   accueil_site() : lecture pour les clients connectés (authenticated). Images importées : compartiment public site-fob, dossier accueil/.
 -- =========================================================
+
+-- =========================================================
+-- 38. Anti-aspiration (migration « anti_aspiration_plafonds »)
+--   site_appels_api : compteur d'appels par compte, fonction et jour (lecture admin seulement)
+--   compter_appel(fonction, max) : interne ; au-delà du plafond → erreur « Trop de requêtes » jusqu'au lendemain (admins exemptés)
+--   catalogue_site()     → 80 appels / jour / compte (puis catalogue_site_brut, interne)
+--   historique_client()  → 150 appels / jour / compte (puis historique_client_brut, interne)
+--   Repérer un aspirateur : select * from site_appels_api where bloque_le is not null order by jour desc;
+-- =========================================================

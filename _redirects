@@ -1,0 +1,7 @@
+# Dossiers internes jamais servis (même s'ils étaient déployés par erreur)
+/data/*        /404.html  404
+/supabase/*    /404.html  404
+/tools/*       /404.html  404
+/docs/*        /404.html  404
+/mobile/*      /404.html  404
+/README.md     /404.html  404
