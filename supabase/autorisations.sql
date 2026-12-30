@@ -57,4 +57,4 @@ language sql stable security definer set search_path = public as $$
     (select r.refs from public.site_autorisations_refs r where r.portee = '*'), '{}') end;
 $$;
 revoke execute on function public.refs_masquees_session() from public, anon, authenticated;
--- Puis, dans catalogue_site_brut : … from fusion where ref <> all(public.refs_masquees_session()) (voir migration autorisations_catalogue).
+-- catalogue_site_brut : v_masques text[] := public.refs_masquees_session(); … from fusion where ref <> all(v_masques) (migration autorisations_catalogue, appliquée).
