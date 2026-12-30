@@ -3198,14 +3198,14 @@
       const sets = {};
       for (const pt of ['*', ...NOMS_GROUPES.keys()]) {
         const l = data.produits.filter(p => etatAut(p, pt === '*' ? null : pt).etat === 'masque').map(p => p.ref);
-        if (l.length) sets[pt] = l;
+        sets[pt] = l; // toutes les portées, même vides (sinon le serveur retomberait sur la règle globale)
       }
       const brut = JSON.stringify(sets); let h = 0; for (let i = 0; i < brut.length; i++) h = (h * 31 + brut.charCodeAt(i)) | 0;
       const sig = brut.length + ':' + h;
       const sb = await supabaseAdmin();
       if (sigAutPubliee === undefined) { const { data: r } = await sb.from('site_reglages').select('valeur').eq('cle', 'autorisations_calcul').maybeSingle(); sigAutPubliee = r?.valeur?.sig || null; }
       if (!force && sig === sigAutPubliee) return;
-      if (!Object.keys(sets).length && !sigAutPubliee) return; // rien à publier
+      if (!autorisations.length && !sigAutPubliee) return; // rien à publier
       const { error } = await sb.rpc('admin_publier_autorisations', { p_sets: sets, p_sig: sig });
       if (error) { toast('Autorisations non appliquées par le serveur : ' + error.message); return; }
       sigAutPubliee = sig;
