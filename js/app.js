@@ -938,6 +938,11 @@
       compte.carrousel = Array.isArray(j.carrousel) ? j.carrousel : null; // visuels du carrousel d'accueil (admin) // 5 produits mis en avant (admin)
       compte.cif = j.cif || {}; compte.cifReglages = j.cif_reglages || null; // prix CIF (€ HT / pce) et capacité du conteneur // minimum / pas de vente du groupe du client, par produit // franco par livraison du groupe du client (site_reglages.franco_par_groupe)
     } catch (err) { console.warn('Compte client indisponible.', err); compte.etat = 'anonyme'; }
+    // Autorisations d'affichage qui concernent ce compte (global + son groupe)
+    if (compte.etat === 'connecte' || compte.etat === 'admin') rpcConnecte('autorisations_site').then(v => {
+      if (!Array.isArray(v) || admin.autorisationsCompletes) return;
+      chargerAutorisations(v); if (!location.hash.startsWith('#/admin')) router();
+    });
   }
   /** Après une commande : e-mail à l'équipe Jonas et confirmation au client (fonction notifier-commande, sans bloquer). */
   function avertirCommande(id) {
@@ -2794,10 +2799,54 @@
   }
   const groupesDe = p => pres.groupes.filter(g => (g.refs || []).includes(p.ref) || (g.familles || []).includes(p.sousCategorie));
 
+  /* ---------- Autorisations d'affichage (Supabase : site_autorisations) ----------
+     Règle = { portee: '*' (tous les clients) ou code de groupe client, type: rayon|famille|marque|produit, valeur, etat: visible|masque }.
+     Le niveau le plus précis l'emporte (produit > sous-famille > marque > rayon), puis le groupe le plus précis (… > GSA > global).
+     Le serveur applique aussi le résultat (site_autorisations_refs) : un client ne reçoit pas les produits qui lui sont masqués. */
+  const CLE_AUTORISATIONS = 'jonas-autorisations';
+  let autorisations = [];
+  let indexAutorisations = null;
+  const NIVEAUX_AUT = ['produit', 'famille', 'marque', 'rayon'];
+  const cleFamille = p => (p.rayon || '') + '|' + (p.sousCategorie || '');
+  /** Marque d'un produit pour les autorisations : celle de la fiche, sinon une marque connue citée dans la désignation. */
+  function marqueAut(p) {
+    const m = motsDe(p.marque).join(' ');
+    if (m) return m;
+    const g = groupeMarque(p);
+    return g && marquesTri && (marquesTri.fiches.has(g) || marquesTri.fins.has(g)) ? g : '';
+  }
+  const valeurAut = (p, type) => type === 'produit' ? p.ref : type === 'famille' ? cleFamille(p) : type === 'marque' ? marqueAut(p) : (p.rayon || '');
+  function chargerAutorisations(liste) {
+    autorisations = Array.isArray(liste) ? liste.filter(x => x && x.portee && x.type && x.valeur && x.etat) : [];
+    indexAutorisations = null;
+  }
+  function indexAut() {
+    if (!indexAutorisations) { indexAutorisations = new Map(); autorisations.forEach(a => indexAutorisations.set(a.portee + '\u0001' + a.type + '\u0001' + a.valeur, a.etat)); }
+    return indexAutorisations;
+  }
+  const regleAut = (portee, type, valeur) => indexAut().get(portee + '\u0001' + type + '\u0001' + valeur) || null;
+  /** Portées d'un groupe, de la plus précise à la plus large : DISC.HARD.MAG.FRA, DISC.HARD.MAG, DISC.HARD, DISC, * */
+  const porteesDe = groupe => { const l = []; const parts = (groupe || '').split('.').filter(Boolean); for (let i = parts.length; i > 0; i--) l.push(parts.slice(0, i).join('.')); l.push('*'); return l; };
+  /** État d'un produit pour un groupe : { etat, type, portee } (etat 'visible' par défaut, sans règle). */
+  function etatAut(p, groupe, sauf) {
+    if (!autorisations.length && !sauf) return { etat: 'visible', type: null, portee: null };
+    const portees = porteesDe(groupe);
+    for (const type of NIVEAUX_AUT) {
+      const v = valeurAut(p, type); if (!v) continue;
+      for (const portee of portees) {
+        if (sauf && sauf.portee === portee && sauf.type === type && sauf.valeur === v) continue;
+        const e = regleAut(portee, type, v);
+        if (e) return { etat: e, type, portee };
+      }
+    }
+    return { etat: 'visible', type: null, portee: null };
+  }
+  const autoriseAffichage = p => etatAut(p, clientCourant()?.groupe || null).etat !== 'masque';
+
   /** Le client courant peut-il voir ce produit ? (masquage, réservation du produit et de ses groupes) */
   function visiblePourClient(p) {
     const r = reglage(p.ref);
-    if (r.masque || !autorise(r.visibilite) || bloque(r.bloques)) return false;
+    if (!autoriseAffichage(p) || r.masque || !autorise(r.visibilite) || bloque(r.bloques)) return false;
     return groupesDe(p).every(g => !g.masque && autorise(g.visibilite) && !bloque(g.bloques));
   }
   const forceEnRupture = p => reglage(p.ref).forcer ?? !!p.permanent; // réglé dans l'admin ; sinon produit permanent
@@ -2935,6 +2984,10 @@
           if (!r) return; pres.cifPrix = {}; r.forEach(x => { pres.cifPrix[x.reference] = { prix: +x.prix, pal: x.pieces_palette }; }); appliquerReglages();
         });
         chargerPrixSaisis(sb);
+        sb.from('site_autorisations').select('portee,type,valeur,etat').then(({ data: r, error: e }) => {
+          if (e || !r) return; admin.autorisationsCompletes = true; chargerAutorisations(r);
+          if (bo.vue === 'autorisations') rendreAdmin(); publierAutorisations(false);
+        });
         sb.from('site_minimums').select('categorie,reference,minimum,pas').then(({ data: r }) => {
           if (!r) return; pres.minimums = {};
           r.forEach(x => { (pres.minimums[x.categorie] = pres.minimums[x.categorie] || {})[x.reference] = { min: x.minimum, pas: x.pas }; });
@@ -3015,6 +3068,148 @@
         + (g.enfants ? `<div class="bo-grp-enf">${g.enfants.map(e => ligne(e, niv + 1)).join('')}</div>` : '');
     };
     return `<div class="bo-grp-arbre">${ARBRE_GROUPES.map(g => `<div class="bo-grp-col">${ligne(g, 0)}</div>`).join('')}</div>`;
+  }
+
+  /* ---------- Admin : autorisations d'affichage (global et par groupe client) ---------- */
+  const LIB_TYPES_AUT = { rayon: 'Rayon', famille: 'Sous-famille', marque: 'Marque', produit: 'Produit' };
+  const libPortee = c => c === '*' ? 'Tous les clients' : libelleGroupe(c);
+  function libValeurAut(type, v) {
+    if (type === 'rayon') return data.rayons.find(r => r.id === v)?.nom || v;
+    if (type === 'famille') { const [r, f] = v.split('|'); return `${data.rayons.find(x => x.id === r)?.nom || r} › ${f || '—'}`; }
+    if (type === 'produit') { const p = produitsParRef.get(v); return p ? `${v} · ${p._erp?.designation || p.designation}` : v; }
+    return v.replace(/\b\w/g, c => c.toUpperCase());
+  }
+  /** État hérité d'une ligne (rayon, sous-famille, marque) pour la portée choisie, sans les règles plus fines. */
+  function etatLigneAut(type, valeur, rayon) {
+    const portees = porteesDe(bo.autPortee === '*' ? '' : bo.autPortee);
+    const essais = type === 'famille' ? [['famille', valeur], ['rayon', rayon]] : [[type, valeur]];
+    for (const [t, v] of essais) for (const pt of portees) { const e = regleAut(pt, t, v); if (e) return { etat: e, type: t, portee: pt }; }
+    return { etat: 'visible', type: null, portee: null };
+  }
+  function ctrlAut(type, valeur, rayon) {
+    const ici = regleAut(bo.autPortee, type, valeur);
+    const eff = etatLigneAut(type, valeur, rayon);
+    const herite = !ici && eff.type ? ` <small>hérité : ${esc(LIB_TYPES_AUT[eff.type].toLowerCase())}${eff.portee !== bo.autPortee ? ', ' + esc(libPortee(eff.portee)) : ''}</small>` : '';
+    const b = (etat, lib) => `<button type="button" class="aut-btn aut-btn--${etat} ${(ici || 'auto') === etat ? 'is-on' : ''}" data-bo="aut-set" data-arg="${etat}" data-type="${type}" data-valeur="${esc(valeur)}">${lib}</button>`;
+    return `<span class="aut-etat aut-etat--${eff.etat}">${eff.etat === 'masque' ? 'Masqué' : 'Visible'}${herite}</span>
+      <span class="aut-ctrl" role="group" aria-label="Réglage">${b('auto', 'Auto')}${b('visible', 'Visible')}${b('masque', 'Masqué')}</span>`;
+  }
+  function ligneProduitAut(p) {
+    const e = etatAut(p, bo.autPortee === '*' ? null : bo.autPortee);
+    return `<div class="aut-ligne aut-ligne--prod">
+      <span class="aut-nom"><strong>${esc(p.ref)}</strong> ${esc(p._erp?.designation || p.designation)}<small>${esc(data.rayons.find(r => r.id === p.rayon)?.nom || '')}${p.sousCategorie ? ' › ' + esc(p.sousCategorie) : ''}${marqueAut(p) ? ' · ' + esc(libValeurAut('marque', marqueAut(p))) : ''} · stock ${(p.stockDispo ?? 0).toLocaleString('fr-FR')}</small></span>
+      ${regleAut(bo.autPortee, 'produit', p.ref) ? '' : `<span class="aut-etat aut-etat--${e.etat}">${e.etat === 'masque' ? 'Masqué' : 'Visible'}${e.type ? ` <small>par ${esc(LIB_TYPES_AUT[e.type].toLowerCase())}${e.portee !== bo.autPortee ? ', ' + esc(libPortee(e.portee)) : ''}</small>` : ''}</span>`}
+      ${ctrlAut('produit', p.ref)}
+    </div>`;
+  }
+  function resultatsAut(q) {
+    const n = normaliser(q || '').trim();
+    if (n.length < 2) return '<p class="bo-hint">Tapez au moins 2 caractères (nom, référence ou EAN).</p>';
+    const l = data.produits.filter(p => normaliser(p.ref).includes(n) || (p.ean || '').includes(n) || normaliser(p._erp?.designation || p.designation).includes(n)).slice(0, 40);
+    return l.length ? l.map(ligneProduitAut).join('') : '<p class="bo-hint">Aucun produit.</p>';
+  }
+  function vueAutorisations() {
+    bo.autPortee = bo.autPortee || '*'; bo.autOnglet = bo.autOnglet || 'rayons'; bo.autOuverts = bo.autOuverts || new Set();
+    const groupe = bo.autPortee === '*' ? null : bo.autPortee;
+    // Effet réel sur le catalogue pour cette portée
+    const cpt = { rayon: new Map(), famille: new Map(), marque: new Map() };
+    let visibles = 0, enStock = 0, enStockVis = 0;
+    const plus = (m, k, vis) => { if (!k) return; const c = m.get(k) || [0, 0]; c[1]++; if (vis) c[0]++; m.set(k, c); };
+    data.produits.forEach(p => {
+      const vis = etatAut(p, groupe).etat !== 'masque';
+      if (vis) visibles++; if ((p.stockDispo || 0) > 0) { enStock++; if (vis) enStockVis++; }
+      plus(cpt.rayon, p.rayon, vis); plus(cpt.famille, cleFamille(p), vis); plus(cpt.marque, marqueAut(p), vis);
+    });
+    const badge = c => c ? `<span class="aut-cpt ${!c[0] ? 'aut-cpt--zero' : c[0] < c[1] ? 'aut-cpt--part' : ''}">${c[0].toLocaleString('fr-FR')} / ${c[1].toLocaleString('fr-FR')}</span>` : '';
+    const nbRegles = pt => autorisations.filter(a => a.portee === pt).length;
+    const ligneArbre = (g, niv) => `<button type="button" class="aut-portee ${g.code === bo.autPortee ? 'is-on' : ''}" style="--niv:${niv}" data-bo="aut-portee" data-arg="${esc(g.code)}">${esc(g.nom)}${nbRegles(g.code) ? `<small>${nbRegles(g.code)}</small>` : ''}</button>`
+      + (g.enfants ? g.enfants.map(e => ligneArbre(e, niv + 1)).join('') : '');
+    const regles = autorisations.filter(a => a.portee === bo.autPortee).sort((a, b) => NIVEAUX_AUT.indexOf(b.type) - NIVEAUX_AUT.indexOf(a.type));
+    let corps = '';
+    if (bo.autOnglet === 'rayons') {
+      const rayons = data.rayons.filter(r => cpt.rayon.has(r.id));
+      corps = rayons.map(r => {
+        const ouvert = bo.autOuverts.has(r.id);
+        const fams = [...cpt.famille.keys()].filter(k => k.startsWith(r.id + '|')).sort((a, b) => a.localeCompare(b, 'fr'));
+        return `<div class="aut-bloc">
+          <div class="aut-ligne aut-ligne--rayon">
+            <button type="button" class="aut-plier" data-bo="aut-ouvrir" data-arg="${esc(r.id)}" aria-expanded="${ouvert}">${ouvert ? '▾' : '▸'}</button>
+            <span class="aut-nom"><strong>${esc(r.nom)}</strong> ${badge(cpt.rayon.get(r.id))}</span>
+            ${ctrlAut('rayon', r.id)}
+          </div>
+          ${ouvert ? fams.map(k => `<div class="aut-ligne aut-ligne--fam"><span class="aut-nom">${esc(k.split('|')[1] || 'Sans sous-famille')} ${badge(cpt.famille.get(k))}</span>${ctrlAut('famille', k, r.id)}</div>`).join('') : ''}
+        </div>`;
+      }).join('');
+    } else if (bo.autOnglet === 'marques') {
+      const n = normaliser(bo.autMq || '');
+      const marques = [...cpt.marque.entries()].filter(([m, c]) => (c[1] >= 2 || regleAut(bo.autPortee, 'marque', m)) && (!n || m.includes(n))).sort((a, b) => b[1][1] - a[1][1]).slice(0, 150);
+      corps = `<label class="bo-field">Filtrer les marques <input type="search" data-boc="aut-mq" value="${esc(bo.autMq || '')}" placeholder="ex. haribo, milia…"></label>`
+        + marques.map(([m, c]) => `<div class="aut-ligne"><span class="aut-nom"><strong>${esc(libValeurAut('marque', m))}</strong> ${badge(c)}</span>${ctrlAut('marque', m)}</div>`).join('')
+        + '<p class="bo-hint">Marques lues sur la fiche produit ou reconnues dans la désignation.</p>';
+    } else {
+      corps = `<label class="bo-field">Chercher un produit <input type="search" data-boq="aut" value="${esc(bo.autQ || '')}" placeholder="Nom, référence ou EAN…"></label>
+        <div id="aut-res">${resultatsAut(bo.autQ)}</div>`;
+    }
+    return `
+      <div class="aut">
+        <aside class="aut-side">
+          <p class="bo-sous">Pour qui ?</p>
+          <button type="button" class="aut-portee aut-portee--global ${bo.autPortee === '*' ? 'is-on' : ''}" data-bo="aut-portee" data-arg="*">🌍 Tous les clients${nbRegles('*') ? `<small>${nbRegles('*')}</small>` : ''}</button>
+          <p class="bo-sous">Groupes clients</p>
+          ${ARBRE_GROUPES.map(g => ligneArbre(g, 0)).join('')}
+        </aside>
+        <div class="aut-main">
+          <div class="aut-tete">
+            <div>
+              <h2 class="bo-h2">${esc(libPortee(bo.autPortee))}</h2>
+              <p class="bo-hint">${bo.autPortee === '*' ? 'Réglage de base, pour tous les clients. Un groupe peut ensuite faire une exception.' : 'Exceptions pour ce groupe (et ses sous-groupes). « Auto » reprend le réglage du groupe parent ou de « Tous les clients ».'}</p>
+            </div>
+            <div class="aut-resume"><strong>${visibles.toLocaleString('fr-FR')}</strong> / ${data.produits.length.toLocaleString('fr-FR')} produits visibles<small>dont ${enStockVis.toLocaleString('fr-FR')} / ${enStock.toLocaleString('fr-FR')} en stock</small></div>
+          </div>
+          ${regles.length ? `<div class="aut-regles"><span class="bo-sous">Règles de ${esc(libPortee(bo.autPortee))} :</span>${regles.map(a => `<span class="aut-chip aut-chip--${a.etat}">${LIB_TYPES_AUT[a.type]} ${esc(libValeurAut(a.type, a.valeur))} · ${a.etat === 'masque' ? 'masqué' : 'visible'}<button type="button" data-bo="aut-set" data-arg="auto" data-type="${a.type}" data-valeur="${esc(a.valeur)}" aria-label="Retirer la règle">✕</button></span>`).join('')}</div>` : ''}
+          <div class="chips">${[['rayons', 'Rayons & sous-familles'], ['marques', 'Marques'], ['produits', 'Produits']].map(([k, l]) => `<button type="button" class="chip ${bo.autOnglet === k ? 'is-active' : ''}" data-bo="aut-onglet" data-arg="${k}">${l}</button>`).join('')}</div>
+          <p class="bo-hint">Le réglage le plus précis l'emporte : produit › sous-famille › marque › rayon ; à niveau égal, le groupe le plus précis l'emporte sur « Tous les clients ». Les compteurs montrent les produits visibles / au catalogue.</p>
+          <div class="aut-liste">${corps}</div>
+          <p class="bo-hint">${admin.session && !apercuSansConnexion() ? '✔ Enregistré dans Supabase et appliqué par le serveur : un client ne reçoit pas les produits qui lui sont masqués.' : 'Mode démonstration : réglages gardés dans ce navigateur.'} Vérifiez avec <a href="#" data-bo="vue" data-arg="apercu">Aperçu client › Voir comme ce groupe</a>.</p>
+        </div>
+      </div>`;
+  }
+  /** Enregistre une règle (ou la retire avec 'auto'). */
+  async function reglerAutorisation(type, valeur, etat) {
+    const pt = bo.autPortee || '*';
+    autorisations = autorisations.filter(a => !(a.portee === pt && a.type === type && a.valeur === valeur));
+    if (etat !== 'auto') autorisations.push({ portee: pt, type, valeur, etat });
+    chargerAutorisations(autorisations); rendreAdmin();
+    if (admin.session && !apercuSansConnexion()) {
+      const sb = await supabaseAdmin();
+      const { error } = etat === 'auto'
+        ? await sb.from('site_autorisations').delete().match({ portee: pt, type, valeur })
+        : await sb.from('site_autorisations').upsert({ portee: pt, type, valeur, etat, par: admin.email, maj: new Date().toISOString() });
+      if (error) { toast('Réglage non enregistré : ' + error.message); return; }
+      publierAutorisations(true);
+    } else { try { localStorage.setItem(CLE_AUTORISATIONS, JSON.stringify(autorisations)); } catch { /* ignoré */ } }
+  }
+  /** Calcule, pour chaque portée, les références masquées et les envoie au serveur (qui filtre le catalogue). */
+  let minuteurAut = null, sigAutPubliee;
+  function publierAutorisations(force) {
+    if (!admin.session || apercuSansConnexion() || !data.produits?.length) return;
+    clearTimeout(minuteurAut);
+    minuteurAut = setTimeout(async () => {
+      const sets = {};
+      for (const pt of ['*', ...NOMS_GROUPES.keys()]) {
+        const l = data.produits.filter(p => etatAut(p, pt === '*' ? null : pt).etat === 'masque').map(p => p.ref);
+        if (l.length) sets[pt] = l;
+      }
+      const brut = JSON.stringify(sets); let h = 0; for (let i = 0; i < brut.length; i++) h = (h * 31 + brut.charCodeAt(i)) | 0;
+      const sig = brut.length + ':' + h;
+      const sb = await supabaseAdmin();
+      if (sigAutPubliee === undefined) { const { data: r } = await sb.from('site_reglages').select('valeur').eq('cle', 'autorisations_calcul').maybeSingle(); sigAutPubliee = r?.valeur?.sig || null; }
+      if (!force && sig === sigAutPubliee) return;
+      if (!Object.keys(sets).length && !sigAutPubliee) return; // rien à publier
+      const { error } = await sb.rpc('admin_publier_autorisations', { p_sets: sets, p_sig: sig });
+      if (error) { toast('Autorisations non appliquées par le serveur : ' + error.message); return; }
+      sigAutPubliee = sig;
+    }, force ? 800 : 3000);
   }
 
   /** Widget « Présenter à : tous / seulement ces catégories ou ces clients ». */
@@ -3660,7 +3855,7 @@
   }
 
   function rendreAdmin() {
-    const vues = { accueil: 'Tableau de bord', pageaccueil: 'Page d\'accueil', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', groupes: 'Groupes de produits', prix: 'Contrôle des prix', fob: 'Direct Usine (FOB)', commandes: 'Commandes web', offres: 'Offres par e-mail', promos: 'Offres du moment', preeng: 'Pré-engagement', reglages: 'Ports & clients', apercu: 'Aperçu client' };
+    const vues = { accueil: 'Tableau de bord', pageaccueil: 'Page d\'accueil', clients: 'Clients', adhesions: 'Demandes d\'adhésion', rendezvous: 'Rendez-vous showroom', caisses: 'Caisses connectées', besoins: 'Besoins clients', onglets: 'Rayons & emplacements', produits: 'Fiche produit', autorisations: 'Autorisations d\'affichage', groupes: 'Groupes de produits', prix: 'Contrôle des prix', fob: 'Direct Usine (FOB)', commandes: 'Commandes web', offres: 'Offres par e-mail', promos: 'Offres du moment', preeng: 'Pré-engagement', reglages: 'Ports & clients', apercu: 'Aperçu client' };
     if (['produits', 'prix'].includes(bo.vue)) chargerGrilles();
     let contenu = '';
 
@@ -3865,6 +4060,7 @@
         ['besoins', '📦', 'Besoins clients', 'Forecasts, permanents, alertes : pour les achats'],
         ['onglets', '🗂️', 'Rayons & emplacements', 'Créer un rayon, changer sa photo, glisser les produits'],
         ['produits', '✏️', 'Fiche produit', 'Photos, pastille, PVC, prix, clients, FOB'],
+        ['autorisations', '🔐', 'Autorisations d\'affichage', 'Rayons, marques, produits : visibles ou masqués, pour tous ou par groupe client'],
         ['groupes', '👥', 'Groupes de produits', 'Réserver une gamme à certains clients'],
         ['prix', '💶', 'Contrôle des prix', '15 grilles tarifaires, marges'],
         ['reglages', '⚓', 'Ports & clients', 'Ports FOB, catégories de clients'],
@@ -3894,6 +4090,7 @@
     }
 
     if (bo.vue === 'clients') contenu = vueClients();
+    if (bo.vue === 'autorisations') contenu = vueAutorisations();
     if (bo.vue === 'besoins') contenu = vueBesoins();
     if (bo.vue === 'caisses') contenu = vueCaisses();
     if (bo.vue === 'adhesions') contenu = vueAdhesions();
@@ -4032,7 +4229,7 @@
     const GROUPES_ADMIN = [
       ['Pilotage', [['accueil', '📊'], ['commandes', '🧾'], ['clients', '👥'], ['adhesions', '✉️'], ['rendezvous', '📅'], ['besoins', '💡'], ['caisses', '🖥️']]],
       ['Vitrine & ventes', [['pageaccueil', '🏠'], ['promos', '🔥'], ['preeng', '🎟️'], ['offres', '📧']]],
-      ['Catalogue', [['onglets', '🗂️'], ['produits', '📦'], ['groupes', '🧩'], ['prix', '💶'], ['fob', '🚢']]],
+      ['Catalogue', [['onglets', '🗂️'], ['produits', '📦'], ['autorisations', '🔐'], ['groupes', '🧩'], ['prix', '💶'], ['fob', '🚢']]],
       ['Réglages', [['reglages', '⚙️'], ['apercu', '👁️']]]
     ];
     const classes = new Set(GROUPES_ADMIN.flatMap(g => g[1].map(x => x[0])));
@@ -4174,6 +4371,7 @@
 
   /** Recherche dans le back-office : seuls les résultats sont redessinés (le champ garde le focus). */
   function rechercheAdmin(champ) {
+    if (champ.dataset.boq === 'aut') { bo.autQ = champ.value; const r = $('#aut-res'); if (r) r.innerHTML = resultatsAut(bo.autQ); return; }
     bo.q = champ.value;
     const cible = $('#bo-res');
     if (cible) cible.innerHTML = champ.dataset.boq === 'ajout' ? resultatsRecherche(bo.q, 'prod-ajouter', 'Ajouter') : resultatsRecherche(bo.q, 'prod-edit', 'Régler');
@@ -4426,6 +4624,10 @@
         bo.vue = 'groupes'; bo.groupe = id; break;
       }
       case 'grp-sel': bo.vue = 'groupes'; bo.groupe = arg; break;
+      case 'aut-portee': bo.autPortee = arg; break;
+      case 'aut-onglet': bo.autOnglet = arg; break;
+      case 'aut-ouvrir': bo.autOuverts.has(arg) ? bo.autOuverts.delete(arg) : bo.autOuverts.add(arg); break;
+      case 'aut-set': reglerAutorisation(el.dataset.type, el.dataset.valeur, arg); return;
       case 'grp-panier': case 'grp-new-panier': {
         let g = pres.groupes.find(x => x.id === bo.groupe);
         if (action === 'grp-new-panier') {
@@ -5375,6 +5577,7 @@
     const groupe = () => pres.groupes.find(x => x.id === bo.groupe);
     const cible = () => (arg === 'g' || champ.startsWith('g-')) ? groupe() : reglageModifiable(bo.ref);
     const vis = () => { const c = cible(); return (c.visibilite = c.visibilite || { restreint: false, categories: [], clients: [] }); };
+    if (champ === 'aut-mq') { bo.autMq = el.value; rendreAdmin(); return; }
     switch (champ) {
       case 'onglet-nom': o.nom = el.value.trim() || o.nom; break;
       case 'onglet-masque': o.masque = el.checked; break;
@@ -8581,6 +8784,7 @@
     let basePresentation = {};
     try { const r = await fetch('presentation.json', { cache: 'no-cache' }); if (r.ok) basePresentation = await r.json(); } catch { /* facultatif */ }
     chargerPresentation(basePresentation);
+    if (apercuSansConnexion()) { try { chargerAutorisations(JSON.parse(localStorage.getItem(CLE_AUTORISATIONS) || '[]')); } catch { /* ignoré */ } }
     if (!ferme) await chargerTraductions(window.JonasI18n?.langue());
     if (!ferme) await chargerFobSupabase().catch(() => false); // produits Direct Usine créés dans l'admin
     appliquerReglages();
